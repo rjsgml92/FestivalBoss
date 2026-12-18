@@ -2,8 +2,16 @@ extends Node2D
 
 const PLAYER_SPAWN := Vector2(960.0, 774.0)
 const BOSS_SPAWN := Vector2(960.0, 290.0)
+const CUES := {
+	&"warning": preload("res://assets/audio/warning.wav"),
+	&"swing": preload("res://assets/audio/swing.wav"),
+	&"parry": preload("res://assets/audio/parry.wav"),
+	&"hit": preload("res://assets/audio/hit.wav"),
+}
+const BACKDROP_SIZE := Vector2(1920.0, 1080.0)
 
 @onready var session: GameSession = $GameSession
+@onready var night_material: ShaderMaterial = $NightLab.material
 @onready var floor_hazards: Node2D = $FloorHazards
 @onready var upper_hazards: Node2D = $UpperHazards
 @onready var boss: BossController = $Actors/Boss
@@ -28,8 +36,16 @@ const BOSS_SPAWN := Vector2(960.0, 290.0)
 
 var toast_timer: float = 0.0
 var impact_rings: Array[Dictionary] = []
+var cue_players: Dictionary = {}
 
 func _ready() -> void:
+	for cue in CUES:
+		var audio := AudioStreamPlayer.new()
+		audio.stream = CUES[cue]
+		audio.max_polyphony = 2
+		audio.volume_db = -7.0
+		add_child(audio)
+		cue_players[cue] = audio
 	floor_hazards.draw_callback = Callable(self, "_draw_floor_hazards")
 	upper_hazards.draw_callback = Callable(self, "_draw_upper_hazards")
 
@@ -77,6 +93,7 @@ func _unhandled_input(event: InputEvent) -> void:
 			DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_FULLSCREEN)
 
 func _physics_process(delta: float) -> void:
+	night_material.set_shader_parameter("player_uv", player.position / BACKDROP_SIZE)
 	if not session.is_playing():
 		if Input.is_action_just_pressed("restart"):
 			reset_round()
@@ -123,6 +140,7 @@ func _on_player_attack_swing(action_id: int, origin: Vector2, direction: Vector2
 	if not session.is_playing():
 		return
 	var landed := boss.check_player_melee_hit(action_id, origin, direction, attack_range, half_angle_rad, damage)
+	_play_cue(&"swing")
 	if landed:
 		_spawn_ring(boss.get_body_center(), Color("62f7db"), 104.0)
 
@@ -145,6 +163,7 @@ func _on_boss_damage_player_requested(amount: int, action_id: int, source_patter
 		_spawn_ring(player.get_body_center(), Color("ff5d73"), 84.0)
 
 func _on_player_parry_succeeded(world_pos: Vector2) -> void:
+	_play_cue(&"parry")
 	_show_toast("패링 성공! 코드 반사!", Color("ffe66d"), 1.0)
 	_spawn_ring(world_pos, Color("ffe66d"), 126.0)
 
@@ -156,7 +175,7 @@ func _on_boss_damaged(amount: int, _action_id: int) -> void:
 	_show_toast("기본 공격 명중 -%d" % amount, Color("62f7db"), 0.65)
 
 func _on_player_damaged(_amount: int, _action_id: int) -> void:
-	pass
+	_play_cue(&"hit")
 
 func _on_player_hp_changed(current_hp: int, max_hp: int) -> void:
 	player_hp_bar.max_value = max_hp
@@ -168,7 +187,9 @@ func _on_boss_hp_changed(current_hp: int, max_hp: int) -> void:
 	boss_hp_bar.value = current_hp
 	boss_hp_label.text = "%d / %d" % [current_hp, max_hp]
 
-func _on_boss_state_changed(_new_state: int, pattern_name: String, hint_text: String) -> void:
+func _on_boss_state_changed(new_state: int, pattern_name: String, hint_text: String) -> void:
+	if new_state == BossController.State.TELEGRAPH:
+		_play_cue(&"warning")
 	if hint_text.is_empty():
 		pattern_label.text = pattern_name
 	else:
@@ -205,13 +226,11 @@ func _on_session_state_changed(new_state: int, reason: String) -> void:
 	result_detail_label.text = "%s\n소요 시간: %.1f초  |  남은 플레이어 HP: %d" % [reason, session.get_elapsed_time(), player.hp]
 	result_hint_label.text = "Enter 키를 눌러 다시 시작"
 
-func _draw() -> void:
-	# 1920x1080 arena backdrop (19x10 grid of 96x96 tiles)
-	draw_rect(Rect2(0, 0, 1920, 1080), Color("101729"))
-	for x in range(48, 1872, 96):
-		for y in range(48, 1008, 96):
-			draw_rect(Rect2(x, y, 93, 93), Color("1e3048"))
-	draw_rect(Rect2(48, 48, 1824, 960), Color("3c5a80"), false, 5.0)
+func _play_cue(cue: StringName) -> void:
+	if AudioServer.get_driver_name() == "Dummy":
+		return
+	var audio: AudioStreamPlayer = cue_players[cue]
+	audio.play()
 
 func _draw_floor_hazards(canvas: CanvasItem) -> void:
 	if boss != null:
