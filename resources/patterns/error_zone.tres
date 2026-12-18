@@ -1,0 +1,14 @@
+[gd_resource type="Resource" script_class="BossPatternData" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://resources/patterns/boss_pattern_data.gd" id="1"]
+
+[resource]
+script = ExtResource("1")
+pattern_id = &"error_zone"
+display_name = "오류 구역 (예측 3연속 5×5)"
+counterplay_hint = "WASD·대시로 예측 경로 회피"
+damage = 25
+telegraph_duration = 0.72
+active_duration = 0.36
+recover_duration = 0.52
+phase = 1
