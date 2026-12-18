@@ -20,13 +20,13 @@ signal defeated()
 
 # Real teacher name intentionally withheld until consent is confirmed (see AGENTS.md).
 const BOSS_DISPLAY_NAME: String = "[정보실의 절대자]"
-const MAX_HP: int = 100
+const MAX_HP: int = 1000
 const HURTBOX_RADIUS: float = 78.0
 const GLASSES_OFFSET := Vector2(0.0, -108.0)
 const BODY_CENTER_OFFSET := Vector2(0.0, -54.0)
 
 const INITIAL_IDLE_DURATION: float = 0.55
-const STUN_DURATION: float = 1.8
+const STUN_DURATION: float = 1.3
 
 # Pattern 1: AI Glasses Beam (expanded 110 deg sweep, full 1920x1080 reach)
 const BEAM_SPAN_RAD: float = deg_to_rad(110.0)

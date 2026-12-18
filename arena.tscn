@@ -52,8 +52,8 @@ offset_left = 470.0
 offset_top = 6.0
 offset_right = 1400.0
 offset_bottom = 40.0
-max_value = 100.0
-value = 100.0
+max_value = 1000.0
+value = 1000.0
 show_percentage = false
 
 [node name="BossHpLabel" type="Label" parent="HUD/TopBar"]
@@ -63,7 +63,7 @@ offset_top = 2.0
 offset_right = 1620.0
 offset_bottom = 44.0
 theme_override_font_sizes/font_size = 28
-text = "100 / 100"
+text = "1000 / 1000"
 
 [node name="TimerLabel" type="Label" parent="HUD/TopBar"]
 layout_mode = 0

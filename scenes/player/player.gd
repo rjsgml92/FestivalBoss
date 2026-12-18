@@ -27,10 +27,10 @@ const ATTACK_HALF_ANGLE_RAD: float = deg_to_rad(58.0)
 const ATTACK_STATE_DURATION: float = 0.11
 const ATTACK_COOLDOWN: float = 0.20
 
-const PARRY_WINDOW_DURATION: float = 0.14
-const PARRY_COOLDOWN: float = 0.48
-const PARRY_RADIUS: float = 54.0
-const PARRY_GRACE_DURATION: float = 0.06
+const PARRY_WINDOW_DURATION: float = 0.095
+const PARRY_COOLDOWN: float = 0.58
+const PARRY_RADIUS: float = 42.0
+const PARRY_GRACE_DURATION: float = 0.04
 
 const HURTBOX_RADIUS: float = 27.0
 const ARENA_MIN := Vector2(78.0, 102.0)
