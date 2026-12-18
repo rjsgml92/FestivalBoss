@@ -44,26 +44,27 @@ func _run_tests(arena: Node) -> void:
 	_assert_eq(ProjectSettings.get_setting("display/window/size/viewport_height"), 1080, "viewport height 1080")
 	_assert_eq(ProjectSettings.get_setting("display/window/size/mode"), 2, "window starts maximized to fit laptop screen")
 	_assert_eq(player.hp, 100, "initial player HP")
-	_assert_eq(boss.hp, 100, "initial boss HP")
+	_assert_eq(boss.hp, 1000, "initial boss HP 1000")
+	_assert_true(is_equal_approx(BossController.STUN_DURATION, 1.3), "boss stun duration 1.3s")
 	_assert_eq(session.state, GameSession.State.PLAYING, "initial session PLAYING")
 	_assert_eq(int(ceil(session.remaining_time)), 180, "initial timer 180s")
 
-	# 2. Verify basic attack deals 20 damage, single-hit per action_id, and 5 hits win
+	# 2. Verify basic attack deals 20 damage, single-hit per action_id, and 50 hits win
 	player.global_position = boss.global_position + Vector2(0.0, 150.0)
 	var first_action := player.trigger_test_attack(Vector2.UP)
-	_assert_eq(boss.hp, 80, "basic attack deals 20 dmg")
+	_assert_eq(boss.hp, 980, "basic attack deals 20 dmg (1000 -> 980)")
 	var dup_hit := boss.apply_damage(20, first_action)
 	_assert_true(not dup_hit, "duplicate attack action_id ignored")
-	_assert_eq(boss.hp, 80, "boss HP unchanged on duplicate action_id")
-	for _k in range(4):
+	_assert_eq(boss.hp, 980, "boss HP unchanged on duplicate action_id")
+	for _k in range(49):
 		player.trigger_test_attack(Vector2.UP)
-	_assert_eq(boss.hp, 0, "boss defeated after 5 basic attacks")
+	_assert_eq(boss.hp, 0, "boss defeated after 50 basic attacks")
 	_assert_eq(session.state, GameSession.State.VICTORY, "victory state reached")
 
 	# 3. Verify reset restores everything cleanly
 	arena.reset_round()
 	_assert_eq(player.hp, 100, "reset player HP 100")
-	_assert_eq(boss.hp, 100, "reset boss HP 100")
+	_assert_eq(boss.hp, 1000, "reset boss HP 1000")
 	_assert_eq(session.state, GameSession.State.PLAYING, "reset session PLAYING")
 	_assert_true(is_equal_approx(session.remaining_time, 180.0), "reset timer 180.0s")
 
@@ -103,9 +104,9 @@ func _run_tests(arena: Node) -> void:
 	_step_physics(arena, 35) # center projectile hits player
 	_assert_eq(player.hp, 70, "code transmission volley deals 30 dmg once (100 -> 70)")
 
-	# 6b. Pattern 2: Tighter right-click parry reflects incoming fan code back and stuns boss!
-	_assert_true(PlayerController.PARRY_WINDOW_DURATION <= 0.15, "tight parry window <= 0.15s")
-	_assert_true(PlayerController.PARRY_RADIUS <= 60.0, "tight parry radius <= 60px")
+	# 6b. Pattern 2: Stricter right-click parry reflects incoming fan code back and stuns boss for 1.3s!
+	_assert_true(PlayerController.PARRY_WINDOW_DURATION <= 0.10, "strict parry window <= 0.10s")
+	_assert_true(PlayerController.PARRY_RADIUS <= 45.0, "strict parry radius <= 45px")
 	arena.reset_round()
 	player.global_position = boss.global_position + Vector2(0.0, 420.0)
 	boss.force_pattern_for_test(&"code_transmission")
@@ -114,7 +115,7 @@ func _run_tests(arena: Node) -> void:
 	var saw_stunned := false
 	for _f in range(90):
 		for proj in boss.code_projectiles:
-			if not bool(proj["reflected"]) and Vector2(proj["pos"]).distance_to(player.get_body_center()) <= player.get_parry_radius() + BossController.CODE_RADIUS + 10.0:
+			if not bool(proj["reflected"]) and Vector2(proj["pos"]).distance_to(player.get_body_center()) <= player.get_parry_radius() + BossController.CODE_RADIUS + 8.0:
 				player.trigger_test_parry()
 				break
 		_step_physics(arena, 1)
