@@ -1,0 +1,14 @@
+[gd_resource type="Resource" script_class="BossPatternData" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://resources/patterns/boss_pattern_data.gd" id="1"]
+
+[resource]
+script = ExtResource("1")
+pattern_id = &"mic_shockwave"
+display_name = "마이크 음파 (사자후)"
+counterplay_hint = "범위 밖으로 이탈 · Space 대시"
+damage = 25
+telegraph_duration = 0.58
+active_duration = 0.38
+recover_duration = 0.55
+phase = 1

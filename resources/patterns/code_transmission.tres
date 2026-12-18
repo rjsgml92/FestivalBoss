@@ -1,0 +1,14 @@
+[gd_resource type="Resource" script_class="BossPatternData" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://resources/patterns/boss_pattern_data.gd" id="1"]
+
+[resource]
+script = ExtResource("1")
+pattern_id = &"code_transmission"
+display_name = "코드 전송 (7연발 부채꼴)"
+counterplay_hint = "우클릭 패링으로 반사"
+damage = 30
+telegraph_duration = 0.55
+active_duration = 2.2
+recover_duration = 0.45
+phase = 1
