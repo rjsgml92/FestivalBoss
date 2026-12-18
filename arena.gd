@@ -9,9 +9,13 @@ const CUES := {
 	&"hit": preload("res://assets/audio/hit.wav"),
 }
 const BACKDROP_SIZE := Vector2(1920.0, 1080.0)
+const MUSIC_LEVEL_DB := -17.0
+const MUSIC_DUCK_DB := -9.0
+const MUSIC_SILENT_DB := -60.0
 
 @onready var session: GameSession = $GameSession
 @onready var night_material: ShaderMaterial = $NightLab.material
+@onready var night_music: AudioStreamPlayer = $NightMusic
 @onready var floor_hazards: Node2D = $FloorHazards
 @onready var upper_hazards: Node2D = $UpperHazards
 @onready var boss: BossController = $Actors/Boss
@@ -37,6 +41,7 @@ const BACKDROP_SIZE := Vector2(1920.0, 1080.0)
 var toast_timer: float = 0.0
 var impact_rings: Array[Dictionary] = []
 var cue_players: Dictionary = {}
+var music_duck_remaining := 0.0
 
 func _ready() -> void:
 	for cue in CUES:
@@ -72,6 +77,10 @@ func _ready() -> void:
 
 func reset_round() -> void:
 	impact_rings.clear()
+	music_duck_remaining = 0.0
+	if AudioServer.get_driver_name() != "Dummy":
+		night_music.volume_db = MUSIC_SILENT_DB
+		night_music.play()
 	toast_timer = 0.0
 	status_toast_label.visible = false
 	result_overlay.visible = false
@@ -94,6 +103,7 @@ func _unhandled_input(event: InputEvent) -> void:
 
 func _physics_process(delta: float) -> void:
 	night_material.set_shader_parameter("player_uv", player.position / BACKDROP_SIZE)
+	_update_music(delta)
 	if not session.is_playing():
 		if Input.is_action_just_pressed("restart"):
 			reset_round()
@@ -229,8 +239,25 @@ func _on_session_state_changed(new_state: int, reason: String) -> void:
 func _play_cue(cue: StringName) -> void:
 	if AudioServer.get_driver_name() == "Dummy":
 		return
+	if cue == &"warning" or cue == &"parry":
+		music_duck_remaining = 0.36
 	var audio: AudioStreamPlayer = cue_players[cue]
 	audio.play()
+
+
+func _update_music(delta: float) -> void:
+	if not night_music.playing:
+		return
+	music_duck_remaining = maxf(music_duck_remaining - delta, 0.0)
+	var target_db := MUSIC_LEVEL_DB
+	if not session.is_playing():
+		target_db = MUSIC_SILENT_DB
+	elif music_duck_remaining > 0.0:
+		target_db += MUSIC_DUCK_DB
+	var rate := 100.0 if target_db < night_music.volume_db else 38.0
+	night_music.volume_db = move_toward(night_music.volume_db, target_db, rate * delta)
+	if not session.is_playing() and night_music.volume_db <= MUSIC_SILENT_DB:
+		night_music.stop()
 
 func _draw_floor_hazards(canvas: CanvasItem) -> void:
 	if boss != null:
