@@ -1,0 +1,12 @@
+[gd_resource type="Resource" script_class="ExamPattern" format=3]
+
+[ext_resource type="Script" path="res://scripts/gameplay/pattern.gd" id="1"]
+
+[resource]
+script = ExtResource("1")
+kind = 2
+title = "오류 구역"
+warning_ticks = 65
+active_ticks = 28
+recovery_ticks = 78
+damage = 25
