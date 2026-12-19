@@ -26,6 +26,10 @@ static func diamond(c: CanvasItem, p: Vector2, r: float, border: Color, fill: Co
 		var width := (3.5 - absf(j)) * row
 		c.draw_rect(Rect2(p.x - width, p.y + (j - 0.5) * row, 2 * width, row + 1), fill)
 
+static func sweep_direction(radial: Vector2, start: float, end: float) -> Vector2:
+	# d(cos a, sin a) / da. Direction reverses on alternating casts.
+	return Vector2(-radial.y, radial.x) * signf(end - start)
+
 static func floor_marks(c: CanvasItem, b: BossController) -> void:
 	if b.current_pattern == null or b.state not in [BossController.State.TELEGRAPH, BossController.State.ACTIVE]:
 		return
@@ -53,7 +57,7 @@ static func floor_marks(c: CanvasItem, b: BossController) -> void:
 						var f := (i + fmod(t*2.0,1.0))/5.0
 						var v := Vector2.from_angle(lerpf(start,end,f))
 						var p := origin + v*radius
-						var tip := p+v.orthogonal()*signf(end-start)*17
+						var tip := p + sweep_direction(v, start, end) * 20
 						for side in [-1,1]:
 							c.draw_line(p+v*side*14,tip,INK,10)
 							c.draw_line(p+v*side*14,tip,AMBER,5)
@@ -65,7 +69,11 @@ static func floor_marks(c: CanvasItem, b: BossController) -> void:
 					var tip := origin + dir * 1550
 					c.draw_line(origin,tip, Color("64294188"),7)
 					c.draw_line(origin,tip,Color("ffcf55de") if b.state_timer < 0.16 else Color("ffb24388"),3)
-					diamond(c,origin+dir*(315.0-t*130.0),12,INK,GOLD)
+					var point := origin + dir * (110.0 + t * 175.0)
+					for side in [-1, 1]:
+						var tail: Vector2 = point - dir * 22.0 + dir.orthogonal() * 14.0 * side
+						c.draw_line(tail, point, INK, 9)
+						c.draw_line(tail, point, GOLD, 4)
 		&"error_zone":
 			for active_pass in [false,true]:
 				for zone in b.error_zones:
@@ -176,8 +184,10 @@ static func _compile_lanes(c: CanvasItem, b: BossController, t: float, live: boo
 	var dir := b.compile_dir
 	var length := b.COMPILE_SPEED * b.current_pattern.active_duration
 	var r := b.current_pattern.radius
-	for start in b.compile_starts:
-		var finish := start + dir * length
+	var cleared := b.compile_clear_distance()
+	for source in b.compile_starts:
+		var start := source + dir * cleared
+		var finish := source + dir * length
 		c.draw_line(start, finish, Color("df0b3836") if live else Color("ec0e3640"), r*2)
 		for side: int in [-1,1]:
 			var delta := dir.orthogonal() * side * r

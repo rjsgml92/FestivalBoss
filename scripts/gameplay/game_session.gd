@@ -17,8 +17,8 @@ var state: int = State.READY
 var remaining_time: float = ROUND_DURATION_SECONDS
 var end_reason: String = ""
 
-func reset() -> void:
-	state = State.PLAYING
+func reset(ready_only: bool = false) -> void:
+	state = State.READY if ready_only else State.PLAYING
 	remaining_time = ROUND_DURATION_SECONDS
 	end_reason = ""
 	time_changed.emit(remaining_time, ROUND_DURATION_SECONDS)
@@ -28,10 +28,10 @@ func step(delta: float) -> void:
 	if state != State.PLAYING:
 		return
 	remaining_time = maxf(0.0, remaining_time - delta)
-	time_changed.emit(remaining_time, ROUND_DURATION_SECONDS)
 	if remaining_time < 0.000001:
 		remaining_time = 0.0
-		time_changed.emit(remaining_time, ROUND_DURATION_SECONDS)
+	time_changed.emit(remaining_time, ROUND_DURATION_SECONDS)
+	if remaining_time == 0.0:
 		finish_defeat("시간 초과 (180초)")
 
 func finish_victory(reason: String = "보스 처치!") -> void:

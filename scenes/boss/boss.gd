@@ -44,6 +44,7 @@ var volley_parried := false
 const COMPILE_SPEED := 1180.0
 const COMPILE_GAP := 225.0
 const COMPILE_DELAY := 0.18
+const COMPILE_WAVES := 3
 const FIX_DAMAGE := 200
 const FIX_RADIUS := 63.0
 var compile_dir := Vector2.DOWN
@@ -463,6 +464,46 @@ func _get_code_fan_directions() -> Array[Vector2]:
 		dirs.append(Vector2.from_angle(base_angle + angle_offset))
 	return dirs
 
+func parry_contact_time() -> float:
+	if not current_pattern or current_pattern.pattern_id != &"code_transmission" or volley_parried:
+		return INF
+	var tick := 1.0 / Engine.physics_ticks_per_second
+	var horizon := ceili(0.36 / tick)
+	var wait := 0
+	var sources := PackedVector2Array()
+	var steps := PackedVector2Array()
+	if state == State.TELEGRAPH:
+		# The warning ends one tick before the first projectile moves.
+		wait = ceili(state_timer / tick)
+		if wait >= horizon:
+			return INF
+		for dir in _get_code_fan_directions():
+			sources.append(get_glasses_pos())
+			steps.append(dir * CODE_SPEED * tick)
+	elif state == State.ACTIVE:
+		for shot in code_projectiles:
+			sources.append(shot.pos)
+			steps.append(shot.vel * tick)
+	else:
+		return INF
+	# Predict the held direction, using the same slow walk and bounds as the real parry.
+	# On the press tick the player changes state without moving.
+	var feet := target_player.global_position
+	var offset := target_player.get_body_center() - feet
+	var move := target_player.parry_step(tick)
+	var reach := CODE_RADIUS + target_player.get_parry_radius()
+	for frame in range(1, horizon + 1):
+		if frame > 1:
+			feet = target_player.constrained_feet(feet + move)
+		if frame <= wait:
+			continue
+		for i in sources.size():
+			var next := sources[i] + steps[i]
+			if _point_to_segment_distance(feet + offset, sources[i], next) <= reach:
+				return frame * tick
+			sources[i] = next
+	return INF
+
 func _activate_current_pattern() -> void:
 	if current_pattern == null:
 		return
@@ -474,7 +515,7 @@ func _activate_current_pattern() -> void:
 			var origin := get_glasses_pos()
 			for dir in _get_code_fan_directions():
 				code_projectiles.append({
-					"pos": origin + dir * 48.0,
+					"pos": origin,
 					"vel": dir * CODE_SPEED,
 					"reflected": false,
 				})
@@ -489,6 +530,9 @@ func _activate_current_pattern() -> void:
 		current_pattern.display_name,
 		current_pattern.counterplay_hint
 	)
+	# Resolve the same area that will be drawn this tick, including the very first angle.
+	if current_pattern.pattern_id in [&"glasses_beam", &"matrix_cross", &"data_drop", &"mic_shockwave", &"red_compile"]:
+		_update_active_pattern(0.0)
 
 func _transition_to_ai_lab() -> void:
 	_clear_hazards()
@@ -503,33 +547,35 @@ func _transition_to_ai_lab() -> void:
 
 func _check_lab_hit() -> void:
 	var foot := target_player.global_position
-	var radius := target_player.get_hurtbox_radius() * 0.75
 	for lane in cross_lanes:
-		if foot.distance_to(foot.clamp(lane.position, lane.end)) <= radius:
+		if foot == foot.clamp(lane.position, lane.end):
 			damage_player_requested.emit(current_pattern.damage, current_action_id, current_pattern.pattern_id)
 			return
 	for point in drop_points:
-		if foot.distance_to(point) <= current_pattern.radius + radius:
+		if foot.distance_to(point) <= current_pattern.radius:
 			damage_player_requested.emit(current_pattern.damage, current_action_id, current_pattern.pattern_id)
 			return
 
 func _update_active_pattern(delta: float) -> void:
 	if current_pattern == null:
 		return
+	# Expired areas will not be rendered. Never hit a player entering a cleared lane.
+	if state_timer <= 0.000001 and current_pattern.pattern_id in [&"matrix_cross", &"data_drop", &"glasses_beam", &"mic_shockwave"]:
+		_clear_hazards()
+		_enter_recover()
+		return
 	match current_pattern.pattern_id:
 		&"red_compile":
 			_update_compile()
 		&"matrix_cross", &"data_drop":
 			_check_lab_hit()
-			if state_timer <= 0.0:
-				_clear_hazards()
-				_enter_recover()
 		&"glasses_beam":
-			var progress := get_state_progress()
+			# Include both endpoints in the visible sweep at 60 Hz.
+			var hz := Engine.physics_ticks_per_second
+			var last := maxi(1, ceili(state_duration * hz - 0.000001) - 1)
+			var progress := clampf((state_duration - state_timer) * hz / last, 0.0, 1.0)
 			beam_current_angle = lerpf(beam_start_angle, beam_end_angle, progress)
 			_check_beam_hit()
-			if state_timer <= 0.0:
-				_enter_recover()
 		&"code_transmission":
 			_update_code_projectiles(delta)
 			if state == State.ACTIVE and (code_projectiles.is_empty() or state_timer <= 0.0):
@@ -541,14 +587,22 @@ func _update_active_pattern(delta: float) -> void:
 				_enter_recover()
 		&"mic_shockwave":
 			_check_mic_shockwave_hit()
-			if state_timer <= 0.0:
-				_enter_recover()
+
+func compile_clear_distance() -> float:
+	if state != State.ACTIVE or compile_starts.is_empty():
+		return 0.0
+	# The first lane's last packet has the same progress as the other two.
+	var last_wave := (COMPILE_WAVES - 1) * compile_starts.size()
+	if red_packets.size() <= last_wave:
+		return 0.0
+	var rear: Vector2 = red_packets[last_wave].pos
+	return maxf(0.0, rear.distance_to(compile_starts[0]) - current_pattern.radius - target_player.get_hurtbox_radius())
 
 func _update_compile() -> void:
 	red_packets.clear()
 	var elapsed := state_duration - state_timer
 	var victim := target_player.get_body_center()
-	for wave in 3:
+	for wave in COMPILE_WAVES:
 		var age := elapsed - wave * COMPILE_DELAY
 		if age < 0.0:
 			continue
@@ -620,12 +674,14 @@ func _update_code_projectiles(delta: float) -> void:
 				return
 			continue
 
+		var previous := pos
 		pos += vel * delta
 		proj["pos"] = pos
 
 		if target_player != null:
 			var p_center := target_player.get_body_center()
-			if target_player.is_parrying() and pos.distance_to(p_center) <= target_player.get_parry_radius() + CODE_RADIUS:
+			var distance := _point_to_segment_distance(p_center, previous, pos)
+			if target_player.is_parrying() and distance <= target_player.get_parry_radius() + CODE_RADIUS:
 				proj["reflected"] = true
 				var to_boss := (get_body_center() - pos).normalized()
 				proj["vel"] = to_boss * CODE_REFLECT_SPEED
@@ -634,10 +690,15 @@ func _update_code_projectiles(delta: float) -> void:
 					volley_parried = true
 					target_player.on_parry_success()
 					code_parried.emit(pos)
-				continue
-			if not volley_parried and pos.distance_to(p_center) <= target_player.get_hurtbox_radius() + CODE_RADIUS:
+				# One volley has one outcome. Only the returning packet remains dangerous to the boss.
+				code_projectiles.assign([proj])
+				return
+			if not volley_parried and distance <= target_player.get_hurtbox_radius() + CODE_RADIUS:
 				code_projectiles.remove_at(i)
 				damage_player_requested.emit(current_pattern.damage, current_action_id, &"code_transmission")
+				if target_player.was_hit_by(current_action_id):
+					code_projectiles.clear()
+					return
 				continue
 
 		if not arena_bounds.has_point(pos):
@@ -664,7 +725,6 @@ func _check_single_error_zone_hit(zone: Dictionary) -> void:
 	if target_player == null or current_pattern == null:
 		return
 	var p_pos := target_player.global_position
-	var radius := target_player.get_hurtbox_radius() * 0.75
 	var rects: Array = zone["rects"]
 	for rect in rects:
 		var r: Rect2 = rect
@@ -672,7 +732,7 @@ func _check_single_error_zone_hit(zone: Dictionary) -> void:
 			clampf(p_pos.x, r.position.x, r.end.x),
 			clampf(p_pos.y, r.position.y, r.end.y)
 		)
-		if p_pos.distance_to(closest) <= radius:
+		if p_pos == closest:
 			damage_player_requested.emit(current_pattern.damage, int(zone["action_id"]), &"error_zone")
 			return
 
@@ -680,8 +740,7 @@ func _check_mic_shockwave_hit() -> void:
 	if target_player == null or current_pattern == null:
 		return
 	var boss_center := get_body_center()
-	var player_center := target_player.get_body_center()
-	if player_center.distance_to(boss_center) <= MIC_AOE_RADIUS + target_player.get_hurtbox_radius():
+	if target_player.global_position.distance_to(boss_center) <= MIC_AOE_RADIUS:
 		damage_player_requested.emit(current_pattern.damage, current_action_id, &"mic_shockwave")
 		if not mic_knockback_applied and not target_player.is_invulnerable():
 			mic_knockback_applied = true
@@ -696,9 +755,13 @@ func check_player_melee_hit(action_id: int, origin: Vector2, direction: Vector2,
 	var dist := to_boss.length()
 	if dist > attack_range + HURTBOX_RADIUS:
 		return false
+	if direction.is_zero_approx():
+		return false
 	if dist > 0.01:
-		var angle_diff := absf(direction.angle_to(to_boss.normalized()))
-		if angle_diff > half_angle_rad + 0.35:
+		var offset := direction.angle_to(to_boss)
+		var closest_ray := direction.normalized().rotated(clampf(offset, -half_angle_rad, half_angle_rad))
+		var endpoint := origin + closest_ray * attack_range
+		if _point_to_segment_distance(get_body_center(), origin, endpoint) > HURTBOX_RADIUS:
 			return false
 	return apply_damage(damage, action_id)
 
@@ -745,6 +808,12 @@ func _point_to_segment_distance(point: Vector2, seg_a: Vector2, seg_b: Vector2) 
 	var proj := seg_a + ab * t
 	return point.distance_to(proj)
 
+func covers_player() -> bool:
+	if not target_player:
+		return false
+	var offset := target_player.global_position - global_position
+	return offset.y < 0.0 and offset.y > -180 and absf(offset.x) < 113
+
 func _draw() -> void:
 	draw_set_transform(Vector2.ZERO, 0.0, Vector2(1.0, 0.4))
 	draw_circle(Vector2.ZERO, 71, Color("0a0c276e"))
@@ -761,11 +830,18 @@ func _draw() -> void:
 			&"red_compile": frame = 6 + int(anim_time * 10.0) % 2 if state == State.TELEGRAPH else 5
 			_: frame = 5
 	var tint := Color("ff9d94") if hurt_flash_timer > 0 else Color.WHITE
+	if covers_player():
+		tint.a = 0.38
 	if phase == 2 and state not in [State.STUNNED, State.DEFEATED]:
 		for k in 7:
 			var theta := k * TAU / 7.0 + anim_time * 0.7
 			var pos := Vector2(cos(theta) * 104, -94 + sin(theta) * 54)
-			SignalFX.diamond(self, pos, 13, Color("7a143f"), Color("ff3654"))
+			# Orbiting code brackets are scenery. Diamonds are reserved for incoming attacks.
+			var side := 1 if pos.x >= 0 else -1
+			var bracket := PackedVector2Array([pos + Vector2(-side * 8,-9), pos + Vector2(0,-9),
+					pos + Vector2(0,9), pos + Vector2(-side * 8,9)])
+			draw_polyline(bracket, Color("731c4d"), 9)
+			draw_polyline(bracket, Color("ff6680"), 4)
 	draw_texture_rect_region(SHEET, Rect2(-96,-180,192,192), Rect2(frame*64,0,64,64), tint)
 	if state == State.STUNNED:
 		draw_rect(Rect2(-75,-191,150,16), Color("120f29"))

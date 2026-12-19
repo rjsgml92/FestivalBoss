@@ -14,6 +14,7 @@ func run() -> void:
 	change_scene_to_file("res://arena.tscn")
 	await scene_changed
 	var game := current_scene
+	game.pause_on_focus_loss = false
 	var music: AudioStreamPlayer = game.night_music
 	var harmony: AudioStreamPlayer = game.phase_music
 	var stream: AudioStreamWAV = music.stream
@@ -64,6 +65,16 @@ func run() -> void:
 		verify(harmony.volume_db==game.MUSIC_SILENT_DB and harmony.playing,"second layer resets")
 		for id in game.cue_players:
 			verify(not game.cue_players[id].playing, "old cue cleared " + str(id))
+	game._play_cue(&"warning")
+	game._on_focus_lost()
+	verify(not game.paused,"test opt-out")
+	game.pause_on_focus_loss = true
+	game._on_focus_lost()
+	verify(game.paused and music.stream_paused and harmony.stream_paused and game.cue_players[&"warning"].stream_paused,"focus loss pauses both layers and cue")
+	game.reset_round(true)
+	verify(not music.playing and not harmony.playing and not game.cue_players[&"warning"].playing,"title is quiet after pause")
+	verify(not game.cue_players[&"warning"].stream_paused and not game.paused,"unpaused cues for next visitor")
+	verify(game.cue_players[&"strike"].volume_db <= game.cue_players[&"warning"].volume_db - 4.0, "warning priority")
 	print("SOUND TEST failures=",failures)
 	game.queue_free()
 	await process_frame

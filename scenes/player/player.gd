@@ -31,6 +31,7 @@ const PARRY_WINDOW_DURATION: float = 0.095
 const PARRY_COOLDOWN: float = 0.58
 const PARRY_RADIUS: float = 42.0
 const PARRY_GRACE_DURATION: float = 0.04
+const PARRY_MOVE_SPEED := MOVE_SPEED * 0.45
 
 const HURTBOX_RADIUS: float = 27.0
 const ARENA_MIN := Vector2(158.0, 244.0)
@@ -87,7 +88,7 @@ func reset_for_round(spawn_pos: Vector2) -> void:
 	knockback_velocity = Vector2.ZERO
 	slash_timer = 0.0
 	next_attack_action_id = 1000
-	wait_for_release = Input.is_action_pressed("attack")
+	wait_for_release = Input.is_action_pressed("attack") or Input.is_action_just_pressed("attack")
 	hit_action_ids.clear()
 	afterimages.clear()
 	hp_changed.emit(hp, MAX_HP)
@@ -114,13 +115,15 @@ func _physics_process(delta: float) -> void:
 		return
 
 	anim_time += delta
-	if not Input.is_action_pressed("attack"):
+	if not Input.is_action_pressed("attack") and not Input.is_action_just_pressed("attack"):
 		wait_for_release = false
 	var move_input := _get_move_input()
+	if state == State.DASH and state_timer <= 0.0:
+		state = State.MOVE
 	# Defensive input takes precedence while holding the attack button.
 	if state == State.ATTACK and (
 			(Input.is_action_just_pressed("dodge") and dash_cooldown_timer <= 0.0)
-			or (Input.is_action_just_pressed("parry") and parry_cooldown_timer <= 0.0)):
+			or (Input.is_action_just_pressed("parry") and can_start_parry())):
 		slash_timer = 0.0
 		state = State.MOVE
 	if move_input != Vector2.ZERO and state == State.MOVE:
@@ -130,7 +133,7 @@ func _physics_process(delta: float) -> void:
 		State.MOVE:
 			if Input.is_action_just_pressed("dodge") and dash_cooldown_timer <= 0.0:
 				_start_dash(move_input)
-			elif Input.is_action_just_pressed("parry") and parry_cooldown_timer <= 0.0:
+			elif Input.is_action_just_pressed("parry") and can_start_parry():
 				_start_parry()
 			elif not wait_for_release and attack_cooldown_timer <= 0.0 and (
 					Input.is_action_just_pressed("attack") or Input.is_action_pressed("attack")):
@@ -138,13 +141,6 @@ func _physics_process(delta: float) -> void:
 			else:
 				velocity = move_input * MOVE_SPEED
 				global_position += velocity * delta
-		State.DASH:
-			state_timer -= delta
-			velocity = dash_dir * DASH_SPEED
-			global_position += velocity * delta
-			afterimages.append({"pos": global_position, "alpha": 0.72})
-			if state_timer <= 0.0:
-				state = State.MOVE
 		State.ATTACK:
 			state_timer -= delta
 			velocity = move_input * (MOVE_SPEED * 0.55)
@@ -153,24 +149,37 @@ func _physics_process(delta: float) -> void:
 				state = State.MOVE
 		State.PARRY:
 			state_timer -= delta
-			velocity = move_input * (MOVE_SPEED * 0.45)
+			velocity = move_input * PARRY_MOVE_SPEED
 			global_position += velocity * delta
 			if state_timer <= 0.0:
 				state = State.MOVE
 
+	# Move on the input tick. Stay invulnerable through the last moving tick as well.
+	if state == State.DASH:
+		state_timer -= delta
+		velocity = dash_dir * DASH_SPEED
+		global_position += velocity * delta
 	if knockback_velocity.length_squared() > 4.0:
 		global_position += knockback_velocity * delta
 		knockback_velocity = knockback_velocity.move_toward(Vector2.ZERO, knockback_velocity.length() * KNOCKBACK_DECAY * delta)
 	else:
 		knockback_velocity = Vector2.ZERO
 
-	if obstacle and state != State.DASH:
-		var separation := global_position - obstacle.global_position
-		if separation.length_squared() < 94.0 * 94.0:
-			var normal := separation.normalized() if separation.length_squared() > 0.01 else Vector2.DOWN
-			global_position = obstacle.global_position + 94.0 * normal
-	global_position = global_position.clamp(ARENA_MIN, ARENA_MAX)
+	global_position = constrained_feet(global_position, state == State.DASH and state_timer > 0.0)
+	if state == State.DASH:
+		afterimages.append({"pos": global_position, "alpha": 0.72})
 	queue_redraw()
+
+func constrained_feet(feet: Vector2, crossing: bool = false) -> Vector2:
+	if obstacle and not crossing:
+		var separation := feet - obstacle.global_position
+		if separation.length_squared() < 94.0 * 94.0:
+			var normal := separation.normalized() if separation.length_squared() > 0.01 else dash_dir
+			feet = obstacle.global_position + 94.0 * normal
+	return feet.clamp(ARENA_MIN, ARENA_MAX)
+
+func parry_step(delta: float) -> Vector2:
+	return _get_move_input() * PARRY_MOVE_SPEED * delta
 
 func _get_move_input() -> Vector2:
 	var dir := Input.get_vector("move_left", "move_right", "move_up", "move_down")
@@ -187,6 +196,7 @@ func _start_dash(move_input: Vector2) -> void:
 
 func _start_attack() -> void:
 	state = State.ATTACK
+	velocity = Vector2.ZERO
 	state_timer = ATTACK_STATE_DURATION
 	attack_cooldown_timer = ATTACK_COOLDOWN
 	var to_mouse: Vector2 = read_cursor.call() - get_body_center()
@@ -199,6 +209,7 @@ func _start_attack() -> void:
 
 func _start_parry() -> void:
 	state = State.PARRY
+	velocity = Vector2.ZERO
 	state_timer = PARRY_WINDOW_DURATION
 	parry_cooldown_timer = PARRY_COOLDOWN
 	var to_mouse: Vector2 = read_cursor.call() - get_body_center()
@@ -223,6 +234,9 @@ func trigger_test_parry() -> void:
 
 func is_invulnerable() -> bool:
 	return state == State.DASH
+
+func can_start_parry() -> bool:
+	return controls_enabled and state in [State.MOVE, State.ATTACK] and parry_cooldown_timer <= 0.0
 
 func is_parrying() -> bool:
 	return (state == State.PARRY and state_timer > 0.0) or parry_grace_timer > 0.0
@@ -256,10 +270,13 @@ func apply_knockback(impulse: Vector2) -> void:
 		return
 	knockback_velocity = impulse
 
+func was_hit_by(action_id: int) -> bool:
+	return action_id >= 0 and hit_action_ids.has(action_id)
+
 func apply_damage(amount: int, action_id: int) -> bool:
 	if state == State.DEFEATED or amount <= 0:
 		return false
-	if action_id >= 0 and hit_action_ids.has(action_id):
+	if was_hit_by(action_id):
 		return false
 	if is_invulnerable():
 		return false

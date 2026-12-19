@@ -48,6 +48,7 @@ func play() -> void:
 	change_scene_to_file("res://arena.tscn")
 	await scene_changed
 	game = current_scene
+	game.pause_on_focus_loss = false
 	boss = game.boss
 	player = game.player
 	await physics_frame
@@ -82,7 +83,7 @@ func play() -> void:
 				&"mic_shockwave":
 					goal = boss.position + Vector2(0,430)
 				&"glasses_beam":
-					if boss.state==BossController.State.ACTIVE and boss.get_state_progress() >= 0.33 and boss.get_state_progress() < 0.42:
+					if boss.state==BossController.State.ACTIVE and boss.get_state_progress() >= 0.23 and boss.get_state_progress() < 0.36:
 						goal = player.position + Vector2(-400*boss.beam_sweep_dir,0)
 						dodge = true
 				&"code_transmission":
@@ -138,7 +139,28 @@ func play() -> void:
 	await process_frame
 	quit(int(failures>0))
 
+func click_at(point: Vector2) -> void:
+	var button: InputEventMouseButton = InputMap.action_get_events("attack")[0].duplicate()
+	button.position = root.get_final_transform() * point
+	button.pressed = true
+	Input.parse_input_event(button)
+	var release: InputEventMouseButton = button.duplicate()
+	release.pressed = false
+	Input.parse_input_event(release)
+	await tick()
+	await tick()
+	await tick()
+	await tick()
+
 func test_controls() -> void:
+	await click_at(Vector2(960, 490))
+	check(game.session.state == GameSession.State.READY, "background click keeps instructions visible")
+	await click_at(game.hud.START_BUTTON.get_center())
+	check(game.session.is_playing() and player.next_attack_action_id == 1000, "button starts without an attack")
+	await tap(&"pause_round")
+	await tap(&"return_to_title")
+	check(game.session.state == GameSession.State.READY and not game.paused, "pause to title")
+	check(player.is_physics_processing() and boss.is_physics_processing(), "return restores physics")
 	await tap(&"restart")
 	check(game.session.is_playing(),"Enter starts")
 	await tap(&"pause_round")
@@ -170,6 +192,21 @@ func test_controls() -> void:
 		await tick()
 	check(game.session.state==GameSession.State.DEFEAT,"unprotected player loses")
 	print("No defense: hp=",player.hp," hits=",game.hits," t=",game.session.get_elapsed_time())
+	await tap(&"return_to_title")
+	check(game.session.state == GameSession.State.READY and game.hits == 0, "result to title for next visitor")
+	await tap(&"restart")
+	for i in 900:
+		if not game.session.is_playing():
+			break
+		await tick()
+	check(game.session.state == GameSession.State.DEFEAT, "second defeat")
+	await click_at(game.hud.RETRY_BUTTON.get_center())
+	check(game.session.is_playing() and player.next_attack_action_id == 1000, "click retry")
+	for i in 900:
+		if not game.session.is_playing():
+			break
+		await tick()
+	check(game.session.state == GameSession.State.DEFEAT, "third defeat")
 	press(&"attack",true)
 	await tick()
 	await tap(&"restart")

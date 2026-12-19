@@ -13,6 +13,7 @@ func run() -> void:
 	change_scene_to_file("res://arena.tscn")
 	await scene_changed
 	game = current_scene
+	game.pause_on_focus_loss = false
 	boss = game.boss
 	player = game.player
 	game.set_physics_process(false)
@@ -34,10 +35,18 @@ func run() -> void:
 		boss._physics_process(1.0/60)
 	await snap("beam")
 	boss.force_pattern_for_test(&"code_transmission")
+	boss.state_timer = 0.12
+	await snap("code-warning")
 	boss._activate_current_pattern()
-	for frame in 20:
+	for frame in 21:
 		boss._physics_process(1.0/60)
 	await snap("codes")
+	for frame in 2:
+		boss._physics_process(1.0/60)
+	await snap("parry-now")
+	player.trigger_test_dash(Vector2.LEFT)
+	await snap("dash-no-prompt")
+	player.reset_for_round(player.position)
 	boss.force_pattern_for_test(&"error_zone")
 	for frame in 29:
 		boss._physics_process(1.0/60)
@@ -46,8 +55,11 @@ func run() -> void:
 	boss.force_pattern_for_test(&"mic_shockwave")
 	boss.state_timer *= 0.45
 	await snap("wave")
+	player.position = Vector2(960,248)
+	await snap("behind")
 	boss.apply_damage(280,17)
 	boss.state_timer *= 0.53
+	player.position = Vector2(960,551)
 	await snap("transition")
 	for frame in 55:
 		boss._physics_process(1.0/60)
@@ -82,7 +94,10 @@ func run() -> void:
 	for frame in 40:
 		boss._physics_process(1.0/60)
 	await snap("compile")
-	for frame in 73:
+	for frame in 45:
+		boss._physics_process(1.0/60)
+	await snap("compile-clear")
+	for frame in 28:
 		boss._physics_process(1.0/60)
 	await snap("fix")
 	player.position = boss.fix_position
@@ -95,6 +110,10 @@ func run() -> void:
 	game._set_paused(false)
 	boss.set_physics_process(false)
 	player.set_physics_process(false)
+	player.trigger_test_attack(Vector2.UP)
+	player.trigger_test_attack(Vector2.UP)
+	await snap("aim-help")
+	game.reset_round()
 	player.position = Vector2(1440,795)
 	boss.force_pattern_for_test(&"glasses_beam")
 	boss.state_timer *= 0.45
@@ -113,8 +132,9 @@ func run() -> void:
 	root.canvas_transform = Transform2D.IDENTITY
 	root.mode = Window.MODE_FULLSCREEN
 	await snap("FHD")
-	game.night_music.stop()
-	game.phase_music.stop()
+	# Give the audio thread time to release voices from the staged scene changes.
+	game.reset_round(true)
+	await create_timer(0.15).timeout
 	game.queue_free()
 	await process_frame
 	await process_frame

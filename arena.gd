@@ -45,15 +45,21 @@ var burst_amount := 0
 var burst_left := 0.0
 const BURST_DURATION := 0.78
 var paused := false
+var pause_on_focus_loss := true
 var muted := false
 var last_hit := ""
+var last_pattern: StringName = &""
+var missed_swings := 0
+var aim_hint := ""
+var aim_hint_time := 0.0
+var start_requested := false
 
 func _ready() -> void:
 	for cue in CUES:
 		var audio := AudioStreamPlayer.new()
 		audio.stream = CUES[cue]
 		audio.max_polyphony = 2
-		audio.volume_db = -7.0
+		audio.volume_db = -11.0 if cue in [&"strike", &"swing"] else -7.0
 		add_child(audio)
 		cue_players[cue] = audio
 	floor_hazards.draw_callback = _draw_floor_hazards
@@ -70,14 +76,13 @@ func _ready() -> void:
 	boss.phase_changed.connect(_on_phase_changed)
 	boss.fix_applied.connect(_on_fix_applied)
 	session.state_changed.connect(_on_session_state_changed)
+	get_window().focus_exited.connect(_on_focus_lost)
 	hud.bind(self)
-	player.reset_for_round(PLAYER_SPAWN)
-	boss.reset_for_round(BOSS_SPAWN)
-	boss.set_active_enabled(false)
-	player.set_controls_enabled(false)
+	reset_round(true)
 
-func reset_round() -> void:
-	paused = false
+func reset_round(ready_only: bool = false) -> void:
+	if paused:
+		_set_paused(false)
 	parries = 0
 	hits = 0
 	fixes = 0
@@ -85,11 +90,19 @@ func reset_round() -> void:
 	burst_amount = 0
 	burst_from = Vector2.ZERO
 	last_hit = ""
+	last_pattern = &""
+	missed_swings = 0
+	start_requested = false
+	aim_hint = ""
+	aim_hint_time = 0.0
 	impact_rings.clear()
 	music_duck_remaining = 0.0
 	for audio in cue_players.values():
 		audio.stop()
-	if AudioServer.get_driver_name() != "Dummy" or OS.has_feature("movie"):
+	if ready_only:
+		night_music.stop()
+		phase_music.stop()
+	elif AudioServer.get_driver_name() != "Dummy" or OS.has_feature("movie"):
 		# Both arrangements run on the same beat. Fade the harmony in as the room turns white.
 		for track: AudioStreamPlayer in [night_music, phase_music]:
 			track.stream_paused = false
@@ -99,11 +112,22 @@ func reset_round() -> void:
 	night_material.set_shader_parameter("player_uv", PLAYER_SPAWN / BACKDROP_SIZE)
 	player.reset_for_round(PLAYER_SPAWN)
 	boss.reset_for_round(BOSS_SPAWN)
-	session.reset()
+	session.reset(ready_only)
 	hud.reset_round()
 	_redraw()
 
+func _on_focus_lost() -> void:
+	if pause_on_focus_loss and session.is_playing() and not paused:
+		_set_paused(true)
+
 func _unhandled_input(event: InputEvent) -> void:
+	if not session.is_playing() and event is InputEventMouseButton and event.is_action_pressed("attack"):
+		if hud.start_button_contains(event.position):
+			start_requested = true
+		return
+	if event.is_action_pressed("return_to_title") and (paused or session.state in [GameSession.State.VICTORY, GameSession.State.DEFEAT]):
+		reset_round(true)
+		return
 	if event.is_action_pressed("toggle_fullscreen"):
 		var mode := DisplayServer.window_get_mode()
 		DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_MAXIMIZED if mode == DisplayServer.WINDOW_MODE_FULLSCREEN else DisplayServer.WINDOW_MODE_FULLSCREEN)
@@ -136,13 +160,20 @@ func _physics_process(delta: float) -> void:
 	if paused:
 		return
 	hud.advance(delta)
+	aim_hint_time = maxf(0, aim_hint_time - delta)
+	var was_burst := burst_left > 0.0
 	burst_left = maxf(0.0, burst_left - delta)
 	_update_music(delta)
 	if not session.is_playing():
-		if burst_left > 0.0:
+		if was_burst:
 			_redraw()
-		if Input.is_action_just_pressed("restart") or (session.state == GameSession.State.READY and Input.is_action_just_pressed("attack")):
+		if Input.is_action_just_pressed("restart") or start_requested:
+			var consumed_click := start_requested
 			reset_round()
+			if consumed_click:
+				# A press+release queued between physics ticks belongs to the menu.
+				player.wait_for_release = true
+				player.attack_cooldown_timer = 3.0 / Engine.physics_ticks_per_second
 		return
 	night_material.set_shader_parameter("player_uv", player.position / BACKDROP_SIZE)
 	var reveal := 0.0
@@ -170,15 +201,23 @@ func _on_player_attack_swing(action_id: int, origin: Vector2, direction: Vector2
 	var landed := boss.check_player_melee_hit(action_id, origin, direction, attack_range, half_angle_rad, damage)
 	if not session.is_playing():
 		return
-	_play_cue(&"swing")
 	if landed:
+		missed_swings = 0
+		aim_hint_time = 0.0
 		_play_cue(&"strike")
 		_spawn_ring(boss.get_body_center(), SignalFX.MINT, 95, "-%d" % damage)
+	elif boss.state != BossController.State.TRANSITION:
+		_play_cue(&"swing")
+		missed_swings += 1
+		if missed_swings >= 2:
+			aim_hint = "더 가까이!" if origin.distance_to(boss.get_body_center()) > attack_range + boss.HURTBOX_RADIUS else "보스를 조준!"
+			aim_hint_time = 0.65
 
 func _on_boss_damage_player_requested(amount: int, action_id: int, source_pattern: StringName) -> void:
 	if not session.is_playing() or paused:
 		return
 	if player.apply_damage(amount, action_id):
+		last_pattern = source_pattern
 		last_hit = hud.pattern_name(source_pattern)
 		_spawn_ring(player.get_body_center(), Color("ff5272"), 96, "-%d" % amount)
 
@@ -226,7 +265,8 @@ func _on_session_state_changed(new_state: int, _reason: String) -> void:
 		return
 	player.set_controls_enabled(false)
 	boss.set_active_enabled(false)
-	_play_cue(&"clear" if new_state == GameSession.State.VICTORY else &"retry")
+	if new_state != GameSession.State.READY:
+		_play_cue(&"clear" if new_state == GameSession.State.VICTORY else &"retry")
 	_redraw()
 
 func _play_cue(cue: StringName) -> void:
@@ -265,6 +305,11 @@ func _draw_upper_hazards(canvas: CanvasItem) -> void:
 			SignalFX.fix_burst(canvas, burst_from, boss.get_body_center(), 1.0 - burst_left/BURST_DURATION)
 		return
 	SignalFX.upper(canvas, boss)
+	if boss.covers_player():
+		var foot := player.global_position
+		canvas.draw_arc(foot, 19, 0, TAU, 12, Color("12112a"), 11)
+		canvas.draw_arc(foot, 19, 0, TAU, 12, SignalFX.MINT, 5)
+		canvas.draw_rect(Rect2(foot - Vector2(6,6), Vector2(12,12)), Color.WHITE)
 	if burst_left > 0:
 		SignalFX.fix_burst(canvas, burst_from, boss.get_body_center(), 1.0 - burst_left/BURST_DURATION)
 	for ring in impact_rings:
