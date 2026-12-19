@@ -7,6 +7,8 @@ enum State {
 	ACTIVE,
 	RECOVER,
 	STUNNED,
+	FIX,
+	TRANSITION,
 	DEFEATED,
 }
 
@@ -18,9 +20,36 @@ signal code_parried(world_pos: Vector2)
 signal damage_player_requested(amount: int, action_id: int, source_pattern: StringName)
 signal defeated()
 
-# Real teacher name intentionally withheld until consent is confirmed (see AGENTS.md).
-const BOSS_DISPLAY_NAME: String = "[정보실의 절대자]"
+signal phase_changed(number: int)
+signal fix_applied(from: Vector2, amount: int)
+
+const BOSS_DISPLAY_NAME: String = "정보실의 절대자"
 const MAX_HP: int = 1000
+const PHASE_THRESHOLD := MAX_HP / 2
+const TRANSITION_TIME := 1.65
+const SHEET := preload("res://assets/sprites/instructor.png")
+const PHASE_TWO := [
+	preload("res://resources/patterns/matrix_cross.tres"),
+	preload("res://resources/patterns/code_transmission.tres"),
+	preload("res://resources/patterns/data_drop.tres"),
+	preload("res://resources/patterns/red_compile.tres"),
+	preload("res://resources/patterns/glasses_beam.tres"),
+	preload("res://resources/patterns/error_zone.tres"),
+]
+var phase := 1
+var anim_time := 0.0
+var cross_lanes: Array[Rect2] = []
+var drop_points: Array[Vector2] = []
+var volley_parried := false
+const COMPILE_SPEED := 1180.0
+const COMPILE_GAP := 225.0
+const COMPILE_DELAY := 0.18
+const FIX_DAMAGE := 200
+const FIX_RADIUS := 63.0
+var compile_dir := Vector2.DOWN
+var compile_starts: Array[Vector2] = []
+var red_packets: Array[Dictionary] = []
+var fix_position := Vector2.ZERO
 const HURTBOX_RADIUS: float = 78.0
 const GLASSES_OFFSET := Vector2(0.0, -108.0)
 const BODY_CENTER_OFFSET := Vector2(0.0, -54.0)
@@ -62,6 +91,7 @@ const MIC_KNOCKBACK_SPEED: float = 1550.0
 const PATTERN_PATHS: Array[String] = [
 	"res://resources/patterns/glasses_beam.tres",
 	"res://resources/patterns/code_transmission.tres",
+	"res://resources/patterns/red_compile.tres",
 	"res://resources/patterns/error_zone.tres",
 ]
 
@@ -95,7 +125,7 @@ var beam_current_angle: float = PI * 0.5
 var code_projectiles: Array[Dictionary] = []
 var code_aim_dir: Vector2 = Vector2.DOWN
 
-# Pattern 3: Error Zone (3 staggered 3x3 squares centered on player)
+# Pattern 3: Error Zone (3 staggered 5x5 squares centered on player)
 var error_zones: Array[Dictionary] = []
 var error_zones_remaining: int = 0
 var error_spawn_timer: float = 0.0
@@ -106,7 +136,7 @@ var target_player: PlayerController = null
 func _ready() -> void:
 	motion_mode = CharacterBody2D.MOTION_MODE_FLOATING
 	_load_patterns()
-	reset_for_round(Vector2(960.0, 290.0))
+	reset_for_round(global_position)
 
 func _load_patterns() -> void:
 	patterns.clear()
@@ -161,6 +191,8 @@ func reset_for_round(spawn_pos: Vector2) -> void:
 	global_position = spawn_pos
 	velocity = Vector2.ZERO
 	hp = MAX_HP
+	phase = 1
+	anim_time = 0.0
 	active_enabled = true
 	pattern_index = 0
 	current_pattern = null
@@ -173,11 +205,17 @@ func reset_for_round(spawn_pos: Vector2) -> void:
 	mic_knockback_applied = false
 	rng.seed = 20261218
 	_clear_hazards()
-	_enter_state(State.IDLE, INITIAL_IDLE_DURATION, "전투 개시 (극상)", "패턴 준비 중...")
+	_enter_state(State.IDLE, INITIAL_IDLE_DURATION, "도전 시작", "보스에게 접근하세요")
 	hp_changed.emit(hp, MAX_HP)
 	queue_redraw()
 
 func _clear_hazards() -> void:
+	compile_starts.clear()
+	red_packets.clear()
+	fix_position = Vector2.ZERO
+	cross_lanes.clear()
+	drop_points.clear()
+	volley_parried = false
 	code_projectiles.clear()
 	error_zones.clear()
 	error_zones_remaining = 0
@@ -229,6 +267,14 @@ func _physics_process(delta: float) -> void:
 		queue_redraw()
 		return
 
+	anim_time += delta
+	if state == State.TRANSITION:
+		state_timer -= delta
+		if state_timer <= 0.0:
+			_begin_next_pattern()
+		queue_redraw()
+		return
+
 	if state != State.STUNNED and target_player != null:
 		if is_player_within_mic_range():
 			close_range_time = minf(close_range_time + delta, 5.0)
@@ -247,6 +293,11 @@ func _physics_process(delta: float) -> void:
 				_activate_current_pattern()
 		State.ACTIVE:
 			_update_active_pattern(delta)
+		State.FIX:
+			if target_player.global_position.distance_to(fix_position) <= FIX_RADIUS:
+				_collect_fix()
+			elif state_timer <= 0.0:
+				_begin_next_pattern()
 		State.RECOVER:
 			if state_timer <= 0.0:
 				_begin_next_pattern()
@@ -268,27 +319,37 @@ func _begin_next_pattern() -> void:
 			return
 
 	last_was_mic_wave = false
-	current_pattern = patterns[pattern_index]
-	pattern_index = (pattern_index + 1) % patterns.size()
+	var sequence: Array = PHASE_TWO if phase == 2 else patterns
+	current_pattern = sequence[pattern_index]
+	pattern_index = (pattern_index + 1) % sequence.size()
 	current_action_id += 1
 
 	match current_pattern.pattern_id:
 		&"glasses_beam":
 			_setup_glasses_beam_telegraph()
-			_enter_state(
-				State.TELEGRAPH,
-				current_pattern.telegraph_duration,
-				current_pattern.display_name,
-				current_pattern.counterplay_hint
-			)
 		&"code_transmission":
 			_setup_code_transmission_telegraph()
-			_enter_state(
-				State.TELEGRAPH,
-				current_pattern.telegraph_duration,
-				current_pattern.display_name,
-				current_pattern.counterplay_hint
-			)
+		&"red_compile":
+			# Freeze aim at the first keystroke. Visible lanes and all three waves share this basis.
+			compile_dir = get_body_center().direction_to(target_player.get_body_center())
+			if compile_dir.is_zero_approx():
+				compile_dir = Vector2.DOWN
+			for side: int in [-1,0,1]:
+				compile_starts.append(get_body_center() + compile_dir.orthogonal() * side * COMPILE_GAP)
+		&"matrix_cross":
+			var focus := target_player.global_position
+			var width := current_pattern.radius
+			cross_lanes.assign([
+				Rect2(0, focus.y - width, 1920, 2 * width),
+				Rect2(focus.x - width, 0, 2 * width, 1080)
+			])
+		&"data_drop":
+			var focus := target_player.global_position
+			drop_points.append(focus)
+			for i in 6:
+				var p := focus + Vector2.from_angle(i * TAU / 6.0) * 465.0
+				if p == p.clamp(PlayerController.ARENA_MIN, PlayerController.ARENA_MAX):
+					drop_points.append(p)
 		&"error_zone":
 			_setup_error_zone_sequence()
 			var total_dur := current_pattern.telegraph_duration + current_pattern.active_duration + ERROR_ZONE_SPAWN_INTERVAL * float(ERROR_ZONE_COUNT) + 0.5
@@ -298,6 +359,10 @@ func _begin_next_pattern() -> void:
 				current_pattern.display_name,
 				current_pattern.counterplay_hint
 			)
+
+			return
+	_enter_state(State.TELEGRAPH, current_pattern.telegraph_duration,
+			current_pattern.display_name, current_pattern.counterplay_hint)
 
 func _start_mic_shockwave() -> void:
 	_clear_hazards()
@@ -425,10 +490,40 @@ func _activate_current_pattern() -> void:
 		current_pattern.counterplay_hint
 	)
 
+func _transition_to_ai_lab() -> void:
+	_clear_hazards()
+	phase = 2
+	current_pattern = null
+	pattern_index = 0
+	close_range_time = 0.0
+	# Guarantee the first AI attack even if the player is standing nearby.
+	last_was_mic_wave = true
+	_enter_state(State.TRANSITION, TRANSITION_TIME, "AI실 개방", "잠시 후 교차 삭제")
+	phase_changed.emit(phase)
+
+func _check_lab_hit() -> void:
+	var foot := target_player.global_position
+	var radius := target_player.get_hurtbox_radius() * 0.75
+	for lane in cross_lanes:
+		if foot.distance_to(foot.clamp(lane.position, lane.end)) <= radius:
+			damage_player_requested.emit(current_pattern.damage, current_action_id, current_pattern.pattern_id)
+			return
+	for point in drop_points:
+		if foot.distance_to(point) <= current_pattern.radius + radius:
+			damage_player_requested.emit(current_pattern.damage, current_action_id, current_pattern.pattern_id)
+			return
+
 func _update_active_pattern(delta: float) -> void:
 	if current_pattern == null:
 		return
 	match current_pattern.pattern_id:
+		&"red_compile":
+			_update_compile()
+		&"matrix_cross", &"data_drop":
+			_check_lab_hit()
+			if state_timer <= 0.0:
+				_clear_hazards()
+				_enter_recover()
 		&"glasses_beam":
 			var progress := get_state_progress()
 			beam_current_angle = lerpf(beam_start_angle, beam_end_angle, progress)
@@ -448,6 +543,39 @@ func _update_active_pattern(delta: float) -> void:
 			_check_mic_shockwave_hit()
 			if state_timer <= 0.0:
 				_enter_recover()
+
+func _update_compile() -> void:
+	red_packets.clear()
+	var elapsed := state_duration - state_timer
+	var victim := target_player.get_body_center()
+	for wave in 3:
+		var age := elapsed - wave * COMPILE_DELAY
+		if age < 0.0:
+			continue
+		for lane in compile_starts.size():
+			var pos := compile_starts[lane] + compile_dir * COMPILE_SPEED * age
+			red_packets.append({"pos": pos, "label": (wave + lane) % 3})
+			if pos.distance_to(victim) <= current_pattern.radius + target_player.get_hurtbox_radius():
+				damage_player_requested.emit(current_pattern.damage, current_action_id, &"red_compile")
+				if not active_enabled:
+					return
+	if state_timer > 0.0:
+		return
+	_clear_hazards()
+	# Keep the key within reach, clear of the boss, and away from the player's current feet.
+	var feet := target_player.global_position
+	var offset := 320.0 if feet.x < 960.0 else -320.0
+	fix_position = Vector2(feet.x + offset, clampf(feet.y, 540, 875))
+	_enter_state(State.FIX, current_pattern.recover_duration, "수정 키", "민트색 FIX를 밟으세요")
+
+func _collect_fix() -> void:
+	var start := fix_position
+	var before := hp
+	if not apply_damage(FIX_DAMAGE, -1):
+		return
+	if state == State.FIX:
+		_enter_stunned()
+	fix_applied.emit(start, before - hp)
 
 func _enter_recover() -> void:
 	var rec := current_pattern.recover_duration if current_pattern != null else 0.50
@@ -473,7 +601,6 @@ func _update_code_projectiles(delta: float) -> void:
 		return
 
 	var arena_bounds := Rect2(-80.0, -80.0, 2080.0, 1240.0)
-	var parry_triggered_this_frame := false
 
 	for i in range(code_projectiles.size() - 1, -1, -1):
 		var proj: Dictionary = code_projectiles[i]
@@ -503,12 +630,12 @@ func _update_code_projectiles(delta: float) -> void:
 				var to_boss := (get_body_center() - pos).normalized()
 				proj["vel"] = to_boss * CODE_REFLECT_SPEED
 				state_timer = maxf(state_timer, 1.8)
-				if not parry_triggered_this_frame:
-					parry_triggered_this_frame = true
+				if not volley_parried:
+					volley_parried = true
 					target_player.on_parry_success()
 					code_parried.emit(pos)
 				continue
-			if pos.distance_to(p_center) <= target_player.get_hurtbox_radius() + CODE_RADIUS:
+			if not volley_parried and pos.distance_to(p_center) <= target_player.get_hurtbox_radius() + CODE_RADIUS:
 				code_projectiles.remove_at(i)
 				damage_player_requested.emit(current_pattern.damage, current_action_id, &"code_transmission")
 				continue
@@ -576,17 +703,21 @@ func check_player_melee_hit(action_id: int, origin: Vector2, direction: Vector2,
 	return apply_damage(damage, action_id)
 
 func apply_damage(amount: int, action_id: int) -> bool:
-	if state == State.DEFEATED or amount <= 0:
+	if not active_enabled or state in [State.DEFEATED, State.TRANSITION] or amount <= 0:
 		return false
 	if action_id >= 0 and hit_action_ids.has(action_id):
 		return false
 	if action_id >= 0:
 		hit_action_ids[action_id] = true
-	hp = clampi(hp - amount, 0, MAX_HP)
+	# A collected key keeps its full value when crossing the phase boundary.
+	var floor_hp := PHASE_THRESHOLD if phase == 1 and state != State.FIX else 0
+	hp = clampi(hp - amount, floor_hp, MAX_HP)
 	hurt_flash_timer = 0.14
 	hp_changed.emit(hp, MAX_HP)
 	damaged.emit(amount, action_id)
-	if hp <= 0:
+	if phase == 1 and hp <= PHASE_THRESHOLD:
+		_transition_to_ai_lab()
+	elif hp <= 0:
 		_clear_hazards()
 		_enter_state(State.DEFEATED, 0.0, "보스 격파!", "")
 		defeated.emit()
@@ -597,8 +728,9 @@ func force_pattern_for_test(pattern_id: StringName) -> void:
 	if pattern_id == &"mic_shockwave":
 		_start_mic_shockwave()
 		return
-	for i in range(patterns.size()):
-		if patterns[i].pattern_id == pattern_id:
+	var sequence: Array = PHASE_TWO if phase == 2 else patterns
+	for i in range(sequence.size()):
+		if sequence[i].pattern_id == pattern_id:
 			last_was_mic_wave = true # prevent random mic override when forcing a main pattern
 			pattern_index = i
 			_begin_next_pattern()
@@ -613,176 +745,31 @@ func _point_to_segment_distance(point: Vector2, seg_a: Vector2, seg_b: Vector2) 
 	var proj := seg_a + ab * t
 	return point.distance_to(proj)
 
-func draw_floor_hazards(canvas: CanvasItem) -> void:
-	if current_pattern == null:
-		return
-	var origin := get_glasses_pos()
-
-	# Pattern 1: AI Glasses Beam wide 110 deg telegraph fan on floor
-	if current_pattern.pattern_id == &"glasses_beam" and state == State.TELEGRAPH:
-		var prog := get_state_progress()
-		var pts := PackedVector2Array()
-		pts.append(origin)
-		var steps := 24
-		for i in range(steps + 1):
-			var frac := float(i) / float(steps)
-			var ang := lerpf(beam_start_angle, beam_end_angle, frac)
-			pts.append(origin + Vector2.from_angle(ang) * BEAM_LENGTH)
-		canvas.draw_colored_polygon(pts, Color(1.0, 0.22, 0.35, 0.14 + 0.16 * prog))
-		canvas.draw_line(origin, origin + Vector2.from_angle(beam_start_angle) * BEAM_LENGTH, Color(1.0, 0.72, 0.30, 0.95), 6.0)
-		canvas.draw_line(origin, origin + Vector2.from_angle(beam_end_angle) * BEAM_LENGTH, Color(1.0, 0.35, 0.45, 0.60), 4.0)
-		var ind_r := 340.0
-		var ind_ang := lerpf(beam_start_angle, beam_end_angle, prog)
-		canvas.draw_arc(origin, ind_r, minf(beam_start_angle, beam_end_angle), maxf(beam_start_angle, beam_end_angle), 28, Color(1.0, 0.85, 0.45, 0.82), 5.0)
-		canvas.draw_circle(origin + Vector2.from_angle(ind_ang) * ind_r, 11.0, Color(1.0, 0.95, 0.55, 0.95))
-
-	# Pattern 3: Error Zone (3 staggered 3x3 centered squares — telegraph pass then active pass)
-	elif current_pattern.pattern_id == &"error_zone":
-		for zone in error_zones:
-			var t: float = float(zone["timer"])
-			var tele: float = float(zone["telegraph"])
-			if t < tele:
-				var prog := clampf(t / maxf(tele, 0.001), 0.0, 1.0)
-				for rect in zone["rects"]:
-					var r: Rect2 = rect
-					canvas.draw_rect(r, Color(1.0, 0.60, 0.20, 0.16 + 0.24 * prog))
-					var inset := lerpf(r.size.x * 0.45, 6.0, prog)
-					var inner := r.grow(-inset)
-					canvas.draw_rect(inner, Color(1.0, 0.32, 0.28, 0.36))
-					canvas.draw_rect(r, Color(1.0, 0.82, 0.32, 0.92), false, 5.0)
-		for zone in error_zones:
-			var t: float = float(zone["timer"])
-			var tele: float = float(zone["telegraph"])
-			var act: float = float(zone["active"])
-			if t >= tele and t < tele + act:
-				for rect in zone["rects"]:
-					var r: Rect2 = rect
-					canvas.draw_rect(r, Color(1.0, 0.14, 0.32, 0.76))
-					canvas.draw_rect(r, Color(1.0, 0.86, 0.88, 0.96), false, 5.0)
-					var m := 18.0
-					canvas.draw_line(r.position + Vector2(m, m), r.end - Vector2(m, m), Color.WHITE, 6.0)
-					canvas.draw_line(Vector2(r.end.x - m, r.position.y + m), Vector2(r.position.x + m, r.end.y - m), Color.WHITE, 6.0)
-
-	# Reactive Pattern: Mic Shockwave (사자후) floor danger circle
-	elif current_pattern.pattern_id == &"mic_shockwave":
-		var center := get_body_center()
-		if state == State.TELEGRAPH:
-			var prog := get_state_progress()
-			canvas.draw_circle(center, MIC_AOE_RADIUS, Color(0.75, 0.32, 1.0, 0.10 + 0.14 * prog))
-			canvas.draw_circle(center, MIC_AOE_RADIUS * prog, Color(1.0, 0.45, 0.72, 0.24))
-			canvas.draw_arc(center, MIC_AOE_RADIUS, 0.0, TAU, 48, Color(1.0, 0.75, 0.40, 0.92), 5.0)
-			canvas.draw_arc(center, MIC_AOE_RADIUS * prog, 0.0, TAU, 40, Color(0.85, 0.95, 1.0, 0.85), 4.0)
-		elif state == State.ACTIVE:
-			var prog := get_state_progress()
-			canvas.draw_circle(center, MIC_AOE_RADIUS, Color(0.85, 0.22, 0.95, 0.32 * (1.0 - prog * 0.4)))
-			canvas.draw_arc(center, MIC_AOE_RADIUS, 0.0, TAU, 48, Color(1.0, 0.85, 0.95, 0.95), 7.0)
-
-func draw_upper_hazards(canvas: CanvasItem) -> void:
-	if current_pattern == null:
-		return
-	var origin := get_glasses_pos()
-
-	# Pattern 1: Active AI Glasses Beam
-	if current_pattern.pattern_id == &"glasses_beam" and state == State.ACTIVE:
-		var end_pt := origin + Vector2.from_angle(beam_current_angle) * BEAM_LENGTH
-		canvas.draw_line(origin, origin + Vector2.from_angle(beam_end_angle) * BEAM_LENGTH, Color(1.0, 0.35, 0.45, 0.28), 3.0)
-		canvas.draw_line(origin, end_pt, Color(1.0, 0.20, 0.35, 0.56), BEAM_HALF_WIDTH * 2.0)
-		canvas.draw_line(origin, end_pt, Color(1.0, 0.78, 0.45, 0.92), BEAM_HALF_WIDTH * 1.1)
-		canvas.draw_line(origin, end_pt, Color.WHITE, 12.0)
-		canvas.draw_circle(origin, 32.0, Color(1.0, 0.85, 0.65, 0.95))
-
-	# Pattern 2: Code Transmission (7-way fan telegraph + 7 square projectiles)
-	elif current_pattern.pattern_id == &"code_transmission":
-		if state == State.TELEGRAPH:
-			var prog := get_state_progress()
-			var flash := state_timer <= 0.16
-			for dir in _get_code_fan_directions():
-				canvas.draw_line(origin, origin + dir * 480.0, Color(0.45, 0.88, 1.0, 0.24 if not flash else 0.62), 3.5)
-			var orbit_r := lerpf(98.0, 12.0, prog)
-			for i in range(CODE_COUNT):
-				var ang := float(i) * (TAU / float(CODE_COUNT)) + prog * 5.2
-				var sq_pos := origin + Vector2.from_angle(ang) * orbit_r
-				var sq_col := Color.WHITE if flash else Color("66e0ff")
-				canvas.draw_rect(Rect2(sq_pos - Vector2(10.0, 10.0), Vector2(20.0, 20.0)), sq_col)
-			if flash:
-				canvas.draw_circle(origin, 46.0, Color(1.0, 0.96, 0.65, 0.78))
-				canvas.draw_rect(Rect2(origin - Vector2(20.0, 20.0), Vector2(40.0, 40.0)), Color.WHITE)
-		else:
-			for proj in code_projectiles:
-				var p: Vector2 = proj["pos"]
-				var reflected: bool = proj["reflected"]
-				var col := Color("ffe66d") if reflected else Color("49d6ff")
-				var core := Color.WHITE if reflected else Color("d9fbff")
-				var half := CODE_RADIUS
-				canvas.draw_rect(Rect2(p - Vector2(half + 6.0, half + 6.0), Vector2((half + 6.0) * 2.0, (half + 6.0) * 2.0)), Color(col.r, col.g, col.b, 0.35))
-				canvas.draw_rect(Rect2(p - Vector2(half, half), Vector2(half * 2.0, half * 2.0)), col)
-				canvas.draw_rect(Rect2(p - Vector2(half - 8.0, half - 8.0), Vector2((half - 8.0) * 2.0, (half - 8.0) * 2.0)), core, false, 4.0)
-				canvas.draw_line(p + Vector2(-12, -6), p + Vector2(12, -6), Color("101729"), 5.0)
-				canvas.draw_line(p + Vector2(-12, 6), p + Vector2(6, 6), Color("101729"), 5.0)
-
-	# Reactive Pattern: Mic Shockwave (사자후) concentric sonic boom rings
-	elif current_pattern.pattern_id == &"mic_shockwave" and state == State.ACTIVE:
-		var center := get_body_center()
-		var prog := get_state_progress()
-		for k in range(3):
-			var wave_p := fmod(prog + float(k) * 0.33, 1.0)
-			var r := lerpf(48.0, MIC_AOE_RADIUS, wave_p)
-			var alpha := (1.0 - wave_p) * 0.92
-			canvas.draw_arc(center, r, 0.0, TAU, 48, Color(0.92, 0.72, 1.0, alpha), 9.0)
-			canvas.draw_arc(center, r, 0.0, TAU, 48, Color(1.0, 1.0, 1.0, alpha * 0.75), 3.0)
-		# Radial acoustic roar lines
-		for s in range(12):
-			var ang := float(s) * (TAU / 12.0) + prog * 0.4
-			var inner_pt := center + Vector2.from_angle(ang) * lerpf(64.0, 160.0, prog)
-			var outer_pt := center + Vector2.from_angle(ang) * MIC_AOE_RADIUS
-			canvas.draw_line(inner_pt, outer_pt, Color(1.0, 0.85, 1.0, 0.55 * (1.0 - prog * 0.5)), 4.0)
-
 func _draw() -> void:
-	# Shadow at feet origin (0, 0)
-	draw_set_transform(Vector2.ZERO, 0.0, Vector2(1.0, 0.48))
-	draw_circle(Vector2.ZERO, 72.0, Color(0.03, 0.06, 0.12, 0.72))
-	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
-
-	var body_col := Color("ff936b")
-	if state == State.DEFEATED:
-		body_col = Color("5c6678")
-	elif hurt_flash_timer > 0.0:
-		body_col = Color.WHITE
-	elif state == State.STUNNED:
-		body_col = Color("c59dff")
-
-	# Coat / torso (3/4 view, 1920x1080 scale)
-	draw_rect(Rect2(-54, -96, 108, 90), body_col)
-	draw_rect(Rect2(-42, -84, 84, 66), Color("24304a") if hurt_flash_timer <= 0.0 else Color("ffe8d6"))
-	# Head
-	draw_rect(Rect2(-39, -132, 78, 48), Color("ffd6bd") if hurt_flash_timer <= 0.0 else Color.WHITE)
-	draw_rect(Rect2(-42, -141, 84, 18), Color("1d2438"))
-
-	# Signature AI Glasses (centered at y = -108)
-	var glasses_col := Color("62f7db")
+	draw_set_transform(Vector2.ZERO, 0.0, Vector2(1.0, 0.4))
+	draw_circle(Vector2.ZERO, 71, Color("0a0c276e"))
+	draw_set_transform(Vector2.ZERO)
+	var frame := 1 if fmod(anim_time, 2.9) < 0.12 else 0
+	if state == State.STUNNED or state == State.DEFEATED:
+		frame = 4
+	elif state == State.TRANSITION:
+		frame = 5
+	elif current_pattern != null and state in [State.TELEGRAPH, State.ACTIVE]:
+		match current_pattern.pattern_id:
+			&"mic_shockwave": frame = 3
+			&"glasses_beam": frame = 2
+			&"red_compile": frame = 6 + int(anim_time * 10.0) % 2 if state == State.TELEGRAPH else 5
+			_: frame = 5
+	var tint := Color("ff9d94") if hurt_flash_timer > 0 else Color.WHITE
+	if phase == 2 and state not in [State.STUNNED, State.DEFEATED]:
+		for k in 7:
+			var theta := k * TAU / 7.0 + anim_time * 0.7
+			var pos := Vector2(cos(theta) * 104, -94 + sin(theta) * 54)
+			SignalFX.diamond(self, pos, 13, Color("7a143f"), Color("ff3654"))
+	draw_texture_rect_region(SHEET, Rect2(-96,-180,192,192), Rect2(frame*64,0,64,64), tint)
 	if state == State.STUNNED:
-		glasses_col = Color("8c9ab5")
-	elif current_pattern != null and current_pattern.pattern_id == &"glasses_beam" and (state == State.TELEGRAPH or state == State.ACTIVE):
-		glasses_col = Color("ff4769")
-	elif current_pattern != null and current_pattern.pattern_id == &"code_transmission" and state == State.TELEGRAPH:
-		glasses_col = Color.WHITE if state_timer <= 0.16 else Color("49d6ff")
-
-	draw_rect(Rect2(-33, -117, 27, 15), glasses_col)
-	draw_rect(Rect2(6, -117, 27, 15), glasses_col)
-	draw_line(Vector2(-6, -110), Vector2(6, -110), Color("101729"), 5.0)
-
-	# Handheld microphone visual during Mic Shockwave (사자후)
-	if current_pattern != null and current_pattern.pattern_id == &"mic_shockwave" and (state == State.TELEGRAPH or state == State.ACTIVE):
-		draw_line(Vector2(34, -72), Vector2(54, -96), Color("d0dbe8"), 6.0)
-		draw_circle(Vector2(57, -100), 12.0, Color("e5a3ff") if state == State.ACTIVE else Color("98b2cf"))
-		draw_arc(Vector2(57, -100), 12.0, 0.0, TAU, 16, Color("101729"), 3.0)
-
-	# Stun visual indicator above head
-	if state == State.STUNNED:
-		var remain_ratio := clampf(state_timer / STUN_DURATION, 0.0, 1.0)
-		draw_rect(Rect2(-66, -174, 132, 14), Color("101729"))
-		draw_rect(Rect2(-63, -171, 126.0 * remain_ratio, 8), Color("ffe66d"))
-		for i in range(3):
-			var ang := state_timer * 7.5 + float(i) * (TAU / 3.0)
-			var star_pos := Vector2(cos(ang) * 54.0, -150.0 + sin(ang) * 12.0)
-			draw_circle(star_pos, 7.0, Color("ffe66d"))
+		draw_rect(Rect2(-75,-191,150,16), Color("120f29"))
+		draw_rect(Rect2(-72,-188,144.0 * (1.0-get_state_progress()),10), Color("ffdb69"))
+		for i in 3:
+			var theta := i*TAU/3.0 + anim_time*6.0
+			SignalFX.spark(self, Vector2(69*cos(theta),-156+23*sin(theta)), 12, Color("ffe066"))

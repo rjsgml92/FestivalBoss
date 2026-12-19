@@ -1,0 +1,179 @@
+extends SceneTree
+## A deterministic playthrough using mapped events. Never edits a combatant or clock.
+var game: Node
+var player: PlayerController
+var boss: BossController
+var held := {}
+var pattern: StringName
+var failures := 0
+var demo := OS.has_feature("movie") or OS.get_cmdline_user_args().has("--demo")
+
+func _initialize() -> void:
+	play.call_deferred()
+
+func check(condition: bool,label: String) -> void:
+	if not condition:
+		printerr("FAIL ",label)
+		failures += 1
+
+func press(action: StringName,down: bool) -> void:
+	if demo:
+		# Keep the recorded run independent of physical clicks in other windows.
+		if down and not Input.is_action_pressed(action):
+			Input.action_press(action)
+		elif not down and Input.is_action_pressed(action):
+			Input.action_release(action)
+		held[action] = down
+		return
+	if held.get(action,false) == down:
+		return
+	var event: InputEvent = InputMap.action_get_events(action)[0].duplicate()
+	event.pressed = down
+	if event is InputEventMouseButton:
+		event.position = root.get_final_transform() * boss.get_body_center()
+	Input.parse_input_event(event)
+	held[action] = down
+
+func tick() -> void:
+	Input.flush_buffered_events()
+	await physics_frame
+
+func tap(action: StringName) -> void:
+	press(action,true)
+	await tick()
+	press(action,false)
+	await tick()
+
+func play() -> void:
+	change_scene_to_file("res://arena.tscn")
+	await scene_changed
+	game = current_scene
+	boss = game.boss
+	player = game.player
+	await physics_frame
+	if demo:
+		player.read_cursor = boss.get_body_center
+		for i in 120:
+			await tick()
+		await tap(&"restart")
+	else:
+		await test_controls()
+	var saw_transition := false
+	for i in 5400:
+		if not game.session.is_playing():
+			break
+		var mouse := InputEventMouseMotion.new()
+		mouse.position = root.get_final_transform() * boss.get_body_center()
+		if not demo:
+			Input.parse_input_event(mouse)
+		var id := boss.current_pattern.pattern_id if boss.current_pattern else &""
+		if pattern!=id:
+			print("t=",snappedf(game.session.get_elapsed_time(),0.1)," pattern=",id," boss=",boss.hp," player=",player.hp)
+			pattern = id
+		var defending := boss.state in [BossController.State.ACTIVE,BossController.State.TELEGRAPH]
+		var delta := player.position - boss.position
+		var goal := boss.position+Vector2(0,173)
+		var parry := false
+		var dodge := false
+		if boss.state==BossController.State.TRANSITION:
+			saw_transition = true
+		if defending:
+			match id:
+				&"mic_shockwave":
+					goal = boss.position + Vector2(0,430)
+				&"glasses_beam":
+					if boss.state==BossController.State.ACTIVE and boss.get_state_progress() >= 0.33 and boss.get_state_progress() < 0.42:
+						goal = player.position + Vector2(-400*boss.beam_sweep_dir,0)
+						dodge = true
+				&"code_transmission":
+					for proj in boss.code_projectiles:
+						if not proj.reflected and Vector2(proj.pos).distance_to(player.get_body_center()) < 143:
+							parry = true
+				&"error_zone":
+					var age := boss.state_duration - boss.state_timer
+					if age < 0.6:
+						goal = Vector2(1430,player.position.y)
+					elif age < 1.20:
+						goal = Vector2(player.position.x,933)
+					elif age < 1.42:
+						goal = Vector2(880,player.position.y)
+						dodge = true
+				&"matrix_cross":
+					var sign_x := 1 if boss.cross_lanes[1].get_center().x <= 960 else -1
+					var sign_y := 1 if boss.cross_lanes[0].get_center().y < 600 else -1
+					goal = Vector2(boss.cross_lanes[1].get_center().x+sign_x*160,boss.cross_lanes[0].get_center().y+sign_y*160)
+				&"data_drop":
+					goal = boss.drop_points[0]+Vector2(234,0)
+				&"red_compile":
+					goal = boss.compile_starts[1] + boss.compile_dir*390 + boss.compile_dir.orthogonal()*114 + Vector2(0,24)
+		if boss.state == BossController.State.FIX:
+			goal = boss.fix_position
+		var diff := goal - player.position
+		press(&"move_up", diff.y < -9.0)
+		press(&"move_down", diff.y > 9.0)
+		press(&"move_left", diff.x < -9.0)
+		press(&"move_right", diff.x > 9.0)
+		press(&"dodge",dodge)
+		press(&"parry",parry)
+		var flee := defending and id in [&"mic_shockwave", &"error_zone", &"matrix_cross", &"data_drop"]
+		press(&"attack",delta.length()<264 and not dodge and not flee and id!=&"red_compile" and boss.state!=BossController.State.TRANSITION)
+		await tick()
+	for action in held.keys():
+		press(action,false)
+	await tick()
+	print("End state=",game.session.state," boss=",boss.hp," player=",player.hp," parries=",game.parries," time=",game.session.get_elapsed_time())
+	check(saw_transition,"entered AI room by attacking")
+	check(game.parries>0,"right mouse reflected code")
+	print("FIX collected=",game.fixes)
+	check(game.fixes>0,"walked to an actual key")
+	check(game.session.state==GameSession.State.VICTORY,"won with mapped inputs")
+	if demo:
+		for i in 165:
+			await tick()
+	await tap(&"restart")
+	check(player.hp==100 and boss.phase==1 and game.session.is_playing(),"restart after victory")
+	print("INPUT PLAYTHROUGH failures=",failures)
+	game.queue_free()
+	await process_frame
+	await process_frame
+	quit(int(failures>0))
+
+func test_controls() -> void:
+	await tap(&"restart")
+	check(game.session.is_playing(),"Enter starts")
+	await tap(&"pause_round")
+	check(game.paused,"Escape pauses")
+	await tap(&"pause_round")
+	check(not game.paused,"Escape resumes")
+	await tap(&"toggle_audio")
+	check(game.muted,"M mutes")
+	await tap(&"toggle_audio")
+	check(not game.muted,"M restores sound")
+	# A short click can begin and end within one physics tick.
+	press(&"attack",true)
+	press(&"attack",false)
+	await tick()
+	await tick()
+	check(player.state == PlayerController.State.ATTACK,"short left click starts an attack")
+	press(&"move_up",true)
+	await tick()
+	await tap(&"dodge")
+	check(player.state == PlayerController.State.DASH,"Space dashes")
+	for i in 11:
+		await tick()
+	press(&"move_up",false)
+	check(player.position.y < game.PLAYER_SPAWN.y-250,"W and dash advance")
+	# Stand still for one round. Observe a real failure and retry from the result.
+	for i in 900:
+		if not game.session.is_playing():
+			break
+		await tick()
+	check(game.session.state==GameSession.State.DEFEAT,"unprotected player loses")
+	print("No defense: hp=",player.hp," hits=",game.hits," t=",game.session.get_elapsed_time())
+	press(&"attack",true)
+	await tick()
+	await tap(&"restart")
+	check(player.next_attack_action_id==1000,"held attack cannot start another round with a swing")
+	press(&"attack",false)
+	await tick()
+	check(player.hp==100 and boss.hp==1000 and game.session.is_playing(),"Enter resets")

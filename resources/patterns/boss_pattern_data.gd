@@ -9,3 +9,4 @@ extends Resource
 @export var active_duration: float = 0.6
 @export var recover_duration: float = 0.9
 @export var phase: int = 1
+@export var radius: float = 0.0

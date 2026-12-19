@@ -1,14 +1,17 @@
 extends SceneTree
 
 var failures: Array[String] = []
+var checks := 0
 var _ran: bool = false
 var _arena: Node = null
 
 func _assert_eq(actual: Variant, expected: Variant, label: String) -> void:
+	checks += 1
 	if actual != expected:
 		failures.append("FAIL [%s]: expected=%s, actual=%s" % [label, str(expected), str(actual)])
 
 func _assert_true(cond: bool, label: String) -> void:
+	checks += 1
 	if not cond:
 		failures.append("FAIL [%s]: condition was false" % label)
 
@@ -38,6 +41,8 @@ func _run_tests(arena: Node) -> void:
 	var player: PlayerController = arena.player
 	var boss: BossController = arena.boss
 	var session: GameSession = arena.session
+	_assert_eq(session.state, GameSession.State.READY, "hold the clock until start")
+	arena.reset_round()
 
 	# 1. Verify initial values & 1920x1080 maximized laptop-fit display config
 	_assert_eq(ProjectSettings.get_setting("display/window/size/viewport_width"), 1920, "viewport width 1920")
@@ -56,7 +61,12 @@ func _run_tests(arena: Node) -> void:
 	var dup_hit := boss.apply_damage(20, first_action)
 	_assert_true(not dup_hit, "duplicate attack action_id ignored")
 	_assert_eq(boss.hp, 980, "boss HP unchanged on duplicate action_id")
-	for _k in range(49):
+	for _k in range(24):
+		player.trigger_test_attack(Vector2.UP)
+	_assert_eq(boss.hp, 500, "phase threshold after 25 hits")
+	_assert_eq(boss.state, BossController.State.TRANSITION, "enter the AI room")
+	_step_physics(arena, 102)
+	for _k in range(25):
 		player.trigger_test_attack(Vector2.UP)
 	_assert_eq(boss.hp, 0, "boss defeated after 50 basic attacks")
 	_assert_eq(session.state, GameSession.State.VICTORY, "victory state reached")
@@ -68,12 +78,12 @@ func _run_tests(arena: Node) -> void:
 	_assert_eq(session.state, GameSession.State.PLAYING, "reset session PLAYING")
 	_assert_true(is_equal_approx(session.remaining_time, 180.0), "reset timer 180.0s")
 
-	# 4. Verify pattern cycle order: glasses_beam -> code_transmission -> error_zone -> glasses_beam
+	# 4. Verify the four main attacks cycle in order away from the mic trigger.
 	var observed_order: Array[StringName] = []
-	for _cycle in range(4):
+	for _cycle in range(5):
 		boss._begin_next_pattern()
 		observed_order.append(boss.current_pattern.pattern_id)
-	_assert_eq(observed_order, [&"glasses_beam", &"code_transmission", &"error_zone", &"glasses_beam"], "3-pattern cycle order")
+	_assert_eq(observed_order, [&"glasses_beam", &"code_transmission", &"red_compile", &"error_zone", &"glasses_beam"], "4-pattern cycle order")
 
 	# 5. Pattern 1: Expanded AI Glasses Beam (110 deg) deals 35 dmg ONCE across sweep
 	arena.reset_round()
@@ -192,7 +202,7 @@ func _run_tests(arena: Node) -> void:
 
 func _finish() -> void:
 	if failures.is_empty():
-		print("ALL EXTREME PHASE 1 RULE TESTS PASSED (23 checks).")
+		print("Phase 1 checks ", checks, ", failed 0")
 		quit(0)
 	else:
 		for msg in failures:

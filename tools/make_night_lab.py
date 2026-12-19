@@ -1,18 +1,14 @@
-"""Create the original Night Lab art and synthetic cue stems."""
+"""Create the original Night Lab prototype map. Use make_round_cues.py for current SFX."""
 from pathlib import Path
-from math import exp, sin, tau
 from random import Random
 import struct
-import wave
 import zlib
 
 from PIL import Image, ImageDraw
 
 ROOT = Path(__file__).resolve().parents[1]
 SPRITES = ROOT / "assets/sprites"
-AUDIO = ROOT / "assets/audio"
-for directory in (SPRITES, AUDIO):
-    directory.mkdir(parents=True, exist_ok=True)
+SPRITES.mkdir(parents=True, exist_ok=True)
 
 SIZE = (640, 360)
 layers = []
@@ -124,29 +120,3 @@ frame = pack("IHHHHI", 16+sum(map(len, chunks)), 0xF1FA, len(chunks), 100, 0, le
 header = pack("IHHHHHI", 128+len(frame), 0xA5E0, 1, *SIZE, 32, 1) + pack("H", 100)
 header += bytes(14) + pack("BB", 1, 1)
 (SPRITES / "night_lab.aseprite").write_bytes(header.ljust(128, b"\0") + frame)
-
-
-def cue(name, beats, tail):
-    rate = 44100
-    points = []
-    for i in range(int(rate*(max(note[0] for note in beats) + tail))):
-        t = i / rate
-        sample = 0.0
-        for start, freq, end, gain in beats:
-            age = t-start
-            if age >= 0:
-                attack = min(1.0, age/0.006)
-                decay = exp(-7*age/tail)
-                slope = (end-freq)/tail
-                phase = tau*(freq*age+0.5*slope*age*age)
-                sample += (sin(phase) + .25*sin(phase*2.01)) * attack * decay * gain
-        points.append(round(max(-.85, min(.85, sample))*32767))
-    with wave.open(str(AUDIO / (name+".wav")), "wb") as wav:
-        wav.setparams((1, 2, rate, 0, "NONE", "not compressed"))
-        wav.writeframes(pack(str(len(points))+"h", *points))
-
-
-cue("warning", [(0, 440, 470, .17), (.10, 620, 680, .19)], .19)
-cue("swing", [(0, 260, 95, .22), (0, 1140, 300, .07)], .14)
-cue("parry", [(0, 660, 990, .20), (.035, 1320, 1420, .16), (.076, 990, 1010, .13)], .27)
-cue("hit", [(0, 153, 45, .35), (.027, 320, 80, .10)], .24)

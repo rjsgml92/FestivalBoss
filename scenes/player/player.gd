@@ -33,8 +33,11 @@ const PARRY_RADIUS: float = 42.0
 const PARRY_GRACE_DURATION: float = 0.04
 
 const HURTBOX_RADIUS: float = 27.0
-const ARENA_MIN := Vector2(78.0, 102.0)
-const ARENA_MAX := Vector2(1842.0, 990.0)
+const ARENA_MIN := Vector2(158.0, 244.0)
+const ARENA_MAX := Vector2(1762.0, 960.0)
+const SHEET := preload("res://assets/sprites/student.png")
+var anim_time := 0.0
+var obstacle: CharacterBody2D
 
 var state: int = State.MOVE
 var hp: int = MAX_HP
@@ -55,17 +58,21 @@ const KNOCKBACK_DECAY: float = 6.5
 var slash_timer: float = 0.0
 var slash_dir: Vector2 = Vector2.UP
 var next_attack_action_id: int = 1000
+var wait_for_release := false
+# The recorder can supply a virtual cursor without taking over the desktop mouse.
+var read_cursor: Callable = get_global_mouse_position
 var hit_action_ids: Dictionary = {}
 var afterimages: Array[Dictionary] = []
 
 func _ready() -> void:
 	motion_mode = CharacterBody2D.MOTION_MODE_FLOATING
-	reset_for_round(Vector2(960.0, 774.0))
+	reset_for_round(global_position)
 
 func reset_for_round(spawn_pos: Vector2) -> void:
 	global_position = spawn_pos
 	velocity = Vector2.ZERO
 	state = State.MOVE
+	anim_time = 0
 	hp = MAX_HP
 	facing = Vector2.UP
 	dash_dir = Vector2.UP
@@ -80,6 +87,7 @@ func reset_for_round(spawn_pos: Vector2) -> void:
 	knockback_velocity = Vector2.ZERO
 	slash_timer = 0.0
 	next_attack_action_id = 1000
+	wait_for_release = Input.is_action_pressed("attack")
 	hit_action_ids.clear()
 	afterimages.clear()
 	hp_changed.emit(hp, MAX_HP)
@@ -105,7 +113,16 @@ func _physics_process(delta: float) -> void:
 		queue_redraw()
 		return
 
+	anim_time += delta
+	if not Input.is_action_pressed("attack"):
+		wait_for_release = false
 	var move_input := _get_move_input()
+	# Defensive input takes precedence while holding the attack button.
+	if state == State.ATTACK and (
+			(Input.is_action_just_pressed("dodge") and dash_cooldown_timer <= 0.0)
+			or (Input.is_action_just_pressed("parry") and parry_cooldown_timer <= 0.0)):
+		slash_timer = 0.0
+		state = State.MOVE
 	if move_input != Vector2.ZERO and state == State.MOVE:
 		facing = move_input
 
@@ -115,7 +132,8 @@ func _physics_process(delta: float) -> void:
 				_start_dash(move_input)
 			elif Input.is_action_just_pressed("parry") and parry_cooldown_timer <= 0.0:
 				_start_parry()
-			elif Input.is_action_just_pressed("attack") and attack_cooldown_timer <= 0.0:
+			elif not wait_for_release and attack_cooldown_timer <= 0.0 and (
+					Input.is_action_just_pressed("attack") or Input.is_action_pressed("attack")):
 				_start_attack()
 			else:
 				velocity = move_input * MOVE_SPEED
@@ -146,6 +164,11 @@ func _physics_process(delta: float) -> void:
 	else:
 		knockback_velocity = Vector2.ZERO
 
+	if obstacle and state != State.DASH:
+		var separation := global_position - obstacle.global_position
+		if separation.length_squared() < 94.0 * 94.0:
+			var normal := separation.normalized() if separation.length_squared() > 0.01 else Vector2.DOWN
+			global_position = obstacle.global_position + 94.0 * normal
 	global_position = global_position.clamp(ARENA_MIN, ARENA_MAX)
 	queue_redraw()
 
@@ -166,7 +189,7 @@ func _start_attack() -> void:
 	state = State.ATTACK
 	state_timer = ATTACK_STATE_DURATION
 	attack_cooldown_timer = ATTACK_COOLDOWN
-	var to_mouse := get_global_mouse_position() - get_body_center()
+	var to_mouse: Vector2 = read_cursor.call() - get_body_center()
 	slash_dir = to_mouse.normalized() if to_mouse.length_squared() > 16.0 else facing
 	facing = slash_dir
 	slash_timer = 0.13
@@ -178,7 +201,7 @@ func _start_parry() -> void:
 	state = State.PARRY
 	state_timer = PARRY_WINDOW_DURATION
 	parry_cooldown_timer = PARRY_COOLDOWN
-	var to_mouse := get_global_mouse_position() - get_body_center()
+	var to_mouse: Vector2 = read_cursor.call() - get_body_center()
 	if to_mouse.length_squared() > 16.0:
 		facing = to_mouse.normalized()
 
@@ -260,53 +283,44 @@ func _update_afterimages(delta: float) -> void:
 			afterimages.remove_at(i)
 
 func _draw() -> void:
-	# Dash afterimages
+	var row := 1 if absf(facing.x) > 0.6 else (2 if facing.y < 0 else 0)
+	var frame := int(anim_time * 2.4) % 2
+	if velocity.length_squared() > 1:
+		frame = 2 + int(anim_time * 10.0) % 2
+	match state:
+		State.ATTACK: frame = 4
+		State.DASH: frame = 5
+		State.PARRY: frame = 6
+	if hurt_flash_timer > 0.0 or state == State.DEFEATED:
+		frame = 7
+	var flip := -1.0 if facing.x < -0.6 else 1.0
+	var source := Rect2(frame*40, row*40, 40,40)
 	for ghost in afterimages:
-		var offset: Vector2 = ghost["pos"] - global_position
-		var a: float = ghost["alpha"]
-		draw_circle(offset + Vector2(0.0, -24.0), 24.0, Color(0.75, 0.98, 1.0, a * 0.55))
-
-	# Shadow at feet origin (0, 0)
-	draw_set_transform(Vector2.ZERO, 0.0, Vector2(1.0, 0.55))
-	draw_circle(Vector2.ZERO, 27.0, Color(0.04, 0.07, 0.14, 0.65))
-	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
-
-	# Basic attack slash arc
+		var offset: Vector2 = ghost.pos - global_position
+		draw_set_transform(offset, 0, Vector2(flip, 1))
+		draw_texture_rect_region(SHEET, Rect2(-60,-108,120,120), source, Color(0.12,1,0.92,ghost.alpha*0.6))
+	draw_set_transform(Vector2.ZERO, 0, Vector2(1,0.44))
+	draw_circle(Vector2.ZERO, 46, Color("0c1539a8"))
+	draw_arc(Vector2.ZERO, 42, 0, TAU, 28, Color("48fce4"), 5)
+	draw_set_transform(Vector2.ZERO, 0, Vector2(flip,1))
+	draw_texture_rect_region(SHEET, Rect2(-60,-108,120,120), source,
+			Color("ff7570") if hurt_flash_timer > 0 else Color.WHITE)
+	draw_set_transform(Vector2.ZERO)
+	draw_rect(Rect2(-6,-6,12,12), Color.WHITE)
 	if slash_timer > 0.0:
 		var t := slash_timer / 0.13
-		var center := Vector2(0.0, -24.0)
-		var base_angle := slash_dir.angle()
-		var pts := PackedVector2Array()
-		pts.append(center)
-		var steps := 16
-		for i in range(steps + 1):
-			var frac := float(i) / float(steps)
-			var ang := base_angle - ATTACK_HALF_ANGLE_RAD + (ATTACK_HALF_ANGLE_RAD * 2.0 * frac)
-			pts.append(center + Vector2.from_angle(ang) * ATTACK_RANGE)
-		draw_colored_polygon(pts, Color(0.45, 0.98, 0.90, 0.28 * t))
-		draw_arc(center, ATTACK_RANGE, base_angle - ATTACK_HALF_ANGLE_RAD, base_angle + ATTACK_HALF_ANGLE_RAD, 20, Color(0.85, 1.0, 0.98, 0.92 * t), 8.0)
-
-	# Parry shield ring
-	if is_parrying():
-		var ring_center := Vector2(0.0, -24.0)
-		draw_circle(ring_center, PARRY_RADIUS, Color(1.0, 0.88, 0.35, 0.18))
-		draw_arc(ring_center, PARRY_RADIUS, 0.0, TAU, 36, Color(1.0, 0.92, 0.42, 0.95), 6.0)
-	elif parry_flash_timer > 0.0:
-		var ratio := parry_flash_timer / 0.26
-		draw_arc(Vector2(0.0, -24.0), PARRY_RADIUS + (1.0 - ratio) * 54.0, 0.0, TAU, 36, Color(0.45, 1.0, 0.85, ratio), 7.0)
-
-	# Character body (1920x1080 crisp 3/4 silhouette)
-	var body_color := Color("62f7db")
-	if state == State.DEFEATED:
-		body_color = Color("5a677d")
-	elif hurt_flash_timer > 0.0:
-		body_color = Color("ff5d73")
-	elif state == State.DASH:
-		body_color = Color.WHITE
-	elif state == State.PARRY:
-		body_color = Color("ffe670")
-
-	draw_rect(Rect2(-18, -45, 36, 42), body_color)
-	draw_rect(Rect2(-15, -60, 30, 21), Color("e6f4ff") if hurt_flash_timer <= 0.0 else Color("ff9fb0"))
-	var look := facing.normalized() * 9.0
-	draw_rect(Rect2(look.x - 6.0, -54.0 + look.y * 0.5, 12.0, 6.0), Color("101729"))
+		var arc := PackedVector2Array()
+		for i in 25:
+			var angle := slash_dir.angle() + (float(i)/12.0-1.0) * ATTACK_HALF_ANGLE_RAD
+			arc.append(Vector2(0,-24) + Vector2.from_angle(angle) * ATTACK_RANGE)
+		for i in range(23,0,-1):
+			var inner := ATTACK_RANGE - sin(PI * i / 24.0) * (18.0 + 28.0 * t)
+			arc.append(Vector2(0,-24)+Vector2.from_angle(slash_dir.angle()+(float(i)/12.0-1.0)*ATTACK_HALF_ANGLE_RAD)*inner)
+		draw_colored_polygon(arc,Color(0.06,0.99,0.87,t))
+		draw_arc(Vector2(0,-24), ATTACK_RANGE, slash_dir.angle()-ATTACK_HALF_ANGLE_RAD,
+			slash_dir.angle()+ATTACK_HALF_ANGLE_RAD, 24, Color(0.92,1,1,t), 7)
+	if is_parrying() or parry_flash_timer > 0:
+		var radius := PARRY_RADIUS if is_parrying() else PARRY_RADIUS + (1-parry_flash_timer/0.26)*54
+		draw_arc(Vector2(0,-24), radius, 0, TAU, 8, Color("451e44"), 10)
+		draw_arc(Vector2(0,-24), radius, 0, TAU, 8, Color("ffe573"), 5)
+		SignalFX.spark(self, Vector2(0,-24-radius), 15, Color.WHITE)
