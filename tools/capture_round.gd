@@ -22,6 +22,11 @@ func run() -> void:
 	root.mode = Window.MODE_WINDOWED
 	root.size = Vector2i(1280,720)
 	await snap("title")
+	game.hud.menu.page = BoothMenu.Page.HELP
+	await snap("help")
+	game.hud.menu.page = BoothMenu.Page.OPTIONS
+	game.hud.menu.focus = 0
+	await snap("settings")
 	game.reset_round()
 	game.session.step(18.3)
 	boss.apply_damage(220, 16)
@@ -34,6 +39,9 @@ func run() -> void:
 	for frame in 10:
 		boss._physics_process(1.0/60)
 	await snap("beam")
+	player.facing = Vector2.DOWN
+	await snap("duelist")
+	player.facing = Vector2.UP
 	boss.force_pattern_for_test(&"code_transmission")
 	boss.state_timer = 0.12
 	await snap("code-warning")
@@ -44,9 +52,28 @@ func run() -> void:
 	for frame in 2:
 		boss._physics_process(1.0/60)
 	await snap("parry-now")
+	var saved_cursor := player.read_cursor
+	player.read_cursor = boss.get_body_center
+	player.trigger_test_parry()
+	for tick in 8:
+		boss._physics_process(1.0/60)
+		player._physics_process(1.0/60)
+		game._physics_process(1.0/60)
+	if not boss.volley_parried:
+		push_error("Parry was not triggered")
+	await snap("reflect")
+	player.read_cursor = saved_cursor
+	game.impact_rings.clear()
+	player.reset_for_round(Vector2(1160,740))
+	boss.force_pattern_for_test(&"code_transmission")
+	boss._activate_current_pattern()
+	for frame in 19:
+		boss._physics_process(1.0/60)
 	player.trigger_test_dash(Vector2.LEFT)
+	for tick in 6:
+		player._physics_process(1.0/60)
 	await snap("dash-no-prompt")
-	player.reset_for_round(player.position)
+	player.reset_for_round(Vector2(1160,740))
 	boss.force_pattern_for_test(&"error_zone")
 	for frame in 29:
 		boss._physics_process(1.0/60)
@@ -57,7 +84,7 @@ func run() -> void:
 	await snap("wave")
 	player.position = Vector2(960,248)
 	await snap("behind")
-	boss.apply_damage(280,17)
+	boss.apply_damage(boss.hp-boss.PHASE_THRESHOLD,17)
 	boss.state_timer *= 0.53
 	player.position = Vector2(960,551)
 	await snap("transition")
@@ -72,10 +99,32 @@ func run() -> void:
 	await snap("drop")
 	player.position = boss.position + Vector2(120,189)
 	player.trigger_test_attack(Vector2.UP)
+	player.slash_timer -= 3.0/60
+	game.impact_rings.back().t = 0.13
 	await snap("counter")
-	boss.apply_damage(480,18)
+	game.impact_rings.clear()
+	player.slash_timer = 0
+	boss.hurt_flash_timer = 0
+	player.position = Vector2(1245,760)
+	boss.force_pattern_for_test(&"red_shift")
+	boss.state_timer = 0.28
+	player.position = Vector2(810,723)
+	await snap("rush-mark")
+	boss._activate_current_pattern()
+	for frame in 13:
+		boss._physics_process(1.0/60)
+	await snap("rush")
+	for frame in 36:
+		boss._physics_process(1.0/60)
+	await snap("cut")
+	for frame in 4:
+		boss._physics_process(1.0/60)
+	await snap("cut-end")
+	boss.apply_damage(boss.hp,18)
 	await snap("win")
 	game.reset_round()
+	game.session.step(36.8)
+	boss.apply_damage(1580,191)
 	game._on_boss_damage_player_requested(100,812,&"glasses_beam")
 	await snap("defeat")
 	game.reset_round()

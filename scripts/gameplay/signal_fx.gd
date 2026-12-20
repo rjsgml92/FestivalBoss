@@ -37,6 +37,8 @@ static func floor_marks(c: CanvasItem, b: BossController) -> void:
 	var t := b.get_state_progress()
 	var origin := b.get_glasses_pos()
 	match b.current_pattern.pattern_id:
+		&"red_shift":
+			_rush_floor(c,b.rush,t,live)
 		&"red_compile":
 			_compile_lanes(c,b,t,live)
 		&"glasses_beam":
@@ -111,9 +113,15 @@ static func _falling_blocks(c: CanvasItem, b: BossController, t: float, live: bo
 	for point in b.drop_points:
 		if not live:
 			var p := point - Vector2(0, (1.0-t) * 160)
-			c.draw_line(p,point,Color("a82a5699"),5)
-			diamond(c,p,21+t*20,INK,RED)
-			spark(c,p,16,WHITE)
+			c.draw_line(p,point,Color("a82a5699"),4)
+			for sgn in [-1,1]:
+				var d := Vector2(sgn*23,-22)
+				BladeFX.shard(c,p+d,Vector2.DOWN,31,4,Color("fa1752aa"))
+			var size := 18+t*14
+			BladeFX.shard(c,p,Vector2.DOWN,size*1.55,size,INK)
+			BladeFX.shard(c,p,Vector2.DOWN,size*1.38,size*0.79,RED)
+			BladeFX.shard(c,p,Vector2.DOWN,size*1.02,size*0.46,AMBER)
+			BladeFX.glint(c,p,Vector2.UP,size*0.77,RED)
 		else:
 			for k in 12:
 				var v := Vector2.from_angle(k*TAU/12.0)
@@ -121,15 +129,22 @@ static func _falling_blocks(c: CanvasItem, b: BossController, t: float, live: bo
 				diamond(c,p,18-t*12,INK,RED)
 
 static func _ring(c: CanvasItem,p: Vector2,r: float,t: float,live: bool) -> void:
-	c.draw_circle(p,r,Color("f40a408a") if live else Color(0.92,0,0.19,0.12+0.19*t))
-	c.draw_arc(p,r,0,TAU,48,INK,11)
-	c.draw_arc(p,r,0,TAU,48,WHITE if live else RED,5)
-	c.draw_arc(p,maxf(1.0,r*t),0,TAU,48,WHITE if live else INK,5)
-	for i in 12:
-		var v := Vector2.from_angle(i*TAU/12.0)
-		diamond(c,p+v*(r-10.0),10,INK,WHITE if live else RED)
+	c.draw_circle(p,r,Color("f40a4069") if live else Color(0.88,0,0.19,0.09+0.14*t))
+	for i in 4:
+		c.draw_arc(p,r-6-i*6,0,TAU,64,Color(RED,0.24-0.055*i),7)
+	c.draw_arc(p,r,0,TAU,64,INK,8)
+	c.draw_arc(p,r,0,TAU,64,WHITE if live else RED,4)
+	c.draw_arc(p,maxf(1.0,r*t),0,TAU,56,WHITE if live else Color("981343bd"),4)
+	for i in 4:
+		var a := i*PI*0.5
+		var v := Vector2.from_angle(a)
+		c.draw_arc(p,r-16,a+0.08,a+0.54,14,AMBER if live else RED,4)
+		c.draw_arc(p,r-16,a-0.54,a-0.08,14,AMBER if live else RED,4)
+		var mark := p+v*(r-15.0)
+		BladeFX.shard(c,mark,v,20,12,INK)
+		BladeFX.shard(c,mark,v,14,7,WHITE if live else AMBER)
 		if live:
-			c.draw_line(p+v*r*t*0.7,p+v*r,Color("fff3b98c"),6)
+			BladeFX.glint(c,mark,v,22,RED)
 
 static func _tile(c: CanvasItem, rect: Rect2, t: float, live: bool) -> void:
 	c.draw_rect(rect,Color("e31043bf") if live else Color(0.86,0.04,0.21,0.17+0.15*t))
@@ -153,32 +168,78 @@ static func upper(c: CanvasItem,b: BossController) -> void:
 	var origin := b.get_glasses_pos()
 	var live := b.state == BossController.State.ACTIVE
 	match b.current_pattern.pattern_id:
+		&"red_shift":
+			_rush_cut(c,b.rush,t,live,b.get_body_center())
 		&"red_compile":
 			_compile_packets(c,b,t,live)
 		&"glasses_beam":
 			if live:
 				var dir := Vector2.from_angle(b.beam_current_angle)
-				var tip := origin+dir*b.BEAM_LENGTH
-				c.draw_line(origin,tip,INK,b.BEAM_HALF_WIDTH*2)
-				c.draw_line(origin,tip,RED,b.BEAM_HALF_WIDTH*2-8)
-				c.draw_line(origin,tip,Color("ff8245"),26)
-				c.draw_line(origin,tip,WHITE,12)
-				for i in 23:
-					var p := origin+dir*fmod(71*i+t*580,1500)
-					p += dir.orthogonal()*sin(18*i+t*15)*36
-					c.draw_rect(Rect2(p,Vector2(12,12)), WHITE if i%3 == 0 else RED)
-			spark(c,origin+Vector2(22,0),34 if live else 11+13*t,WHITE)
+				BladeFX.laser(c,origin,dir,b.BEAM_LENGTH,b.BEAM_HALF_WIDTH,t)
+			BladeFX.glint(c,origin+Vector2(22,0),Vector2.RIGHT,19 if live else 11+13*t,RED)
 		&"code_transmission":
 			for proj in b.code_projectiles:
 				var pos: Vector2 = proj.pos
 				var dir: Vector2 = proj.vel.normalized()
 				var hue := MINT if proj.reflected else GOLD
+				if proj.reflected:
+					BladeFX.jet(c,pos,dir,118,false)
 				for i in range(1,5):
 					var at := pos-dir*i*19
 					c.draw_rect(Rect2(at-Vector2(9,9),Vector2(18,18)), Color(hue,0.8-i*0.15))
 				diamond(c,pos,b.CODE_RADIUS,INK,hue)
 				diamond(c,pos,14,INK,INK)
 				spark(c,pos,10,WHITE)
+
+static func _rush_floor(c: CanvasItem, rush: RedShift, t: float, live: bool) -> void:
+	if rush.age < RedShift.RUN:
+		var base := rush.at(rush.age)
+		var side := rush.direction.orthogonal()
+		c.draw_line(base,rush.finish,Color("f400415f"),rush.WIDTH*2)
+		c.draw_circle(rush.finish,rush.WIDTH,Color("f4004139"))
+		c.draw_arc(rush.finish,rush.WIDTH,rush.direction.angle()-PI/2,rush.direction.angle()+PI/2,28,RED,5)
+		if live:
+			c.draw_circle(base,rush.WIDTH,Color("ef003990"))
+			c.draw_arc(base,rush.WIDTH,0,TAU,32,WHITE,5)
+		for sign_x in [-1,1]:
+			var out := side * float(sign_x) * rush.WIDTH
+			c.draw_line(base+out,rush.finish+out,INK,10)
+			c.draw_line(base+out,rush.finish+out,RED,5)
+		for i in 5:
+			var p := base.lerp(rush.finish,(i+fposmod(t*3,1.0))/5.0)
+			for k in [-1,1]:
+				var a: Vector2 = p - rush.direction*24 + side * (25.0*k)
+				c.draw_line(a,p,INK,12)
+				c.draw_line(a,p,WHITE if live else AMBER,5)
+	var wedge := rush.sector(rush.radius)
+	var hit := rush.age >= RedShift.CUT
+	c.draw_colored_polygon(wedge,Color("ee174a58") if hit else Color("f526522f"))
+	c.draw_polyline(wedge, INK, 7)
+	c.draw_polyline(wedge, WHITE if hit else RED, 3)
+	if hit and rush.age < RedShift.CUT+0.095:
+		# Active everywhere on the same physics tick, the trailing sword is the follow-through.
+		var energy := 1.0-(rush.age-RedShift.CUT)/0.095
+		c.draw_colored_polygon(wedge,Color(1.0,0.24,0.12,energy*0.28))
+		for i in 13:
+			var ray := rush.facing.rotated((i/6.0-1.0)*rush.HALF_ARC)
+			BladeFX.shard(c,rush.finish+ray*rush.radius*0.66,ray,rush.radius*0.33,4*energy,Color(WHITE,energy*0.86))
+	if not hit:
+		var advance := lerpf(0.1,0.43,t) if not live else lerpf(0.43,1.0,rush.age / RedShift.CUT)
+		var points := rush.sector(rush.radius * advance)
+		c.draw_polyline(points, Color("ff623fbb"), 6)
+	for i in 9:
+		var v := rush.facing.rotated((i/4.0-1.0)*rush.HALF_ARC)
+		var rim := rush.finish + v * (rush.radius - 14)
+		c.draw_rect(Rect2(rim-Vector2(6,6),Vector2(12,12)), WHITE if hit else RED)
+
+static func _rush_cut(c: CanvasItem, rush: RedShift, t: float, live: bool, body: Vector2) -> void:
+	if not live:
+		var center := body + Vector2(0,-52)
+		for i in 6:
+			var pos := center + Vector2.from_angle(t*1.4 + i*TAU/6) * (127-89*t)
+			c.draw_rect(Rect2(pos-Vector2(6,6),Vector2(12,12)),RED)
+		BladeFX.glint(c,center+Vector2(18,0),Vector2.RIGHT,12+12*t,RED)
+	BladeFX.teacher_arm(c,body,rush,live,t)
 
 static func _compile_lanes(c: CanvasItem, b: BossController, t: float, live: bool) -> void:
 	var dir := b.compile_dir

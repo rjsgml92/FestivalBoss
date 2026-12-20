@@ -36,7 +36,8 @@ const PARRY_MOVE_SPEED := MOVE_SPEED * 0.45
 const HURTBOX_RADIUS: float = 27.0
 const ARENA_MIN := Vector2(158.0, 244.0)
 const ARENA_MAX := Vector2(1762.0, 960.0)
-const SHEET := preload("res://assets/sprites/student.png")
+const SLASH_DURATION := 0.16
+const SHEET := preload("res://assets/sprites/duelist.png")
 var anim_time := 0.0
 var obstacle: CharacterBody2D
 
@@ -171,6 +172,9 @@ func _physics_process(delta: float) -> void:
 	queue_redraw()
 
 func constrained_feet(feet: Vector2, crossing: bool = false) -> Vector2:
+	# A charging teacher is an attack, not a wall pushing the player out of its own path.
+	if obstacle is BossController and obstacle.charging():
+		crossing = true
 	if obstacle and not crossing:
 		var separation := feet - obstacle.global_position
 		if separation.length_squared() < 94.0 * 94.0:
@@ -188,6 +192,7 @@ func _get_move_input() -> Vector2:
 	return dir
 
 func _start_dash(move_input: Vector2) -> void:
+	slash_timer = 0.0
 	state = State.DASH
 	state_timer = DASH_DURATION
 	dash_cooldown_timer = DASH_COOLDOWN
@@ -202,12 +207,13 @@ func _start_attack() -> void:
 	var to_mouse: Vector2 = read_cursor.call() - get_body_center()
 	slash_dir = to_mouse.normalized() if to_mouse.length_squared() > 16.0 else facing
 	facing = slash_dir
-	slash_timer = 0.13
+	slash_timer = SLASH_DURATION
 	var action_id := next_attack_action_id
 	next_attack_action_id += 1
 	attack_swing.emit(action_id, get_body_center(), slash_dir, ATTACK_RANGE, ATTACK_HALF_ANGLE_RAD, ATTACK_DAMAGE)
 
 func _start_parry() -> void:
+	slash_timer = 0.0
 	state = State.PARRY
 	velocity = Vector2.ZERO
 	state_timer = PARRY_WINDOW_DURATION
@@ -220,7 +226,7 @@ func trigger_test_attack(aim_direction: Vector2) -> int:
 	var dir := aim_direction.normalized() if aim_direction.length_squared() > 0.0 else Vector2.UP
 	slash_dir = dir
 	facing = dir
-	slash_timer = 0.13
+	slash_timer = SLASH_DURATION
 	var action_id := next_attack_action_id
 	next_attack_action_id += 1
 	attack_swing.emit(action_id, get_body_center(), slash_dir, ATTACK_RANGE, ATTACK_HALF_ANGLE_RAD, ATTACK_DAMAGE)
@@ -270,6 +276,14 @@ func apply_knockback(impulse: Vector2) -> void:
 		return
 	knockback_velocity = impulse
 
+func restore(amount: int) -> int:
+	if state == State.DEFEATED or hp >= MAX_HP or amount <= 0:
+		return 0
+	var gained := mini(MAX_HP - hp, amount)
+	hp += gained
+	hp_changed.emit(hp, MAX_HP)
+	return gained
+
 func was_hit_by(action_id: int) -> bool:
 	return action_id >= 0 and hit_action_ids.has(action_id)
 
@@ -308,36 +322,26 @@ func _draw() -> void:
 		State.ATTACK: frame = 4
 		State.DASH: frame = 5
 		State.PARRY: frame = 6
+	if slash_timer > 0.0:
+		frame = 4
 	if hurt_flash_timer > 0.0 or state == State.DEFEATED:
 		frame = 7
-	var flip := -1.0 if facing.x < -0.6 else 1.0
-	var source := Rect2(frame*40, row*40, 40,40)
-	for ghost in afterimages:
-		var offset: Vector2 = ghost.pos - global_position
-		draw_set_transform(offset, 0, Vector2(flip, 1))
-		draw_texture_rect_region(SHEET, Rect2(-60,-108,120,120), source, Color(0.12,1,0.92,ghost.alpha*0.6))
+	var flip := -1.0 if facing.x < -0.10 else 1.0
+	var source := Rect2(frame*48, row*48, 48,48)
+	if not afterimages.is_empty():
+		var tail: Vector2 = afterimages[0].pos - global_position
+		BladeFX.jet(self,Vector2(0,-44),dash_dir,tail.length(),false)
 	draw_set_transform(Vector2.ZERO, 0, Vector2(1,0.44))
 	draw_circle(Vector2.ZERO, 46, Color("0c1539a8"))
 	draw_arc(Vector2.ZERO, 42, 0, TAU, 28, Color("48fce4"), 5)
+	draw_set_transform(Vector2.ZERO)
+	var overhead := slash_timer>0 and slash_dir.y < -0.62
+	if overhead:
+		BladeFX.draw_student(self,flip)
 	draw_set_transform(Vector2.ZERO, 0, Vector2(flip,1))
-	draw_texture_rect_region(SHEET, Rect2(-60,-108,120,120), source,
+	draw_texture_rect_region(SHEET, Rect2(-72,-132,144,144), source,
 			Color("ff7570") if hurt_flash_timer > 0 else Color.WHITE)
 	draw_set_transform(Vector2.ZERO)
+	if not overhead:
+		BladeFX.draw_student(self,flip)
 	draw_rect(Rect2(-6,-6,12,12), Color.WHITE)
-	if slash_timer > 0.0:
-		var t := slash_timer / 0.13
-		var arc := PackedVector2Array()
-		for i in 25:
-			var angle := slash_dir.angle() + (float(i)/12.0-1.0) * ATTACK_HALF_ANGLE_RAD
-			arc.append(Vector2(0,-24) + Vector2.from_angle(angle) * ATTACK_RANGE)
-		for i in range(23,0,-1):
-			var inner := ATTACK_RANGE - sin(PI * i / 24.0) * (18.0 + 28.0 * t)
-			arc.append(Vector2(0,-24)+Vector2.from_angle(slash_dir.angle()+(float(i)/12.0-1.0)*ATTACK_HALF_ANGLE_RAD)*inner)
-		draw_colored_polygon(arc,Color(0.06,0.99,0.87,t))
-		draw_arc(Vector2(0,-24), ATTACK_RANGE, slash_dir.angle()-ATTACK_HALF_ANGLE_RAD,
-			slash_dir.angle()+ATTACK_HALF_ANGLE_RAD, 24, Color(0.92,1,1,t), 7)
-	if is_parrying() or parry_flash_timer > 0:
-		var radius := PARRY_RADIUS if is_parrying() else PARRY_RADIUS + (1-parry_flash_timer/0.26)*54
-		draw_arc(Vector2(0,-24), radius, 0, TAU, 8, Color("451e44"), 10)
-		draw_arc(Vector2(0,-24), radius, 0, TAU, 8, Color("ffe573"), 5)
-		SignalFX.spark(self, Vector2(0,-24-radius), 15, Color.WHITE)

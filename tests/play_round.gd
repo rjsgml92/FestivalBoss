@@ -6,6 +6,8 @@ var boss: BossController
 var held := {}
 var pattern: StringName
 var failures := 0
+var cautious := OS.get_cmdline_user_args().has("--cautious")
+var skip_last := OS.get_cmdline_user_args().has("--miss-key")
 var demo := OS.has_feature("movie") or OS.get_cmdline_user_args().has("--demo")
 
 func _initialize() -> void:
@@ -17,7 +19,7 @@ func check(condition: bool,label: String) -> void:
 		failures += 1
 
 func press(action: StringName,down: bool) -> void:
-	if demo:
+	if demo and action != &"restart":
 		# Keep the recorded run independent of physical clicks in other windows.
 		if down and not Input.is_action_pressed(action):
 			Input.action_press(action)
@@ -51,6 +53,7 @@ func play() -> void:
 	game.pause_on_focus_loss = false
 	boss = game.boss
 	player = game.player
+	player.damaged.connect(func(amount: int, _id: int): print("hit ",pattern," -",amount," at ",player.position," t=",snappedf(game.session.get_elapsed_time(),0.1)))
 	await physics_frame
 	if demo:
 		player.read_cursor = boss.get_body_center
@@ -60,7 +63,10 @@ func play() -> void:
 	else:
 		await test_controls()
 	var saw_transition := false
-	for i in 5400:
+	var saw_rush := false
+	var missed := -1
+	var escape := Vector2.ZERO
+	for i in 10860:
 		if not game.session.is_playing():
 			break
 		var mouse := InputEventMouseMotion.new()
@@ -73,42 +79,62 @@ func play() -> void:
 			pattern = id
 		var defending := boss.state in [BossController.State.ACTIVE,BossController.State.TELEGRAPH]
 		var delta := player.position - boss.position
-		var goal := boss.position+Vector2(0,173)
+		var goal := boss.position+Vector2(0,173 if boss.position.y < 707 else -176)
 		var parry := false
 		var dodge := false
 		if boss.state==BossController.State.TRANSITION:
 			saw_transition = true
 		if defending:
 			match id:
+				&"red_shift":
+					saw_rush = true
+					var r := boss.rush
+					if boss.state == BossController.State.TELEGRAPH and boss.get_state_progress() < 0.05:
+						var best := INF
+						for k in 24:
+							var offset := Vector2.from_angle(k*TAU/24.0)
+							var p := (r.finish + offset * 308).clamp(player.ARENA_MIN,player.ARENA_MAX)
+							if p.distance_to(r.finish) < 286 or boss._point_to_segment_distance(p,r.start,r.finish) < r.WIDTH + 64:
+								continue
+							var cost := p.distance_to(player.position)
+							if cost < best:
+								best = cost
+								escape = p
+					goal = escape
 				&"mic_shockwave":
 					goal = boss.position + Vector2(0,430)
 				&"glasses_beam":
-					if boss.state==BossController.State.ACTIVE and boss.get_state_progress() >= 0.23 and boss.get_state_progress() < 0.36:
-						goal = player.position + Vector2(-400*boss.beam_sweep_dir,0)
-						dodge = true
+					if boss.state==BossController.State.ACTIVE:
+						var radial := boss.get_glasses_pos().direction_to(player.get_body_center())
+						var angular_gap := Vector2.from_angle(boss.beam_current_angle).angle_to(radial) * signf(boss.beam_end_angle-boss.beam_start_angle)
+						if angular_gap < 0.49 and angular_gap > -0.13:
+							goal = player.position - SignalFX.sweep_direction(radial,boss.beam_start_angle,boss.beam_end_angle)*390
+							dodge = true
 				&"code_transmission":
-					for proj in boss.code_projectiles:
-						if not proj.reflected and Vector2(proj.pos).distance_to(player.get_body_center()) < 143:
-							parry = true
+					parry = boss.parry_contact_time() <= player.PARRY_WINDOW_DURATION and player.can_start_parry()
 				&"error_zone":
+					if boss.get_state_progress() < 0.03:
+						escape = Vector2(1702 if player.position.x < 960 else 213, player.position.y)
 					var age := boss.state_duration - boss.state_timer
-					if age < 0.6:
-						goal = Vector2(1430,player.position.y)
-					elif age < 1.20:
-						goal = Vector2(player.position.x,933)
-					elif age < 1.42:
-						goal = Vector2(880,player.position.y)
-						dodge = true
+					if age < 1.05:
+						goal = escape
+					elif age < 1.67:
+						goal = Vector2(player.position.x, 939 if escape.y < 600 else 258)
+						dodge = age < 1.09
 				&"matrix_cross":
 					var sign_x := 1 if boss.cross_lanes[1].get_center().x <= 960 else -1
 					var sign_y := 1 if boss.cross_lanes[0].get_center().y < 600 else -1
 					goal = Vector2(boss.cross_lanes[1].get_center().x+sign_x*160,boss.cross_lanes[0].get_center().y+sign_y*160)
 				&"data_drop":
-					goal = boss.drop_points[0]+Vector2(234,0)
+					goal = boss.drop_points[0]+Vector2(234 if boss.drop_points[0].x<960 else -234,0)
 				&"red_compile":
-					goal = boss.compile_starts[1] + boss.compile_dir*390 + boss.compile_dir.orthogonal()*114 + Vector2(0,24)
+					goal = boss.compile_starts[1] + boss.compile_dir*256 + boss.compile_dir.orthogonal()*114 + Vector2(0,24)
 		if boss.state == BossController.State.FIX:
-			goal = boss.fix_position
+			if skip_last and missed < 0 and game.session.remaining_time <= 30.0:
+				missed = boss.current_action_id
+				print("Missed FIX at ",game.session.get_elapsed_time()," collected so far=",game.fixes)
+			if missed != boss.current_action_id:
+				goal = boss.fix_position
 		var diff := goal - player.position
 		press(&"move_up", diff.y < -9.0)
 		press(&"move_down", diff.y > 9.0)
@@ -116,18 +142,23 @@ func play() -> void:
 		press(&"move_right", diff.x > 9.0)
 		press(&"dodge",dodge)
 		press(&"parry",parry)
-		var flee := defending and id in [&"mic_shockwave", &"error_zone", &"matrix_cross", &"data_drop"]
-		press(&"attack",delta.length()<264 and not dodge and not flee and id!=&"red_compile" and boss.state!=BossController.State.TRANSITION)
+		var flee := defending and id in [&"red_shift", &"mic_shockwave", &"error_zone", &"matrix_cross", &"data_drop"]
+		var opening := not cautious or i % 96 > 32
+		press(&"attack",opening and delta.length()<264 and not dodge and not flee and id!=&"red_compile" and boss.state!=BossController.State.TRANSITION)
 		await tick()
 	for action in held.keys():
 		press(action,false)
 	await tick()
 	print("End state=",game.session.state," boss=",boss.hp," player=",player.hp," parries=",game.parries," time=",game.session.get_elapsed_time())
+	check(saw_rush,"faced moving boss")
+	check(not skip_last or missed >= 0,"deliberately passed one late key")
 	check(saw_transition,"entered AI room by attacking")
 	check(game.parries>0,"right mouse reflected code")
 	print("FIX collected=",game.fixes)
 	check(game.fixes>0,"walked to an actual key")
 	check(game.session.state==GameSession.State.VICTORY,"won with mapped inputs")
+	while game.burst_left > 0.12:
+		await tick()
 	if demo:
 		for i in 165:
 			await tick()
@@ -213,4 +244,4 @@ func test_controls() -> void:
 	check(player.next_attack_action_id==1000,"held attack cannot start another round with a swing")
 	press(&"attack",false)
 	await tick()
-	check(player.hp==100 and boss.hp==1000 and game.session.is_playing(),"Enter resets")
+	check(player.hp==100 and boss.hp==boss.MAX_HP and game.session.is_playing(),"Enter resets")

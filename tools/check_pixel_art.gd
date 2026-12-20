@@ -4,7 +4,8 @@ var failed := false
 
 func _initialize() -> void:
 	for spec in [["instructor", 64, 8, 5], ["student", 40, 8, 3], ["terminal", 36, 1, 1],
-			["after_hours", 640, 1, 5], ["ai_chamber", 640, 1, 5]]:
+			["after_hours", 640, 1, 5], ["ai_chamber", 640, 1, 5],
+			["duelist",48,8,4], ["prism_edge",64,1,3]]:
 		if not verify(spec[0], spec[1], spec[2], spec[3]):
 			printerr("Mismatch in ", spec[0])
 			failed = true

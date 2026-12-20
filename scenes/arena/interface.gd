@@ -2,7 +2,7 @@ extends Node2D
 
 const FONT := preload("res://assets/fonts/Galmuri11-Bold.ttf")
 const PORTRAIT := preload("res://assets/sprites/instructor_portrait.png")
-const SHEET := preload("res://assets/sprites/student.png")
+const SHEET := preload("res://assets/sprites/duelist.png")
 const NIGHT := Color("101127")
 const PANEL := Color("1c1e39")
 const PLUM := Color("352240")
@@ -13,9 +13,10 @@ const MINT := Color("49f6d1")
 const GOLD := Color("ffdb67")
 const PALE := Color("fff5dc")
 const MUTED := Color("abb7d9")
-const START_BUTTON := Rect2(108,755,660,111)
+const START_BUTTON := Rect2(108,682,633,104)
 const RETRY_BUTTON := Rect2(620,723,680,95)
 const PATTERNS := {
+	&"red_shift": ["코드 절단", "옆으로 피한 뒤 부채꼴 탈출"],
 	&"glasses_beam": ["안경 빔", "빔을 가로질러 대시"],
 	&"code_transmission": ["코드 전송", "금색이 닿을 때 우클릭"],
 	&"red_compile": ["오류 컴파일", "빨간 선 옆으로 이동"],
@@ -24,6 +25,7 @@ const PATTERNS := {
 	&"matrix_cross": ["교차 삭제", "대각선으로 탈출"],
 	&"data_drop": ["데이터 낙하", "원 밖으로 이동"],
 }
+var menu: BoothMenu
 var game: Node
 var boss: BossController
 var player: PlayerController
@@ -36,6 +38,7 @@ var seconds := 180
 
 func bind(arena: Node) -> void:
 	game = arena
+	menu = BoothMenu.new(self,arena)
 	boss = game.boss
 	player = game.player
 	session = game.session
@@ -44,12 +47,8 @@ func bind(arena: Node) -> void:
 	session.time_changed.connect(func(t: float, _duration: float): seconds = ceili(t - 0.000001))
 	queue_redraw()
 
-func start_button_contains(point: Vector2) -> bool:
-	if session.state == GameSession.State.READY:
-		return START_BUTTON.has_point(point)
-	return game.burst_left <= 0.12 and RETRY_BUTTON.has_point(point)
-
 func reset_round() -> void:
+	menu.reset()
 	hp_lag = 1.0
 	elapsed = 0.0
 
@@ -72,10 +71,12 @@ func _box(x: float,y: float,w: float,h: float,color: Color) -> void:
 func _draw() -> void:
 	if not game:
 		return
-	if session.state == GameSession.State.READY:
+	if menu.page != BoothMenu.Page.HOME:
+		menu.draw_page()
+	elif session.state == GameSession.State.READY:
 		_title()
 	elif game.paused:
-		_screen("일시 정지", "ESC  계속하기      /      T  처음으로", MINT)
+		menu.pause()
 	elif not session.is_playing() and not (session.state == GameSession.State.VICTORY and game.burst_left > 0.12):
 		_results()
 	else:
@@ -110,18 +111,17 @@ func _title() -> void:
 	_txt(102,327,"정보실의",144,PALE)
 	_txt(116,553,"절대자",204,Color("8c123f"))
 	_txt(100,537,"절대자",204,ROSE)
-	_txt(112,630,"3분 안에 보스의 체력을 0으로!",36,PALE)
-	_txt(112,689,"금색 탄은 패링, 민트색 FIX는 밟아서 반격!",36,MUTED)
-	_box(118,766,660,111,Color("07776b"))
-	draw_rect(START_BUTTON, MINT)
-	_txt(155,829,"ENTER   도전 시작",54,NIGHT)
-	var arrow := 683.0 + 9.0 * sin(elapsed*4)
-	draw_colored_polygon(PackedVector2Array([Vector2(arrow,788),Vector2(arrow+30,811),Vector2(arrow,834)]),NIGHT)
-	_box(0,958,1920,122,Color("0a0b1d"))
-	_box(0,958,1920,5,TRACK)
-	_txt(75,1034,"WASD  이동     SPACE  대시     가까이서 보스 조준 + 좌클릭 유지     우클릭  패링",33,PALE)
-	_txt(1510,1014,"ESC  일시 정지     F11  전체 화면",24,MUTED)
-	_txt(1510,1054,"M  " + ("소리 켜기" if game.muted else "음소거"),24,MUTED)
+	_txt(110,624,"3분 안에 보스의 체력을 0으로!",36,PALE)
+	menu.title_actions()
+	_box(0,967,1920,113,Color("0b0d20"))
+	_box(0,967,1920,4,TRACK)
+	var items := [["WASD","이동"],["SPACE","대시"],["좌클릭 유지","근접 공격"],["우클릭","패링"]]
+	for i in 4:
+		var x := [104,501,917,1480][i] as int
+		var w := [137,165,206,141][i] as int
+		_box(x,998,w,55,PANEL)
+		_txt(x+w/2.0,1037,items[i][0],30,MINT if i!=3 else GOLD,true)
+		_txt(x+w+25,1038,items[i][1],33,PALE)
 
 func _combat() -> void:
 	_box(0,0,1920,78,NIGHT)
@@ -145,7 +145,7 @@ func _combat() -> void:
 	_box(0,988,1920,92,NIGHT)
 	_box(0,985,1920,3,TRACK)
 	_box(0,988,9,92,MINT)
-	draw_texture_rect_region(SHEET,Rect2(19,982,96,96),Rect2(0,0,40,40))
+	draw_texture_rect_region(SHEET,Rect2(19,982,96,96),Rect2(0,0,48,48))
 	_txt(121,1026,"HP  %d" % life,30,PALE)
 	var life_color := MINT if life>35 else ROSE
 	_box(122,1041,235,17,TRACK)
@@ -153,7 +153,7 @@ func _combat() -> void:
 	for i in range(1,4):
 		_box(121+i*59,1041,4,17,NIGHT)
 	_meter(410, "SPACE  대시", player.get_dash_ready_ratio(), MINT)
-	_meter(648, "우클릭  패링", player.get_parry_ready_ratio(), GOLD)
+	_meter(648, "우클릭  패링", player.get_parry_ready_ratio(), GOLD, player.can_start_parry())
 	_meter(886, "좌클릭  공격", 1.0-player.attack_cooldown_timer/player.ATTACK_COOLDOWN, PALE)
 	_box(1100,1004,3,57,TRACK)
 	_instruction()
@@ -179,10 +179,10 @@ func _tag(pos: Vector2, msg: String, tone: Color) -> void:
 	_box(pos.x-width/2,y-35,width,49,NIGHT)
 	_txt(pos.x,y,msg,30,tone,true)
 
-func _meter(x: int,title: String,ratio: float,tone: Color) -> void:
-	_txt(x,1027,title,27,tone if ratio >= 1.0 else MUTED)
+func _meter(x: int,title: String,ratio: float,tone: Color,enabled: bool = true) -> void:
+	_txt(x,1027,title,27,tone if ratio >= 1.0 and enabled else MUTED)
 	_box(x,1044,183,12,TRACK)
-	_box(x,1044,roundf(183*ratio),12,tone if ratio >= 1.0 else MUTED)
+	_box(x,1044,roundf(183*ratio),12,tone if ratio >= 1.0 and enabled else MUTED)
 
 func _instruction() -> void:
 	var title := "시작"
@@ -203,8 +203,15 @@ func _instruction() -> void:
 	elif boss.current_pattern != null:
 		var id := boss.current_pattern.pattern_id
 		title = pattern_name(id)
-		hint = PATTERNS[id][1]
+		hint = PATTERNS.get(id, ["",boss.current_pattern.counterplay_hint])[1]
 		color = GOLD if id == &"code_transmission" else ROSE
+		if id == &"red_shift" and boss.rush:
+			hint = "옆으로 대시" if boss.rush.age < RedShift.RUN else "부채꼴 밖으로 이동"
+		elif id == &"red_compile" and boss.compile_cleared_screen():
+			hint = "잠시 후 바닥에 FIX 등장"
+			color = MINT
+		elif id == &"code_transmission" and player.state == PlayerController.State.DASH:
+			hint = "대시로 회피 중"
 		if boss.has_reflected_code_projectile():
 			title = "반사 성공"
 			hint = "보스에게 접근하세요"
@@ -219,10 +226,11 @@ func _instruction() -> void:
 func _burst_label() -> void:
 	var t: float = 1.0 - game.burst_left / game.BURST_DURATION
 	var y := 240.0 - 45.0*t
-	_box(1124,y-72,393,90,Color("101127"))
-	_box(1124,y-72,12,90,MINT)
-	_txt(1156,y-12,"FIX!",48,MINT)
-	_txt(1277,y,"-%d" % game.burst_amount,72,PALE)
+	var x := 364.0 if boss.position.x >= 960 else 1162.0
+	_box(x,y-72,393,90,Color("101127"))
+	_box(x,y-72,12,90,MINT)
+	_txt(x+32,y-12,"FIX!",48,MINT)
+	_txt(x+153,y,"-%d" % game.burst_amount,72,PALE)
 
 func _transition() -> void:
 	var t := boss.get_state_progress()
@@ -236,16 +244,6 @@ func _transition() -> void:
 		_txt(735,119,"PHASE 02   /   SYSTEM OVERRIDE",27,ROSE,true)
 		_txt(1210,119,"영역 전개   ·   백색 AI실",33,PALE,true)
 
-func _screen(title: String, sub: String, tone: Color) -> void:
-	_box(0,0,1920,1080,Color("07091de0"))
-	_box(0,280,1920,520,NIGHT)
-	_box(0,279,1920,6,tone)
-	_box(0,797,1920,6,tone)
-	_txt(960,463,title,108,tone,true)
-	_txt(960,555,"가까이서 보스를 조준하고 좌클릭 유지   ·   금색 탄이 닿을 때 우클릭",32,MUTED,true)
-	_txt(960,659,sub,42,PALE,true)
-	_txt(960,735,"M  소리 전환    /    F11  전체 화면",27,MUTED,true)
-
 func _results() -> void:
 	var win := session.state == GameSession.State.VICTORY
 	var tone := MINT if win else ROSE
@@ -256,18 +254,18 @@ func _results() -> void:
 	_box(282,162,1350,12,tone)
 	_txt(960,269,"FESTIVAL BOSS    /    RESULT",36,tone,true)
 	_txt(960,421,title,120,PALE,true)
-	_txt(960,529,"%.1f초      반사  %d회      FIX  %d회      피격  %d회" % [session.get_elapsed_time(),game.parries,game.fixes,game.hits],36,MUTED,true)
+	var tenths := roundi(session.get_elapsed_time() * 10)
+	_txt(960,529,"%02d:%02d.%d      반사  %d회      FIX  %d회      피격  %d회" % [tenths/600,tenths/10%60,tenths%10,game.parries,game.fixes,game.hits],36,MUTED,true)
 	_box(430,587,1060,3,TRACK)
 	var detail := "남은 체력  %d   /   100" % life
 	if not win:
-		var cause: String = game.last_hit if seconds > 0 else "시간 초과"
+		var cause: String = game.last_hit if seconds > 0 else "제한 시간 03:00"
 		detail = "%s     /     남은 보스 체력  %d" % [cause,boss.hp]
 	_txt(960,648,detail,39,tone,true)
 	if not win:
 		var tip: String = PATTERNS.get(game.last_pattern, ["","가까이서 보스 조준 + 좌클릭 유지"])[1]
 		if seconds == 0:
-			tip = "민트색 FIX를 밟으면 최대 200 피해!"
+			tip = "민트색 FIX를 밟으면 최대 %d 피해!" % boss.FIX_DAMAGE
 		_txt(960,699,"다음 도전 팁    ·    " + tip,30,PALE,true)
-	draw_rect(RETRY_BUTTON,tone)
-	_txt(960,789,"ENTER   다시 도전",48,NIGHT,true)
-	_txt(960,873,"T   처음으로",33,MUTED,true)
+	menu.button(RETRY_BUTTON,"ENTER","다시 도전",tone,true)
+	menu.button(BoothMenu.RESULT_TITLE,"T","처음으로",MINT)

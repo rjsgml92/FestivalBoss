@@ -1,4 +1,4 @@
-"""Create the original Night Lab prototype map. Use make_round_cues.py for current SFX."""
+"""Create the original Night Lab prototype map. Use make_combat_audio.py for current SFX."""
 from pathlib import Path
 from random import Random
 import struct

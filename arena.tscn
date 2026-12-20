@@ -1,4 +1,4 @@
-[gd_scene load_steps=13 format=3]
+[gd_scene load_steps=14 format=3]
 
 [ext_resource type="Script" path="res://arena.gd" id="1"]
 [ext_resource type="Script" path="res://scripts/gameplay/game_session.gd" id="2"]
@@ -12,6 +12,7 @@
 [ext_resource type="Texture2D" path="res://assets/sprites/ai_chamber.png" id="9"]
 [ext_resource type="Script" path="res://scenes/arena/interface.gd" id="10"]
 [ext_resource type="AudioStream" path="res://assets/audio/overclock.wav" id="11"]
+[ext_resource type="AudioStream" path="res://assets/audio/dual_core.wav" id="12"]
 
 [sub_resource type="ShaderMaterial" id="ShaderMaterial_night"]
 shader = ExtResource("7")
@@ -28,8 +29,12 @@ script = ExtResource("2")
 stream = ExtResource("8")
 
 [node name="PhaseMusic" type="AudioStreamPlayer" parent="."]
+stream = ExtResource("12")
+volume_db = -80.0
+
+[node name="FinalMusic" type="AudioStreamPlayer" parent="."]
 stream = ExtResource("11")
-volume_db = -60.0
+volume_db = -80.0
 
 [node name="NightLab" type="Sprite2D" parent="."]
 texture_filter = 1

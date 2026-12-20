@@ -61,7 +61,7 @@ func floor_tests() -> void:
 	check(player.hp == 75, "foot inside mic circle")
 	for pattern in [&"matrix_cross", &"data_drop", &"error_zone"]:
 		game.reset_round()
-		boss.apply_damage(500, 550)
+		boss.apply_damage(boss.PHASE_THRESHOLD, 550)
 		boss.force_pattern_for_test(pattern)
 		if pattern == &"error_zone":
 			player.position = boss.error_zones[0].rects[0].position + Vector2(-1, 30)
@@ -91,7 +91,7 @@ func boundary_tests() -> void:
 		boss._physics_process(DT)
 	check(is_equal_approx(boss.beam_current_angle, boss.beam_end_angle), "last visible angle reaches endpoint")
 	game.reset_round()
-	boss.apply_damage(500, 811)
+	boss.apply_damage(boss.PHASE_THRESHOLD, 811)
 	boss.force_pattern_for_test(&"matrix_cross")
 	var safe := player.position + Vector2.ONE * (boss.current_pattern.radius + 8)
 	player.position = safe

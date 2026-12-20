@@ -49,32 +49,32 @@ func _run_tests(arena: Node) -> void:
 	_assert_eq(ProjectSettings.get_setting("display/window/size/viewport_height"), 1080, "viewport height 1080")
 	_assert_eq(ProjectSettings.get_setting("display/window/size/mode"), 2, "window starts maximized to fit laptop screen")
 	_assert_eq(player.hp, 100, "initial player HP")
-	_assert_eq(boss.hp, 1000, "initial boss HP 1000")
+	_assert_eq(boss.hp, boss.MAX_HP, "initial boss HP")
 	_assert_true(is_equal_approx(BossController.STUN_DURATION, 1.3), "boss stun duration 1.3s")
 	_assert_eq(session.state, GameSession.State.PLAYING, "initial session PLAYING")
 	_assert_eq(int(ceil(session.remaining_time)), 180, "initial timer 180s")
 
-	# 2. Verify basic attack deals 20 damage, single-hit per action_id, and 50 hits win
+	# 2. Verify basic attack deals 20 damage, single-hit per action_id, and repeated attacks win
 	player.global_position = boss.global_position + Vector2(0.0, 150.0)
 	var first_action := player.trigger_test_attack(Vector2.UP)
-	_assert_eq(boss.hp, 980, "basic attack deals 20 dmg (1000 -> 980)")
+	_assert_eq(boss.hp, boss.MAX_HP - 20, "basic attack deals 20 dmg")
 	var dup_hit := boss.apply_damage(20, first_action)
 	_assert_true(not dup_hit, "duplicate attack action_id ignored")
-	_assert_eq(boss.hp, 980, "boss HP unchanged on duplicate action_id")
-	for _k in range(24):
+	_assert_eq(boss.hp, boss.MAX_HP - 20, "boss HP unchanged on duplicate action_id")
+	for _k in range(boss.PHASE_THRESHOLD / player.ATTACK_DAMAGE - 1):
 		player.trigger_test_attack(Vector2.UP)
-	_assert_eq(boss.hp, 500, "phase threshold after 25 hits")
+	_assert_eq(boss.hp, boss.PHASE_THRESHOLD, "phase threshold at half health")
 	_assert_eq(boss.state, BossController.State.TRANSITION, "enter the AI room")
 	_step_physics(arena, 102)
-	for _k in range(25):
+	for _k in range(boss.PHASE_THRESHOLD / player.ATTACK_DAMAGE):
 		player.trigger_test_attack(Vector2.UP)
-	_assert_eq(boss.hp, 0, "boss defeated after 50 basic attacks")
+	_assert_eq(boss.hp, 0, "boss defeated after basic attacks")
 	_assert_eq(session.state, GameSession.State.VICTORY, "victory state reached")
 
 	# 3. Verify reset restores everything cleanly
 	arena.reset_round()
 	_assert_eq(player.hp, 100, "reset player HP 100")
-	_assert_eq(boss.hp, 1000, "reset boss HP 1000")
+	_assert_eq(boss.hp, boss.MAX_HP, "reset boss HP")
 	_assert_eq(session.state, GameSession.State.PLAYING, "reset session PLAYING")
 	_assert_true(is_equal_approx(session.remaining_time, 180.0), "reset timer 180.0s")
 

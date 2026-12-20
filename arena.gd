@@ -2,7 +2,18 @@ extends Node2D
 
 const PLAYER_SPAWN := Vector2(960.0, 828.0)
 const BOSS_SPAWN := Vector2(960.0, 344.0)
+const SWINGS := [&"swing",&"swing_2",&"swing_3"]
+const STRIKES := [&"strike",&"strike_2",&"strike_3"]
 const CUES := {
+	&"swing_2": preload("res://assets/audio/swing_2.wav"),
+	&"swing_3": preload("res://assets/audio/swing_3.wav"),
+	&"strike_2": preload("res://assets/audio/strike_2.wav"),
+	&"strike_3": preload("res://assets/audio/strike_3.wav"),
+	&"lock_on": preload("res://assets/audio/lock_on.wav"),
+	&"rush": preload("res://assets/audio/rush.wav"),
+	&"cut": preload("res://assets/audio/cut.wav"),
+	&"fall": preload("res://assets/audio/fall.wav"),
+	&"pulse": preload("res://assets/audio/pulse.wav"),
 	&"typing": preload("res://assets/audio/typing.wav"),
 	&"compile": preload("res://assets/audio/compile.wav"),
 	&"fix": preload("res://assets/audio/fix.wav"),
@@ -21,12 +32,15 @@ const CUES := {
 const BACKDROP_SIZE := Vector2(1920.0, 1080.0)
 const MUSIC_LEVEL_DB := -12.0
 const MUSIC_DUCK_DB := -7.0
-const MUSIC_SILENT_DB := -60.0
+const MUSIC_SILENT_DB := -80.0
+const PARRY_HEAL := 12
+const FIX_HEAL := 25
 
 @onready var session: GameSession = $GameSession
 @onready var night_material: ShaderMaterial = $NightLab.material
 @onready var night_music: AudioStreamPlayer = $NightMusic
 @onready var phase_music: AudioStreamPlayer = $PhaseMusic
+@onready var final_music: AudioStreamPlayer = $FinalMusic
 @onready var floor_hazards: Node2D = $FloorHazards
 @onready var upper_hazards: Node2D = $UpperHazards
 @onready var boss: BossController = $Actors/Boss
@@ -50,16 +64,21 @@ var muted := false
 var last_hit := ""
 var last_pattern: StringName = &""
 var missed_swings := 0
+var strikes := 0
 var aim_hint := ""
 var aim_hint_time := 0.0
 var start_requested := false
+var start_by_click := false
+var music_db := MUSIC_LEVEL_DB
+var music_blend := 0.0
+var music_envelope := MUSIC_SILENT_DB
 
 func _ready() -> void:
 	for cue in CUES:
 		var audio := AudioStreamPlayer.new()
 		audio.stream = CUES[cue]
 		audio.max_polyphony = 2
-		audio.volume_db = -11.0 if cue in [&"strike", &"swing"] else -7.0
+		audio.volume_db = _cue_level(cue)
 		add_child(audio)
 		cue_players[cue] = audio
 	floor_hazards.draw_callback = _draw_floor_hazards
@@ -70,14 +89,17 @@ func _ready() -> void:
 	player.defeated.connect(func(): session.finish_defeat("체력 소진"))
 	player.attack_swing.connect(_on_player_attack_swing)
 	player.parry_succeeded.connect(_on_player_parry_succeeded)
+	boss.code_parried.connect(_on_packet_contact)
 	boss.state_changed.connect(_on_boss_state_changed)
 	boss.damage_player_requested.connect(_on_boss_damage_player_requested)
 	boss.defeated.connect(func(): session.finish_victory("정보실 실기 시험 통과"))
 	boss.phase_changed.connect(_on_phase_changed)
 	boss.fix_applied.connect(_on_fix_applied)
+	boss.cut_started.connect(func(): _play_cue(&"cut"))
 	session.state_changed.connect(_on_session_state_changed)
 	get_window().focus_exited.connect(_on_focus_lost)
 	hud.bind(self)
+	refresh_volume()
 	reset_round(true)
 
 func reset_round(ready_only: bool = false) -> void:
@@ -92,19 +114,24 @@ func reset_round(ready_only: bool = false) -> void:
 	last_hit = ""
 	last_pattern = &""
 	missed_swings = 0
+	strikes = 0
 	start_requested = false
+	start_by_click = false
 	aim_hint = ""
 	aim_hint_time = 0.0
 	impact_rings.clear()
 	music_duck_remaining = 0.0
+	music_blend = 0.0
+	music_envelope = MUSIC_SILENT_DB
 	for audio in cue_players.values():
 		audio.stop()
 	if ready_only:
 		night_music.stop()
 		phase_music.stop()
+		final_music.stop()
 	elif AudioServer.get_driver_name() != "Dummy" or OS.has_feature("movie"):
-		# Both arrangements run on the same beat. Fade the harmony in as the room turns white.
-		for track: AudioStreamPlayer in [night_music, phase_music]:
+		# Switch arrangements on the same downbeat and bring in drums for the final 30 s.
+		for track: AudioStreamPlayer in [night_music, phase_music, final_music]:
 			track.stream_paused = false
 			track.volume_db = MUSIC_SILENT_DB
 			track.play(0.0)
@@ -121,33 +148,62 @@ func _on_focus_lost() -> void:
 		_set_paused(true)
 
 func _unhandled_input(event: InputEvent) -> void:
-	if not session.is_playing() and event is InputEventMouseButton and event.is_action_pressed("attack"):
-		if hud.start_button_contains(event.position):
-			start_requested = true
-		return
-	if event.is_action_pressed("return_to_title") and (paused or session.state in [GameSession.State.VICTORY, GameSession.State.DEFEAT]):
-		reset_round(true)
-		return
 	if event.is_action_pressed("toggle_fullscreen"):
-		var mode := DisplayServer.window_get_mode()
-		DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_MAXIMIZED if mode == DisplayServer.WINDOW_MODE_FULLSCREEN else DisplayServer.WINDOW_MODE_FULLSCREEN)
-	if event.is_action_pressed("toggle_audio"):
-		muted = not muted
-		AudioServer.set_bus_mute(0, muted)
-	if event.is_action_pressed("pause_round") and session.is_playing():
-		_set_paused(not paused)
+		toggle_screen()
+	elif event.is_action_pressed("toggle_audio"):
+		toggle_mute()
+	elif not session.is_playing() or paused:
+		hud.menu.handle(event)
+	elif event.is_action_pressed("pause_round"):
+		_set_paused(true)
+
+func toggle_screen() -> void:
+	var mode := DisplayServer.window_get_mode()
+	DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_MAXIMIZED if mode == DisplayServer.WINDOW_MODE_FULLSCREEN else DisplayServer.WINDOW_MODE_FULLSCREEN)
+	hud.queue_redraw()
+
+func toggle_mute() -> void:
+	muted = not muted
+	AudioServer.set_bus_mute(0, muted)
+	hud.queue_redraw()
+
+func _cue_level(cue: StringName) -> float:
+	if cue in SWINGS: return -9.5
+	if cue in STRIKES: return -12.5
+	return -7.0
+
+func refresh_volume() -> void:
+	var music_level: int = hud.menu.music
+	var fx_level: int = hud.menu.effects
+	music_db = MUSIC_LEVEL_DB + (music_level - 8) * 2.5 if music_level > 0 else MUSIC_SILENT_DB
+	if music_level == 0:
+		music_envelope = MUSIC_SILENT_DB
+		night_music.volume_db = MUSIC_SILENT_DB
+		phase_music.volume_db = MUSIC_SILENT_DB
+		final_music.volume_db = MUSIC_SILENT_DB
+	for cue in cue_players:
+		var base := _cue_level(cue)
+		cue_players[cue].volume_db = base + (fx_level-8)*2.5 if fx_level > 0 else -80.0
+
+func consume_click() -> void:
+	player.wait_for_release = true
+	player.attack_cooldown_timer = maxf(player.attack_cooldown_timer, 3.0 / Engine.physics_ticks_per_second)
 
 func _set_paused(value: bool) -> void:
+	hud.menu.reset()
 	paused = value
 	boss.set_physics_process(not paused)
 	player.set_physics_process(not paused)
 	night_music.stream_paused = paused
 	phase_music.stream_paused = paused
+	final_music.stream_paused = paused
 	for audio in cue_players.values():
 		audio.stream_paused = paused
 	_redraw()
 
 func _exit_tree() -> void:
+	if is_instance_valid(final_music):
+		final_music.stop()
 	if is_instance_valid(phase_music):
 		phase_music.stop()
 	if is_instance_valid(night_music):
@@ -167,13 +223,11 @@ func _physics_process(delta: float) -> void:
 	if not session.is_playing():
 		if was_burst:
 			_redraw()
-		if Input.is_action_just_pressed("restart") or start_requested:
-			var consumed_click := start_requested
+		if start_requested:
+			var consumed_click := start_by_click
 			reset_round()
 			if consumed_click:
-				# A press+release queued between physics ticks belongs to the menu.
-				player.wait_for_release = true
-				player.attack_cooldown_timer = 3.0 / Engine.physics_ticks_per_second
+				consume_click()
 		return
 	night_material.set_shader_parameter("player_uv", player.position / BACKDROP_SIZE)
 	var reveal := 0.0
@@ -198,16 +252,22 @@ func _spawn_ring(world_pos: Vector2, color: Color, max_radius: float, caption: S
 func _on_player_attack_swing(action_id: int, origin: Vector2, direction: Vector2, attack_range: float, half_angle_rad: float, damage: int) -> void:
 	if not session.is_playing() or paused:
 		return
+	var variant := posmod(action_id-1000,SWINGS.size())
+	_play_cue(SWINGS[variant])
 	var landed := boss.check_player_melee_hit(action_id, origin, direction, attack_range, half_angle_rad, damage)
 	if not session.is_playing():
 		return
 	if landed:
 		missed_swings = 0
 		aim_hint_time = 0.0
-		_play_cue(&"strike")
-		_spawn_ring(boss.get_body_center(), SignalFX.MINT, 95, "-%d" % damage)
+		strikes += 1
+		_play_cue(STRIKES[variant])
+		_spawn_ring(boss.get_body_center(), SignalFX.WHITE if strikes%3==0 else SignalFX.MINT, 95, "-%d" % damage)
+		impact_rings.back()["normal"] = direction
+		impact_rings.back()["contact"] = boss.get_body_center().move_toward(origin,48.0)
+		if strikes % 3 == 0:
+			impact_rings.back()["accent"] = true
 	elif boss.state != BossController.State.TRANSITION:
-		_play_cue(&"swing")
 		missed_swings += 1
 		if missed_swings >= 2:
 			aim_hint = "더 가까이!" if origin.distance_to(boss.get_body_center()) > attack_range + boss.HURTBOX_RADIUS else "보스를 조준!"
@@ -223,8 +283,21 @@ func _on_boss_damage_player_requested(amount: int, action_id: int, source_patter
 
 func _on_player_parry_succeeded(world_pos: Vector2) -> void:
 	parries += 1
+	var gain := player.restore(PARRY_HEAL)
 	_play_cue(&"parry")
-	_spawn_ring(world_pos, SignalFX.GOLD, 137, "반사!")
+	_spawn_ring(world_pos, SignalFX.GOLD, 137, "반사! +%d" % gain if gain > 0 else "반사!")
+	impact_rings.back()["contact"] = world_pos + player.facing*player.PARRY_RADIUS
+	impact_rings.back()["normal"] = player.facing
+	impact_rings.back()["guard"] = true
+
+func _on_packet_contact(pos: Vector2) -> void:
+	# A parry protects all sides. Its flash follows the incoming packet even if aiming away.
+	for ring in impact_rings:
+		if ring.has("guard") and is_zero_approx(ring.t):
+			ring.contact = pos
+			ring.normal = player.get_body_center().direction_to(pos)
+			if ring.normal.is_zero_approx(): ring.normal = Vector2.UP
+			return
 
 func _on_player_damaged(_amount: int, _action_id: int) -> void:
 	hits += 1
@@ -240,17 +313,26 @@ func _on_fix_applied(from: Vector2, amount: int) -> void:
 	burst_amount = amount
 	burst_left = BURST_DURATION
 	impact_rings.clear()
+	if session.is_playing():
+		var gain := player.restore(FIX_HEAL)
+		if gain > 0:
+			_spawn_ring(from, SignalFX.MINT, 113, "+%d HP" % gain)
 	_play_cue(&"burst")
 
 func _on_boss_state_changed(new_state: int, _pattern_name: String, _hint_text: String) -> void:
 	var id := boss.current_pattern.pattern_id if boss.current_pattern else &""
 	if new_state == BossController.State.TELEGRAPH:
 		match id:
+			&"red_shift": _play_cue(&"lock_on")
+			&"data_drop": _play_cue(&"fall")
+			&"mic_shockwave": _play_cue(&"pulse")
 			&"red_compile": _play_cue(&"typing")
 			&"code_transmission": _play_cue(&"packet")
 			_: _play_cue(&"warning")
 	elif new_state == BossController.State.FIX:
 		_play_cue(&"fix")
+	elif new_state == BossController.State.ACTIVE and id == &"red_shift":
+		_play_cue(&"rush")
 	elif new_state == BossController.State.ACTIVE and id == &"red_compile":
 		_play_cue(&"compile")
 	elif new_state == BossController.State.ACTIVE and id == &"glasses_beam":
@@ -258,7 +340,8 @@ func _on_boss_state_changed(new_state: int, _pattern_name: String, _hint_text: S
 	elif new_state == BossController.State.ACTIVE and id == &"error_zone":
 		_play_cue(&"warning")
 	elif new_state == BossController.State.STUNNED:
-		_spawn_ring(boss.get_body_center(), SignalFX.GOLD, 145, "반격!")
+		var counter := id == &"code_transmission" and boss.phase == 2
+		_spawn_ring(boss.get_body_center(), SignalFX.GOLD, 145, "반사 -%d" % boss.REFLECT_DAMAGE if counter else "반격!")
 
 func _on_session_state_changed(new_state: int, _reason: String) -> void:
 	if new_state == GameSession.State.PLAYING:
@@ -272,7 +355,7 @@ func _on_session_state_changed(new_state: int, _reason: String) -> void:
 func _play_cue(cue: StringName) -> void:
 	if AudioServer.get_driver_name() == "Dummy" and not OS.has_feature("movie"):
 		return
-	if cue in [&"warning",&"parry",&"packet",&"override",&"typing",&"fix",&"burst"]:
+	if cue in [&"warning",&"parry",&"packet",&"override",&"typing",&"fix",&"burst",&"lock_on",&"cut",&"pulse",&"fall"]:
 		music_duck_remaining = 0.36
 	var audio: AudioStreamPlayer = cue_players[cue]
 	audio.play()
@@ -282,18 +365,23 @@ func _update_music(delta: float) -> void:
 	if not night_music.playing:
 		return
 	music_duck_remaining = maxf(music_duck_remaining - delta, 0.0)
-	var target_db := MUSIC_LEVEL_DB
+	var target_db := music_db
 	if not session.is_playing():
 		target_db = MUSIC_SILENT_DB
 	elif music_duck_remaining > 0.0:
 		target_db += MUSIC_DUCK_DB
-	var rate := 100.0 if target_db < night_music.volume_db else 38.0
-	night_music.volume_db = move_toward(night_music.volume_db, target_db, rate * delta)
-	var harmony_db := night_music.volume_db if boss.phase == 2 else MUSIC_SILENT_DB
-	phase_music.volume_db = move_toward(phase_music.volume_db, harmony_db, 110.0 * delta)
-	if not session.is_playing() and night_music.volume_db <= MUSIC_SILENT_DB:
+	target_db = maxf(target_db, MUSIC_SILENT_DB)
+	# Interpolate amplitude, not decibels, so the two arrangements do not disappear halfway.
+	music_blend = move_toward(music_blend,1.0 if boss.phase == 2 else 0.0, 2.0 * delta)
+	music_envelope = move_toward(music_envelope,target_db,122.0 * delta)
+	var finale := maxf(target_db - 6.0, MUSIC_SILENT_DB) if session.remaining_time <= 30 else MUSIC_SILENT_DB
+	night_music.volume_db = maxf(MUSIC_SILENT_DB,music_envelope + linear_to_db(maxf(0.00001,1.0-music_blend)))
+	phase_music.volume_db = maxf(MUSIC_SILENT_DB,music_envelope + linear_to_db(maxf(0.00001,music_blend)))
+	final_music.volume_db = move_toward(final_music.volume_db, finale, 122.0 * delta)
+	if not session.is_playing() and maxf(maxf(night_music.volume_db,phase_music.volume_db),final_music.volume_db) <= MUSIC_SILENT_DB:
 		night_music.stop()
 		phase_music.stop()
+		final_music.stop()
 
 func _draw_floor_hazards(canvas: CanvasItem) -> void:
 	if session.is_playing():
@@ -316,11 +404,17 @@ func _draw_upper_hazards(canvas: CanvasItem) -> void:
 		var t: float = ring.t
 		var col := Color(ring.color, 1.0-t)
 		var radius: float = lerpf(25, ring.max_r, t)
-		for i in 10:
-			var dir := Vector2.from_angle(i*TAU/10.0 + t*0.34)
-			var pos: Vector2 = ring.pos + dir * radius
-			canvas.draw_rect(Rect2(pos,Vector2(10,10)), col)
+		if ring.has("contact"):
+			BladeFX.contact(canvas,ring.contact,ring.normal,t,ring.has("accent"),ring.has("guard"))
+		else:
+			for i in 10:
+				var dir := Vector2.from_angle(i*TAU/10.0 + t*0.34)
+				var pos: Vector2 = ring.pos + dir * radius
+				canvas.draw_rect(Rect2(pos,Vector2(10,10)), col)
 		if ring.caption != "":
-			var at: Vector2 = ring.pos + Vector2(61,-58-t*72)
+			var at: Vector2 = ring.pos + Vector2(-169 if ring.pos.x > 1650 else 61,-58-t*72)
+			if ring.has("guard"):
+				at = ring.pos + Vector2(-246 if ring.pos.x>1580 else 98,-114-t*60)
+			at.y = maxf(at.y,124.0)
 			canvas.draw_string_outline(hud.FONT, at, ring.caption,HORIZONTAL_ALIGNMENT_LEFT,-1,36,7,Color("17152e"))
 			canvas.draw_string(hud.FONT, at, ring.caption,HORIZONTAL_ALIGNMENT_LEFT,-1,36,Color(ring.color))
