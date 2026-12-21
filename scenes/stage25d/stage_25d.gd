@@ -14,9 +14,9 @@ const WORLD_SIZE := Vector2(1920.0, 1080.0)
 const S := 0.01
 const DEPTH := 1.25
 const CENTER := Vector2(960.0, 600.0)
-## One world pixel of height in the 2D view equals S meters, so a point drawn H meters
-## above its foot appears H/S world pixels higher on screen.
-const UPPER_HEIGHT := 0.42
+const UPPER_HEIGHT := 0.6
+## Screen height of one vertical meter under the orthographic camera (cos of its pitch).
+const HEIGHT_ON_SCREEN := 0.6
 
 const LAYER_SCREEN := 1
 const LAYER_FLOOR := 2
@@ -59,7 +59,6 @@ func setup(owner_arena: Node2D) -> void:
 	_build_actor(arena.player, LAYER_PLAYER)
 	_build_actor(arena.boss, LAYER_BOSS)
 	_route_canvas()
-	arena.player.read_cursor = cursor_world
 
 func _build_view() -> void:
 	view = SubViewport.new()
@@ -70,13 +69,30 @@ func _build_view() -> void:
 	view.msaa_3d = Viewport.MSAA_DISABLED
 	view.positional_shadow_atlas_size = 1024
 	add_child(view)
+	# Orthographic, pitched so the floor shrinks by exactly 1/DEPTH: every floor point lands
+	# on the same screen pixel as in the 2D layout, like classic 3/4 pixel-art rooms.
 	camera = Camera3D.new()
-	camera.fov = 34.0
-	camera.near = 0.3
-	camera.far = 80.0
+	camera.projection = Camera3D.PROJECTION_ORTHOGONAL
+	camera.size = WORLD_SIZE.y * S
+	camera.near = 1.0
+	camera.far = 60.0
 	view.add_child(camera)
-	camera.position = Vector3(0.0, 8.9, 11.7)
-	camera.look_at(Vector3(0.0, 0.4, -1.55), Vector3.UP)
+	var look := Vector3(0.0, -1.0 / DEPTH, -sqrt(1.0 - 1.0 / (DEPTH * DEPTH)))
+	var aim := to_3d(WORLD_SIZE * 0.5)
+	camera.position = aim - look * 24.0
+	camera.look_at(aim, Vector3.UP)
+	var ink := MeshInstance3D.new()
+	var quad := QuadMesh.new()
+	quad.size = Vector2(1.0, 1.0)
+	ink.mesh = quad
+	var ink_mat := ShaderMaterial.new()
+	ink_mat.shader = preload("res://scenes/stage25d/outline.gdshader")
+	ink_mat.render_priority = -100
+	ink.material_override = ink_mat
+	ink.extra_cull_margin = 16384.0
+	ink.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	camera.add_child(ink)
+	ink.position = Vector3(0, 0, -2.0)
 	camera_home = camera.transform
 	var layer := CanvasLayer.new()
 	layer.name = "WorldDisplay"
@@ -126,7 +142,7 @@ func _build_overlays() -> void:
 	upper_view = _overlay_view(LAYER_UPPER, "UpperCanvas")
 	upper_view.canvas_transform = Transform2D(0.0, Vector2(0.5, 0.5), 0.0, Vector2.ZERO)
 	_overlay_plane(floor_view.get_texture(), 0.012, 0.0, 1.7)
-	_overlay_plane(upper_view.get_texture(), UPPER_HEIGHT, UPPER_HEIGHT / S, 1.9)
+	_overlay_plane(upper_view.get_texture(), UPPER_HEIGHT, UPPER_HEIGHT * HEIGHT_ON_SCREEN / S, 1.9)
 
 func _build_actor(actor: Node2D, mask: int) -> void:
 	var v := SubViewport.new()
@@ -188,18 +204,6 @@ func _route_canvas() -> void:
 	arena.boss.visibility_layer = LAYER_BOSS
 	arena.get_node("NightLab").visible = false
 	arena.get_viewport().canvas_cull_mask = LAYER_SCREEN
-
-## The aim point under the mouse, on the plane where bodies and projectiles live.
-func cursor_world() -> Vector2:
-	var screen := arena.get_viewport().get_mouse_position()
-	var pixel := screen * Vector2(RENDER_SIZE) / WORLD_SIZE
-	var origin := camera.project_ray_origin(pixel)
-	var normal := camera.project_ray_normal(pixel)
-	if absf(normal.y) < 0.0001:
-		return arena.player.get_body_center()
-	var t := (UPPER_HEIGHT - origin.y) / normal.y
-	var hit := origin + normal * t
-	return to_2d(Vector3(hit.x, 0.0, hit.z)) - Vector2(0.0, UPPER_HEIGHT / S)
 
 func kick(amount: float) -> void:
 	shake = maxf(shake, amount)

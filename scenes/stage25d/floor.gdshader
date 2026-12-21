@@ -1,9 +1,10 @@
 shader_type spatial;
+render_mode diffuse_toon, specular_toon;
 // Lab vinyl tiles: two tones, darker grout, glossy enough to mirror monitor and beam light.
-uniform vec3 tile_a : source_color = vec3(0.155, 0.185, 0.255);
-uniform vec3 tile_b : source_color = vec3(0.13, 0.16, 0.225);
-uniform vec3 grout : source_color = vec3(0.06, 0.07, 0.11);
-uniform float tile_size = 0.6;
+uniform vec3 tile_a : source_color = vec3(0.30, 0.31, 0.35);
+uniform vec3 tile_b : source_color = vec3(0.265, 0.275, 0.315);
+uniform vec3 grout : source_color = vec3(0.12, 0.13, 0.17);
+uniform float tile_size = 0.72;
 uniform float wet = 0.0;
 varying vec3 wpos;
 
