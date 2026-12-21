@@ -14,6 +14,11 @@ uniform vec3 sigil_center = vec3(0.0, 0.0, 0.0);
 uniform float tile_size = 0.72;
 uniform float wet = 0.0;
 uniform float time_s = 0.0;
+// Screen squeeze of floor depth (view_25d.gd FLOOR): tiles are square in the room.
+uniform float floor_squash = 1.0;
+// The fight floor: slightly lighter tiles inside, a thin trim line and corner marks on its edge.
+uniform vec2 arena_min = vec2(-8.3, -3.64);
+uniform vec2 arena_max = vec2(8.3, 3.88);
 global uniform float ai_wipe;
 global uniform vec3 ai_origin;
 varying vec3 wpos;
@@ -25,7 +30,8 @@ void vertex() {
 }
 
 void fragment() {
-	vec2 g = wpos.xz / tile_size;
+	vec2 room = vec2(wpos.x, wpos.z / floor_squash);
+	vec2 g = room / tile_size;
 	vec2 id = floor(g);
 	vec2 f = fract(g);
 	float h = hash(id);
@@ -33,21 +39,29 @@ void fragment() {
 	float edge = min(min(f.x, 1.0 - f.x), min(f.y, 1.0 - f.y));
 	float gr = 1.0 - smoothstep(0.0, 0.035, edge);
 	vec3 night = mix(mix(tile_a, tile_b, checker) * (0.9 + 0.2 * h), grout, gr);
+	vec2 inside_d = min(room - arena_min, arena_max - room);
+	float inside = step(0.0, min(inside_d.x, inside_d.y));
+	night *= mix(0.78, 1.0, inside);
+	float edge_d = abs(min(inside_d.x, inside_d.y));
+	float trim = (1.0 - step(0.035, edge_d)) * step(-0.035, min(inside_d.x, inside_d.y));
+	vec2 corner = min(abs(room - arena_min), abs(room - arena_max));
+	float mark = (1.0 - step(0.04, min(corner.x, corner.y))) * step(max(corner.x, corner.y), 0.32);
+	night = mix(night, vec3(0.42, 0.5, 0.66), max(trim * 0.55, mark * 0.8));
 	vec3 ai = mix(mix(ai_a, ai_b, checker) * (0.96 + 0.06 * h), ai_grout, gr);
 	// Wipe in whole tiles, with a finer pixel jitter on the front.
-	vec2 sub = floor(wpos.xz / 0.18);
+	vec2 sub = floor(room / 0.18);
 	float n = hash(sub) * 0.5 + h * 0.5;
 	vec2 d = (wpos.xz - ai_origin.xz) * vec2(1.0, 0.8);
-	float w = ai_wipe * 22.0 - length(d) - n * 0.7;
+	float w = ai_wipe * 30.0 - length(d) - n * 0.7;
 	float on = max(step(0.0, w), step(0.999, ai_wipe));
 	vec3 glow = vec3(0.0);
 	if (on > 0.5) {
 		// Circuit traces: some grout lines carry a pulse; a few tiles hold a node.
 		float lane_x = step(0.72, hash(vec2(id.x, 3.0))) * (1.0 - smoothstep(0.0, 0.03, f.x));
 		float lane_y = step(0.75, hash(vec2(5.0, id.y))) * (1.0 - smoothstep(0.0, 0.03, f.y));
-		float pulse = 0.55 + 0.45 * sin(time_s * 3.0 - (wpos.x + wpos.z) * 1.7);
+		float pulse = 0.55 + 0.45 * sin(time_s * 3.0 - (room.x + room.y) * 1.7);
 		float node = step(0.86, h) * (1.0 - step(0.09, length(f - 0.5)));
-		vec2 c = (wpos.xz - sigil_center.xz);
+		vec2 c = room - vec2(sigil_center.x, sigil_center.z);
 		float r = length(c);
 		float ring = (1.0 - step(0.035, abs(r - 2.3))) + (1.0 - step(0.022, abs(r - 2.62)))
 			+ (1.0 - step(0.018, abs(r - 1.2))) * step(0.0, sin(atan(c.y, c.x) * 12.0 + time_s));

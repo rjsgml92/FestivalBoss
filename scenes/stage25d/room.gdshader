@@ -20,7 +20,7 @@ void fragment() {
 	vec3 cell = floor(wpos / 0.16);
 	float n = hash(cell.xz + cell.y * 17.0);
 	vec2 d = (wpos.xz - ai_origin.xz) * vec2(1.0, 0.8);
-	float w = ai_wipe * 22.0 - length(d) - wpos.y * 0.9 - n * 0.7;
+	float w = ai_wipe * 30.0 - length(d) - wpos.y * 0.9 - n * 0.7;
 	float on = max(step(0.0, w), step(0.999, ai_wipe));
 	ALBEDO = mix(night_color, ai_color, on);
 	ROUGHNESS = roughness;

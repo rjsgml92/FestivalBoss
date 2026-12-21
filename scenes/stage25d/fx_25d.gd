@@ -6,7 +6,9 @@ extends Node
 const SPARK_SHADER := preload("res://scenes/stage25d/spark.gdshader")
 const SMOKE_SHADER := preload("res://scenes/stage25d/smoke.gdshader")
 const S := 0.01
-const HEIGHT_ON_SCREEN := 0.6
+const View := preload("res://scenes/stage25d/view_25d.gd")
+const HEIGHT_ON_SCREEN := View.HEIGHT
+const SHEAR := View.SHEAR
 
 const RED := Color(1.0, 0.13, 0.2)
 const HOT := Color(1.0, 0.55, 0.45)
@@ -14,7 +16,7 @@ const GOLD := Color(1.0, 0.78, 0.3)
 const MINT := Color(0.3, 1.0, 0.85)
 const WHITE := Color(1.0, 0.96, 0.92)
 const CYAN := Color("8ff0ff")
-const ROOM := Rect2(70.0, 236.0, 1780.0, 800.0)
+const ROOM := Rect2(-430.0, 226.0, 2780.0, 1400.0)
 
 var stage: Node
 var arena: Node2D
@@ -33,7 +35,6 @@ var eye_light: OmniLight3D
 var wall_hit: GPUParticles3D
 var motes: GPUParticles3D
 var flash := 0.0
-var aberration := 0.0
 var danger := 0.0
 var dim := 0.0
 var boss_red := 0.0
@@ -116,6 +117,10 @@ func _prewarm() -> void:
 	wall_hit.emitting = false
 	motes.emitting = false
 
+## Render-space direction for a room-space one (the room is drawn sheared, see stage_25d.gd).
+func up3(v: Vector3) -> Vector3:
+	return (SHEAR * v).normalized()
+
 ## A 3D point that is drawn at screen point `q` and stands above the floor row `ground_y`.
 func at(q: Vector2, ground_y: float) -> Vector3:
 	var h := maxf(0.0, (ground_y - q.y) * S / HEIGHT_ON_SCREEN)
@@ -144,11 +149,11 @@ func _burst_emitter(amount: int, life: float, speed: float, gravity: float, size
 	p.local_coords = false
 	p.visibility_aabb = AABB(Vector3(-4, -2, -4), Vector3(8, 6, 8))
 	var pm := ParticleProcessMaterial.new()
-	pm.direction = Vector3(0, 1, 0)
+	pm.direction = up3(Vector3.UP)
 	pm.spread = 180.0
 	pm.initial_velocity_min = speed * 0.35
 	pm.initial_velocity_max = speed
-	pm.gravity = Vector3(0, -gravity, 0)
+	pm.gravity = SHEAR * Vector3(0, -gravity, 0)
 	pm.damping_min = 1.5 if not soft else 0.4
 	pm.damping_max = 4.0 if not soft else 0.8
 	pm.scale_min = 0.6
@@ -230,7 +235,7 @@ func burst(pos: Vector3, color: Color, big: bool = false, up: Vector3 = Vector3.
 	p.position = pos
 	p.draw_pass_1.material.set_shader_parameter("boost", 3.2)
 	var pm: ParticleProcessMaterial = p.process_material
-	pm.direction = up
+	pm.direction = up3(up)
 	pm.spread = spread
 	pm.color = color
 	p.restart()
@@ -251,13 +256,12 @@ func _on_boss_state(new_state: int, _name: String, _hint: String) -> void:
 		var eyes := at(boss.get_glasses_pos(), boss.position.y)
 		if new_state == BossController.State.ACTIVE:
 			flash = maxf(flash, 0.32)
-			aberration = maxf(aberration, 1.0)
 			kick(0.75)
 			burst(eyes, HOT, true)
 			light(eyes, WHITE, 9.0, 6.0, 0.18)
 		elif new_state == BossController.State.RECOVER:
 			for i in 3:
-				puff(eyes + Vector3(randf_range(-0.2, 0.2), 0.1 * i, 0.0), 0.6)
+				puff(eyes + SHEAR * Vector3(randf_range(-0.2, 0.2), 0.1 * i, 0.0), 0.6)
 	if new_state == BossController.State.STUNNED:
 		burst(at(boss.get_body_center(), boss.position.y), GOLD, true)
 		light(at(boss.get_body_center(), boss.position.y), GOLD, 6.0, 4.0, 0.45)
@@ -312,10 +316,9 @@ func _on_cut() -> void:
 	var p := boss.rush.finish
 	kick(0.85)
 	flash = maxf(flash, 0.14)
-	aberration = maxf(aberration, 0.6)
 	light(stage.to_3d(p + boss.rush.facing * 140.0, 0.6), Color(1, 0.2, 0.3), 9.0, 5.5, 0.35)
-	var dir3: Vector3 = stage.to_3d(boss.rush.facing * 100.0 + Vector2(960, 600), 0.0).normalized()
-	burst(stage.to_3d(p + boss.rush.facing * 90.0, 0.5), HOT, true, dir3 + Vector3.UP * 0.3, 55.0)
+	var f: Vector2 = boss.rush.facing
+	burst(stage.to_3d(p + f * 90.0, 0.5), HOT, true, Vector3(f.x, 0.3, f.y), 55.0)
 
 func _on_boss_damaged(amount: int, _id: int) -> void:
 	var contact := boss.get_body_center().move_toward(player.get_body_center(), 48.0)
@@ -331,7 +334,6 @@ func _on_reflected() -> void:
 
 func _on_fix(from: Vector2, _amount: int) -> void:
 	flash = maxf(flash, 0.35)
-	aberration = maxf(aberration, 1.2)
 	kick(1.0)
 	var target := at(boss.get_body_center(), boss.position.y)
 	light(stage.to_3d(from, 0.5), MINT, 10.0, 6.0, 0.7)
@@ -344,7 +346,6 @@ func _on_player_damaged(_amount: int, _id: int) -> void:
 	var pos := at(player.get_body_center(), player.position.y)
 	player_red = 1.0
 	danger = 1.0
-	aberration = maxf(aberration, 0.9)
 	kick(0.9)
 	burst(pos, RED, true)
 	light(pos, RED, 6.0, 3.5, 0.3)
@@ -384,7 +385,7 @@ func _process(delta: float) -> void:
 	var charge := boss.get_state_progress() if charging else (1.0 if firing else 0.0)
 	var eyes := at(boss.get_glasses_pos(), boss.position.y)
 	eye_light.visible = charge > 0.0
-	eye_light.position = eyes + Vector3(0, -0.4, 0.5)
+	eye_light.position = eyes + SHEAR * Vector3(0, -0.1, 0.5)
 	eye_light.light_energy = (0.5 + charge * charge * 4.0) * (1.0 + 0.25 * sin(stage.time * 40.0)) if charging else 5.0
 	if domain_seen < 0.0:
 		motes.emitting = charging and charge < 0.92
@@ -409,18 +410,15 @@ func _process(delta: float) -> void:
 		wall_hit.position = stage.to_3d(end_q + Vector2(0, 20), 0.35)
 		var pm: ParticleProcessMaterial = wall_hit.process_material
 		pm.color = HOT
-		pm.direction = Vector3(-dir.x, 1.2, -dir.y).normalized()
+		pm.direction = up3(Vector3(-dir.x, 1.2, -dir.y))
 		pm.spread = 50.0
-		stage.kick(0.12)
 	beam_was_active = firing
-	flash = move_toward(flash, 0.0, delta * 2.4)
-	aberration = move_toward(aberration, 0.0, delta * 4.0)
+	flash = move_toward(flash, 0.0, delta * 5.0)
 	danger = move_toward(danger, 0.0, delta * 2.2)
 	player_red = move_toward(player_red, 0.0, delta * 4.0)
 	player_white = move_toward(player_white, 0.0, delta * 6.0)
 	boss_white = move_toward(boss_white, 0.0, delta * 8.0)
 	stage.grade.set_shader_parameter("flash", flash * flash)
-	stage.grade.set_shader_parameter("aberration", aberration)
 	stage.grade.set_shader_parameter("danger", danger)
 	stage.room["dim"] = dim
 	_tint(boss, Color(1, 1, 1).lerp(Color(1.25, 0.55, 0.6), boss_red * 0.7), Color("ff3050").lerp(Color("8ff0ff"), 1.0 - boss_red), boss_white)
@@ -447,7 +445,6 @@ func _domain(delta: float) -> float:
 	var head := boss.position + Vector2(0, -100)
 	if domain_seen < 0.0 and t < 0.5:
 		flash = maxf(flash, 0.3)
-		aberration = maxf(aberration, 1.2)
 		kick(1.0)
 		burst(body, WHITE, true)
 		burst(body, MINT, true)
@@ -459,7 +456,7 @@ func _domain(delta: float) -> float:
 			puff(stage.to_3d(boss.position + Vector2(-66 + i * 40, 0), 0.1), 0.7)
 	var gather := smoothstep(2.52, 3.87, t) * (1.0 - smoothstep(pulse, pulse + 0.1, t))
 	core_light.visible = gather > 0.0
-	core_light.position = body + Vector3(0, 0.1, 0.5)
+	core_light.position = body + SHEAR * Vector3(0, 0.1, 0.5)
 	core_light.light_energy = gather * gather * 14.0 * (1.0 + 0.2 * sin(stage.time * 30.0))
 	core_light.omni_range = 2.0 + gather * 5.0
 	var pm: ParticleProcessMaterial = motes.process_material
@@ -468,20 +465,21 @@ func _domain(delta: float) -> float:
 	motes.emitting = t > 2.55 and t < pulse - 0.1
 	boss_red = maxf(boss_red, gather)
 	danger = maxf(danger, gather * 0.6)
-	if t < pulse:
-		# Push in on the teacher while the energy gathers.
-		var push := smoothstep(2.52, pulse, t)
-		push = push * push
-		var full := Vector3(960, 540, 10.8)
-		stage.cine = full.lerp(Vector3(head.x, head.y + 40.0, 6.4), push) if push > 0.0 else Vector3.ZERO
+	# Push in on the teacher in whole zoom steps while the energy gathers, cut back at the wave.
+	if t >= pulse:
+		stage.cine = Vector3.ZERO
+	elif t >= 3.3:
+		stage.cine = Vector3(head.x, head.y + 40.0, 2.0)
+	elif t >= 2.52:
+		stage.cine = Vector3(head.x, head.y + 60.0, 4.0 / 3.0)
 	else:
-		# Snap back wide with an overshoot as the wave leaves.
-		var u := t - pulse
-		var settle := smoothstep(0.0, 0.55, u)
-		stage.cine = Vector3(960, 540, 10.8 * (1.0 + 0.09 * (1.0 - settle))) if settle < 1.0 else Vector3.ZERO
+		stage.cine = Vector3.ZERO
+	for cut in [2.52, 3.3]:
+		if domain_seen < cut and t >= cut:
+			stage.cut_flash(2)
 	if domain_seen < pulse and t >= pulse:
-		flash = maxf(flash, 0.65)
-		aberration = maxf(aberration, 1.8)
+		stage.cut_flash(3)
+		flash = maxf(flash, 0.45)
 		danger = 1.0
 		kick(1.5)
 		burst(body, RED, true)
@@ -515,9 +513,11 @@ func _intro_beats() -> void:
 		burst(eyes + Vector3(0.25, 0.05, 0.2), WHITE, false)
 		light(eyes + Vector3(0, 0, 0.4), WHITE, 5.0, 2.5, 0.25)
 		boss_white = 0.6
+	if intro_seen < 1.9 and age >= 1.9:
+		stage.cut_flash(2)
 	if intro_seen < 3.2 and age >= 3.2:
-		flash = maxf(flash, 0.38)
-		aberration = maxf(aberration, 1.3)
+		stage.cut_flash(2)
+		flash = maxf(flash, 0.25)
 		kick(0.9)
 		light(at(boss.get_body_center(), boss.position.y) + Vector3(0, 0, 0.6), RED, 10.0, 7.0, 0.8)
 		burst(at(boss.get_body_center(), boss.position.y), RED, true)

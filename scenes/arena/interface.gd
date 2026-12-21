@@ -179,7 +179,7 @@ func _combat() -> void:
 	_instruction()
 	_player_hint()
 	if game.fix_prompt and boss.state == BossController.State.FIX:
-		var at := boss.fix_position
+		var at := _screen(boss.fix_position)
 		var label_x := clampf(at.x,180,1740)
 		_box(label_x-154,at.y-139,308,51,NIGHT)
 		_txt(label_x,at.y-104,"밟아서 반격",33,MINT,true)
@@ -191,11 +191,16 @@ func _combat() -> void:
 		_box(1861,15,50,48,PLUM)
 		_txt(1886,47,"M",24,ROSE,true)
 
+## Screen position of a world point (the 2.5D view shows the fight at a zoom).
+func _screen(p: Vector2) -> Vector2:
+	return game.stage.world_to_screen(p) if game.stage else p
+
 func _player_hint() -> void:
-	var pos := player.get_body_center()
+	var pos := _screen(player.get_body_center())
 	var eta := boss.parry_contact_time()
 	if eta <= 0.36 and player.can_start_parry() and not player.is_parrying():
-		var radius := player.get_parry_radius() + 185.0 * eta
+		var zoom := (_screen(Vector2(100.0, 0.0)) - _screen(Vector2.ZERO)).x / 100.0
+		var radius := (player.get_parry_radius() + 185.0 * eta) * zoom
 		draw_arc(pos, radius, 0, TAU, 24, NIGHT, 11)
 		draw_arc(pos, radius, 0, TAU, 24, GOLD if eta > player.PARRY_WINDOW_DURATION else PALE, 5)
 		_tag(pos, "패링 준비" if eta > player.PARRY_WINDOW_DURATION else "우클릭!", GOLD)

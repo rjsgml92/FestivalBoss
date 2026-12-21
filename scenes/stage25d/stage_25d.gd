@@ -7,16 +7,17 @@ const Classroom := preload("res://scenes/stage25d/classroom.gd")
 const OVERLAY_SHADER := preload("res://scenes/stage25d/overlay.gdshader")
 const ACTOR_SHADER := preload("res://scenes/stage25d/actor.gdshader")
 
-const RENDER_SIZE := Vector2i(640, 360)
 const WORLD_SIZE := Vector2(1920.0, 1080.0)
-## Meters per world pixel across the room. World y is 3/4-view foreshortened, so depth
-## is stretched back by DEPTH to give a true floor plan.
-const S := 0.01
-const DEPTH := 1.25
+const View := preload("res://scenes/stage25d/view_25d.gd")
+const S := View.S
+const DEPTH := View.DEPTH
+const SHEAR := View.SHEAR
+const HEIGHT_ON_SCREEN := View.HEIGHT
 const CENTER := Vector2(960.0, 600.0)
 const UPPER_HEIGHT := 0.6
-## Screen height of one vertical meter under the orthographic camera (cos of its pitch).
-const HEIGHT_ON_SCREEN := 0.6
+const VIEW_CENTER := View.VIEW_CENTER
+const VIEW_WORLD := View.VIEW_WORLD
+const SCREEN := Vector2(1920.0, 1080.0)
 
 const LAYER_SCREEN := 1
 const LAYER_FLOOR := 2
@@ -45,17 +46,44 @@ var time := 0.0
 var shake := 0.0
 var camera_home := Transform3D.IDENTITY
 var fx: Node
-## Camera override set by the effects director: (center x, center y, ortho size); z 0 = off.
+## Cutscene framing set by the effects director: (focus x, focus y in world pixels, integer
+## zoom of the finished image); z 0 = off.
 var cine := Vector3.ZERO
+## Frames left of a hard white cut flash.
+var cut_frames := 0
+var shake_offset := Vector2i.ZERO
+## Screen pixels per world pixel in play, and how much the camera follows the fight.
+var zoom := View.ZOOM
+var follow := View.FOLLOW
+var render_size := Vector2i.ZERO
+## Smoothed play framing, and the framing actually shown this frame (cutscenes included).
+var focus := VIEW_CENTER
+var cam_focus := VIEW_CENTER
+var cam_scale := View.ZOOM
 
-static func to_3d(p: Vector2, height: float = 0.0) -> Vector3:
+## Room-space point standing `height` meters above the floor point `p` (world pixels).
+static func room_point(p: Vector2, height: float = 0.0) -> Vector3:
 	return Vector3((p.x - CENTER.x) * S, height, (p.y - CENTER.y) * S * DEPTH)
 
-static func to_2d(v: Vector3) -> Vector2:
-	return Vector2(v.x / S + CENTER.x, v.z / (S * DEPTH) + CENTER.y)
+## Render-space position of the same point (what nodes in the 3D view are placed at).
+static func to_3d(p: Vector2, height: float = 0.0) -> Vector3:
+	return SHEAR * room_point(p, height)
+
+## Screen position (1920x1080 canvas) of a world point under the current framing.
+func world_to_screen(p: Vector2) -> Vector2:
+	return SCREEN * 0.5 + (p - cam_focus) * cam_scale
+
+## Render-space direction for a room-space direction, e.g. "up" for particles.
+static func dir_3d(v: Vector3) -> Vector3:
+	return (SHEAR * v).normalized()
 
 func setup(owner_arena: Node2D) -> void:
 	arena = owner_arena
+	var pick := OS.get_environment("FB_VIEW").split(",")
+	if pick.size() == 2:
+		zoom = float(pick[0])
+		follow = float(pick[1])
+	cam_scale = zoom
 	_build_view()
 	room = Classroom.build(view)
 	_build_overlays()
@@ -70,24 +98,25 @@ func setup(owner_arena: Node2D) -> void:
 func _build_view() -> void:
 	view = SubViewport.new()
 	view.name = "World3D"
-	view.size = RENDER_SIZE
+	# Enough texels to cover the screen at the play zoom, plus a margin for smooth scrolling.
+	render_size = Vector2i((SCREEN / (View.TEXEL_WORLD * zoom)).ceil()) + Vector2i(4, 4)
+	render_size += render_size % 2
+	view.size = render_size
 	view.own_world_3d = true
 	view.render_target_update_mode = SubViewport.UPDATE_ALWAYS
 	view.msaa_3d = Viewport.MSAA_DISABLED
 	view.positional_shadow_atlas_size = 1024
 	add_child(view)
-	# Orthographic, pitched so the floor shrinks by exactly 1/DEPTH: every floor point lands
-	# on the same screen pixel as in the 2D layout, like classic 3/4 pixel-art rooms.
+	# Orthographic, straight down onto the sheared room: every floor point lands on the same
+	# screen pixel as in the 2D layout, and a point h meters up sits h*100 pixels higher.
 	camera = Camera3D.new()
 	camera.projection = Camera3D.PROJECTION_ORTHOGONAL
-	camera.size = WORLD_SIZE.y * S
+	camera.size = render_size.y * View.TEXEL_WORLD * S
 	camera.near = 1.0
 	camera.far = 60.0
 	view.add_child(camera)
-	var look := Vector3(0.0, -1.0 / DEPTH, -sqrt(1.0 - 1.0 / (DEPTH * DEPTH)))
-	var aim := to_3d(WORLD_SIZE * 0.5)
-	camera.position = aim - look * 24.0
-	camera.look_at(aim, Vector3.UP)
+	var aim := to_3d(VIEW_CENTER)
+	camera.transform = Transform3D(Basis(Vector3(1, 0, 0), Vector3(0, 0, -1), Vector3(0, 1, 0)), aim + Vector3(0.0, 30.0, 0.0))
 	var ink := MeshInstance3D.new()
 	var quad := QuadMesh.new()
 	quad.size = Vector2(1.0, 1.0)
@@ -107,9 +136,9 @@ func _build_view() -> void:
 	add_child(layer)
 	display = TextureRect.new()
 	display.texture = view.get_texture()
-	display.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	display.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
 	display.stretch_mode = TextureRect.STRETCH_SCALE
-	display.size = WORLD_SIZE
+	display.size = Vector2(render_size)
 	display.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	grade = ShaderMaterial.new()
 	grade.shader = preload("res://scenes/stage25d/grade.gdshader")
@@ -119,7 +148,7 @@ func _build_view() -> void:
 func _overlay_view(mask: int, label: String) -> SubViewport:
 	var v := SubViewport.new()
 	v.name = label
-	v.size = Vector2i(960, 540)
+	v.size = Vector2i(VIEW_WORLD * 0.5)
 	v.transparent_bg = true
 	v.disable_3d = true
 	v.world_2d = arena.get_viewport().world_2d
@@ -130,7 +159,7 @@ func _overlay_view(mask: int, label: String) -> SubViewport:
 
 func _overlay_plane(texture: Texture2D, height: float, lift_px: float, glow: float) -> MeshInstance3D:
 	var plane := PlaneMesh.new()
-	plane.size = Vector2(WORLD_SIZE.x * S, WORLD_SIZE.y * S * DEPTH)
+	plane.size = VIEW_WORLD * S
 	var mat := ShaderMaterial.new()
 	mat.shader = OVERLAY_SHADER
 	mat.set_shader_parameter("overlay", texture)
@@ -139,17 +168,19 @@ func _overlay_plane(texture: Texture2D, height: float, lift_px: float, glow: flo
 	mesh.mesh = plane
 	mesh.material_override = mat
 	mesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	mesh.position = to_3d(WORLD_SIZE * 0.5 + Vector2(0.0, lift_px), height)
+	# Flat layers sit straight under the camera: height only decides what they cover.
+	mesh.position = to_3d(VIEW_CENTER + Vector2(0.0, lift_px)) + Vector3(0.0, height, 0.0)
 	view.add_child(mesh)
 	return mesh
 
 func _build_overlays() -> void:
 	floor_view = _overlay_view(LAYER_FLOOR, "FloorCanvas")
-	floor_view.canvas_transform = Transform2D(0.0, Vector2(0.5, 0.5), 0.0, Vector2.ZERO)
+	var origin := (VIEW_WORLD * 0.5 - VIEW_CENTER) * 0.5
+	floor_view.canvas_transform = Transform2D(0.0, Vector2(0.5, 0.5), 0.0, origin)
 	upper_view = _overlay_view(LAYER_UPPER, "UpperCanvas")
-	upper_view.canvas_transform = Transform2D(0.0, Vector2(0.5, 0.5), 0.0, Vector2.ZERO)
+	upper_view.canvas_transform = Transform2D(0.0, Vector2(0.5, 0.5), 0.0, origin)
 	_overlay_plane(floor_view.get_texture(), 0.012, 0.0, 1.7)
-	_overlay_plane(upper_view.get_texture(), UPPER_HEIGHT, UPPER_HEIGHT * HEIGHT_ON_SCREEN / S, 1.9)
+	_overlay_plane(upper_view.get_texture(), UPPER_HEIGHT, 0.0, 1.9)
 
 func _build_actor(actor: Node2D, mask: int) -> void:
 	var v := SubViewport.new()
@@ -211,9 +242,19 @@ func _route_canvas() -> void:
 	arena.boss.visibility_layer = LAYER_BOSS
 	arena.get_node("NightLab").visible = false
 	arena.get_viewport().canvas_cull_mask = LAYER_SCREEN
+	_apply_canvas()
+
+## The 2D canvas uses the same framing as the picture, so mouse aiming
+## (get_global_mouse_position) stays exact under zoom and follow.
+func _apply_canvas() -> void:
+	arena.get_viewport().canvas_transform = Transform2D(0.0, Vector2(cam_scale, cam_scale), 0.0, SCREEN * 0.5 - cam_focus * cam_scale)
 
 func kick(amount: float) -> void:
 	shake = maxf(shake, amount)
+
+## Hard white cut of a few frames, used where the framing jumps.
+func cut_flash(frames: int = 2) -> void:
+	cut_frames = maxi(cut_frames, frames)
 
 func _process(delta: float) -> void:
 	if not arena:
@@ -228,7 +269,7 @@ func _process(delta: float) -> void:
 		card.visible = actor.visible
 		var blob: MeshInstance3D = shadows[actor]
 		var wide := 1.5 if actor == arena.boss else 0.95
-		blob.position = to_3d(foot, 0.02)
+		blob.position = to_3d(foot) + Vector3(0.0, 0.02, 0.0)
 		blob.scale = Vector3(wide, 1.0, wide * 0.62)
 		blob.visible = actor.visible
 	var intro_age := -1.0
@@ -244,22 +285,56 @@ func _process(delta: float) -> void:
 	grade.set_shader_parameter("vignette", lerpf(0.42, 0.22, ai))
 	grade.set_shader_parameter("shadow_tone", Vector3(0.05, 0.07, 0.16).lerp(Vector3(0.12, 0.16, 0.26), ai))
 	shake = move_toward(shake, 0.0, delta * 2.6)
-	var t := camera_home
-	var size := WORLD_SIZE.y * S
+	# Play framing: the fight floor, optionally drawn toward the student and the teacher.
+	var target := VIEW_CENTER
+	if follow > 0.0:
+		var mid: Vector2 = arena.player.position.lerp(arena.boss.position, 0.35) + Vector2(0.0, -50.0)
+		target = VIEW_CENTER.lerp(mid, follow)
+	focus = _clamp_focus(focus.lerp(target, 1.0 - exp(-delta * 5.0)), zoom)
+	var at := focus
+	var scale_now := zoom
 	if intro_age >= 0.0:
 		var shot := _intro_shot(intro_age)
-		size = shot.z
-		var center := Vector2(shot.x, shot.y) - WORLD_SIZE * 0.5
-		t.origin += t.basis.x * center.x * S - t.basis.y * center.y * S
+		at = Vector2(shot.x, shot.y)
+		scale_now = shot.z
 	elif cine.z > 0.0:
-		size = cine.z
-		var center := Vector2(cine.x, cine.y) - WORLD_SIZE * 0.5
-		t.origin += t.basis.x * center.x * S - t.basis.y * center.y * S
-	camera.size = size
-	if shake > 0.0:
-		var wobble := Vector3(sin(time * 71.0), cos(time * 63.0), 0.0) * shake * 0.09 * size / (WORLD_SIZE.y * S)
-		t.origin += t.basis * wobble
+		at = Vector2(cine.x, cine.y)
+		scale_now = cine.z
+	cam_scale = scale_now
+	cam_focus = _clamp_focus(at, scale_now)
+	_apply_canvas()
+	# Render on the texel grid; the leftover fraction slides the finished image, so motion is
+	# smooth and the pixels never swim. Shake moves whole texels (S 1, M 2, L 3).
+	var snapped := (cam_focus / View.TEXEL_WORLD).round() * View.TEXEL_WORLD
+	var frac := cam_focus - snapped
+	var t := camera_home
+	t.origin = to_3d(snapped) + Vector3(0.0, 30.0, 0.0)
+	var texel := View.TEXEL_WORLD * S
+	var steps := 0 if shake <= 0.0 else (1 if shake < 0.4 else (2 if shake < 0.8 else 3))
+	if steps == 0:
+		shake_offset = Vector2i.ZERO
+	elif Engine.get_process_frames() % 2 == 0:
+		shake_offset = Vector2i(randi_range(-steps, steps), randi_range(-steps, steps))
+	t.origin += (t.basis.x * shake_offset.x + t.basis.y * shake_offset.y) * texel
 	camera.transform = t
+	var ppt := View.TEXEL_WORLD * cam_scale
+	display.scale = Vector2(ppt, ppt)
+	display.position = SCREEN * 0.5 - (Vector2(render_size) * 0.5 + frac / View.TEXEL_WORLD) * ppt
+	var window_scale := get_viewport().get_final_transform().get_scale().y
+	grade.set_shader_parameter("px_per_texel", ppt * window_scale)
+	var white := 0.0
+	if cut_frames > 0:
+		cut_frames -= 1
+		white = 0.85
+	grade.set_shader_parameter("cut", white)
+
+## Keep the view inside the room.
+func _clamp_focus(p: Vector2, scale_now: float) -> Vector2:
+	var half := SCREEN * 0.5 / scale_now
+	var lo := View.ROOM_VIEW.position + half
+	var hi := View.ROOM_VIEW.end - half
+	return Vector2(clampf(p.x, lo.x, hi.x) if lo.x <= hi.x else View.ROOM_VIEW.get_center().x,
+		clampf(p.y, lo.y, hi.y) if lo.y <= hi.y else View.ROOM_VIEW.get_center().y)
 
 ## How far the white AI room has replaced the night lab, on the same clock as the 2D room.
 func _ai_reveal() -> float:
@@ -270,16 +345,18 @@ func _ai_reveal() -> float:
 		return smoothstep(arena.DOMAIN_PULSE, 5.26, boss.TRANSITION_TIME - boss.state_timer)
 	return 1.0
 
-## Opening camera: (screen center x, y in world pixels, orthographic size in meters).
+## Opening framing: (focus x, focus y in world pixels, screen pixels per world pixel).
+## Holds use whole pixel scales (8, 6, 4 screen pixels per sprite pixel); the only
+## continuous move is the 0.6 s pull-back to the play framing.
 func _intro_shot(age: float) -> Vector3:
-	var head: Vector2 = arena.boss.position + Vector2(0.0, -110.0)
-	var close := Vector3(head.x, head.y + 70.0, lerpf(4.1, 3.5, smoothstep(0.0, 1.9, age)))
-	if age >= 1.9:
-		close = Vector3(head.x, head.y + 45.0, lerpf(3.5, 3.3, smoothstep(1.9, 3.2, age)))
+	var head: Vector2 = arena.boss.position + Vector2(0.0, -100.0)
+	var pull: float = arena.INTRO_DURATION - 1.45
+	if age >= pull:
+		var out := smoothstep(pull, pull + 0.6, age)
+		var at := Vector2(head.x - 260.0, head.y + 60.0).lerp(focus, out)
+		return Vector3(at.x, at.y, lerpf(4.0 / 3.0, zoom, out))
 	if age >= 3.2:
-		var punch := 1.0 - smoothstep(3.2, 3.55, age)
-		close = Vector3(head.x - 140.0, head.y + 60.0, 3.15 - 0.35 * punch + 0.0 * age)
-	var full := Vector3(WORLD_SIZE.x * 0.5, WORLD_SIZE.y * 0.5, WORLD_SIZE.y * S)
-	var out := smoothstep(arena.INTRO_DURATION - 1.45, arena.INTRO_DURATION - 0.5, age)
-	out = out * out * (3.0 - 2.0 * out)
-	return close.lerp(full, out)
+		return Vector3(head.x - 260.0, head.y + 60.0, 4.0 / 3.0)
+	if age >= 1.9:
+		return Vector3(head.x, head.y + 30.0, 2.0)
+	return Vector3(head.x, head.y + 40.0, 8.0 / 3.0)
