@@ -23,9 +23,9 @@
 
 `python tools/make_boss_audio.py`로 보스 오디오와 학생 피격 WAV 16개를 다시 만듭니다. 안경 빔은 충전, 발사, 지속, 종료를 각자 내보냅니다. 공격 이벤트와 재생 시점은 `scenes/boss/boss.gd`와 `arena.gd`에서 확인할 수 있습니다. 생성 전에 작업 중인 WAV가 있으면 복사해 두세요.
 
-## 쓰러짐 효과음
+## 학생 효과음 (쓰러짐, 회복)
 
-`python tools/make_knockdown_audio.py`로 마이크 음파에 쓰러질 때의 네 소리를 다시 만듭니다. 모두 48 kHz 모노 합성음입니다.
+`python tools/make_player_cues.py`로 영역 전개 충격파에 쓰러질 때의 네 소리와 회복음을 다시 만듭니다. 모두 48 kHz 모노 합성음입니다.
 
 | 파일 | 순간 |
 | --- | --- |
@@ -33,6 +33,7 @@
 | `down_thud` | 90 → 50 Hz 몸통 쿵과 옷 소리, 작은 파편 틱 |
 | `down_dazed` | 1.8/2.2 kHz 사각파 칩 다섯 번, −24 dBFS |
 | `down_rise` | 600/1200 Hz 포먼트 숨소리와 발 딛는 소리 |
+| `heal` | D장조로 올라가는 FM 종 네 음, 위로 쓸어 올리는 바람 소리, 고역 반짝임 |
 
 ## After the Last Bell
 

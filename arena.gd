@@ -68,6 +68,7 @@ const CUES := {
 	&"down_thud": preload("res://assets/audio/down_thud.wav"),
 	&"down_dazed": preload("res://assets/audio/down_dazed.wav"),
 	&"down_rise": preload("res://assets/audio/down_rise.wav"),
+	&"heal": preload("res://assets/audio/heal.wav"),
 }
 const BACKDROP_SIZE := Vector2(1920.0, 1080.0)
 const MUSIC_LEVEL_DB := -12.0
@@ -258,6 +259,7 @@ func _cue_level(cue: StringName) -> float:
 	if cue in [&"boss_error_arm", &"boss_rush_plant", &"boss_compile_shot"]: return -10.0
 	if cue in [&"down_slide", &"down_thud", &"down_rise"]: return -4.0
 	if cue == &"down_dazed": return -2.0
+	if cue == &"heal": return -5.0
 	if cue in SWINGS: return -9.5
 	if cue in STRIKES: return -12.5
 	return -7.0
@@ -487,10 +489,11 @@ func _on_dash_ready() -> void:
 
 func _on_player_hp_feedback(gain: int, previous_hp: int) -> void:
 	if gain <= 0 or not session.is_playing(): return
-	hud.heal_flash = 0.48
+	hud.heal_flash = hud.HEAL_SHOW
 	hud.heal_from = previous_hp
-	_spawn_ring(player.get_body_center(),SignalFX.MINT,86,"+%d HP" % gain)
-	impact_rings.back()["heal"] = true
+	hud.heal_gain = gain
+	_spawn_ring(player.get_body_center(),SignalFX.MINT,120)
+	_play_cue(&"heal")
 
 func _on_reflected_hit() -> void:
 	if authority_armed and not authority_used:

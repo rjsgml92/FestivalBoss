@@ -36,6 +36,8 @@ var hp_ratio := 1.0
 var life := 100
 var heal_flash := 0.0
 var heal_from := 0
+var heal_gain := 0
+const HEAL_SHOW := 1.1
 var dash_flash := 0.0
 var result_elapsed := 0.0
 var seconds := 180
@@ -65,8 +67,23 @@ func advance(delta: float) -> void:
 	dash_flash = maxf(0,dash_flash-delta)
 	if session.state == GameSession.State.VICTORY:
 		result_elapsed += delta
-	hp_lag = move_toward(hp_lag, hp_ratio, 0.075 * delta)
+	var shown := boss_bar()
+	hp_lag = shown if shown > hp_lag else move_toward(hp_lag, shown, 0.15 * delta)
 	queue_redraw()
+
+## The teacher's bar never hints at a second phase: it shows only the first half of the
+## health until that breaks, then refills with the domain wave as a new bar.
+func boss_bar() -> float:
+	var half := float(boss.PHASE_THRESHOLD)
+	if boss.phase == 1:
+		return clampf((boss.hp - half) / (boss.MAX_HP - half), 0.0, 1.0)
+	return clampf(boss.hp / half, 0.0, 1.0) * _refill()
+
+func _refill() -> float:
+	if boss.state != BossController.State.TRANSITION:
+		return 1.0
+	var t := boss.TRANSITION_TIME - boss.state_timer
+	return smoothstep(game.DOMAIN_PULSE + 0.1, game.DOMAIN_PULSE + 1.2, t)
 
 func pattern_name(id: StringName) -> String:
 	return PATTERNS.get(id, ["",""])[0]
@@ -143,31 +160,43 @@ func _combat() -> void:
 	_box(20,0,96,78,PLUM)
 	draw_texture_rect_region(PORTRAIT,Rect2(20,0,96,78),Rect2(149,0,846,687))
 	_txt(137,50,boss.BOSS_DISPLAY_NAME,36,PALE)
-	_box(426,16,126,46,Color("52213c") if boss.phase == 1 else RUBY)
-	_txt(489,46,"PHASE 0%d" % boss.phase,24,PALE,true)
+	var awake := boss.phase == 2 and _refill() > 0.0
+	_box(426,16,126,46,RUBY if awake else Color("52213c"))
+	_txt(489,46,"OVERRIDE" if awake else "실기 시험",24,PALE,true)
+	var bar := boss_bar()
 	_box(574,19,808,40,Color("a4a9bd"))
 	_box(579,24,798,30,Color("242439"))
 	_box(579,24,roundf(hp_lag*798),30,GOLD)
-	_box(579,24,roundf(hp_ratio*798),30,RUBY)
-	_box(579,24,roundf(hp_ratio*798),9,ROSE)
+	_box(579,24,roundf(bar*798),30,RUBY)
+	_box(579,24,roundf(bar*798),9,ROSE)
+	if boss.phase == 2 and _refill() < 1.0 and _refill() > 0.0:
+		# The new bar charging up: a white edge running ahead of the fill.
+		_box(579+roundf(bar*798)-10,24,10,30,PALE)
 	for i in range(1,10):
 		_box(579+roundf(i*79.8),24,4,30,NIGHT)
-	_box(975,17,6,44,PALE if boss.phase == 1 else Color("c4b8cc"))
-	if boss.phase == 1:
-		_txt(979,76,"2페이즈",19,PALE,true)
-	_txt(1491,49,"%d / %d" % [boss.hp,boss.MAX_HP],30,PALE,true)
+	var half := boss.PHASE_THRESHOLD
+	var left := boss.hp - half if boss.phase == 1 else roundi(boss.hp * _refill())
+	_txt(1491,49,"%d / %d" % [maxi(0,left),half],30,PALE,true)
 	_box(1626,16,3,46,TRACK)
 	_txt(1770,56,"%02d:%02d" % [seconds/60,seconds%60],48,ROSE if seconds<=30 else PALE,true)
 	_box(0,988,1920,92,NIGHT)
 	_box(0,985,1920,3,TRACK)
 	_box(0,988,9,92,MINT)
 	draw_texture_rect_region(SHEET,Rect2(19,982,96,96),Rect2(0,0,48,48))
-	_txt(121,1026,"HP  %d" % life,30,PALE)
+	var healing := heal_flash > 0.0
 	var life_color := MINT if life>35 else ROSE
+	_txt(121,1026,"HP  %d" % life,30,MINT if healing else PALE)
+	if healing:
+		# "+12" rising beside the number, and the panel edge lit mint.
+		var u := 1.0 - heal_flash / HEAL_SHOW
+		_txt(232,1026-roundf(14*u),"+%d" % heal_gain,30,Color(MINT,minf(1.0,heal_flash*3.0)))
+		_box(0,985,380,4,Color(MINT,heal_flash/HEAL_SHOW))
 	_box(122,1041,235,17,TRACK)
 	_box(122,1041,roundf(2.35*life),17,life_color)
-	if heal_flash>0:
-		_box(122+2.35*heal_from,1041,2.35*(life-heal_from),17,Color(PALE,heal_flash/0.48))
+	if healing:
+		# The healed cells blink white three times.
+		var blink := int((HEAL_SHOW - heal_flash) * 7.0) % 2 == 0
+		_box(122+2.35*heal_from,1041,2.35*(life-heal_from),17,PALE if blink else MINT)
 	for i in range(1,4):
 		_box(121+i*59,1041,4,17,NIGHT)
 	_meter(410, "SPACE  대시", player.get_dash_ready_ratio(), MINT)
@@ -178,6 +207,7 @@ func _combat() -> void:
 	_box(1100,1004,3,57,TRACK)
 	_instruction()
 	_player_hint()
+	_heal_popup()
 	if game.fix_prompt and boss.state == BossController.State.FIX:
 		var at := _screen(boss.fix_position)
 		var label_x := clampf(at.x,180,1740)
@@ -194,6 +224,22 @@ func _combat() -> void:
 ## Screen position of a world point (the 2.5D view shows the fight at a zoom).
 func _screen(p: Vector2) -> Vector2:
 	return game.stage.world_to_screen(p) if game.stage else p
+
+## Big "+12" over the student's head, popping up and rising, in screen space so it stays crisp.
+func _heal_popup() -> void:
+	if heal_flash <= 0.0:
+		return
+	var u := 1.0 - heal_flash / HEAL_SHOW
+	var at := _screen(player.get_body_center() + Vector2(0, -120)) - Vector2(0, roundf(46.0 * u))
+	var pop := 1.0 + 0.5 * (1.0 - smoothstep(0.0, 0.18, u))
+	var size := roundi(54 * pop)
+	var msg := "+%d" % heal_gain
+	var alpha := minf(1.0, heal_flash * 3.0)
+	var w := FONT.get_string_size(msg, HORIZONTAL_ALIGNMENT_LEFT, -1, size).x
+	var pos := Vector2(roundf(at.x - w * 0.5), roundf(at.y))
+	draw_string_outline(FONT, pos, msg, HORIZONTAL_ALIGNMENT_LEFT, -1, size, 9, Color("0b2a2a", alpha))
+	draw_string(FONT, pos, msg, HORIZONTAL_ALIGNMENT_LEFT, -1, size, Color(MINT.lerp(PALE, 0.5 * (1.0 - smoothstep(0.0, 0.12, u))), alpha))
+	_txt(pos.x + w + 8, pos.y - 4, "HP", 26, Color(PALE, alpha))
 
 func _player_hint() -> void:
 	var pos := _screen(player.get_body_center())

@@ -40,6 +40,7 @@ var dim := 0.0
 var boss_red := 0.0
 var player_red := 0.0
 var player_white := 0.0
+var player_heal := 0.0
 var boss_white := 0.0
 var beam_was_active := false
 var intro_seen := -1.0
@@ -107,6 +108,7 @@ func setup(owner_stage: Node, view: SubViewport) -> void:
 	player.damaged.connect(_on_player_damaged)
 	player.parry_succeeded.connect(_on_parry)
 	player.knocked_down.connect(_on_knocked_down)
+	player.healed.connect(_on_healed)
 	player.skidded.connect(func(p: Vector2): puff(stage.to_3d(p, 0.04), 0.3))
 	player.slammed.connect(func(p: Vector2): kick(0.3); puff(stage.to_3d(p, 0.1), 0.6))
 	player.hit_floor.connect(_on_hit_floor)
@@ -347,6 +349,14 @@ func _on_fix(from: Vector2, _amount: int) -> void:
 	burst(target, WHITE, true)
 	boss_white = 1.0
 
+## Healing reads at a glance: a mint flash on the body, a light, and sparkles rising.
+func _on_healed(_amount: int, _previous: int) -> void:
+	var pos := at(player.get_body_center(), player.position.y)
+	player_heal = 1.0
+	light(pos, MINT, 7.0, 4.0, 0.7)
+	burst(pos, MINT, true, Vector3.UP, 35.0)
+	burst(stage.to_3d(player.position, 0.05), Color(0.75, 1.0, 0.92), false, Vector3.UP, 20.0)
+
 func _on_player_damaged(_amount: int, _id: int) -> void:
 	var pos := at(player.get_body_center(), player.position.y)
 	player_red = 1.0
@@ -432,6 +442,7 @@ func _process(delta: float) -> void:
 	flash = move_toward(flash, 0.0, delta * 5.0)
 	danger = move_toward(danger, 0.0, delta * 2.2)
 	player_red = move_toward(player_red, 0.0, delta * 4.0)
+	player_heal = move_toward(player_heal, 0.0, delta * 1.6)
 	player_white = move_toward(player_white, 0.0, delta * 6.0)
 	boss_white = move_toward(boss_white, 0.0, delta * 8.0)
 	stage.grade.set_shader_parameter("flash", flash * flash)
@@ -439,7 +450,9 @@ func _process(delta: float) -> void:
 	stage.room["dim"] = dim
 	_tint(boss, Color(1, 1, 1).lerp(Color(1.25, 0.55, 0.6), boss_red * 0.7), Color("ff3050").lerp(Color("8ff0ff"), 1.0 - boss_red), boss_white)
 	var impact := player.down_phase() == 0 and player.down_time < 0.034
-	_tint(player, Color(0.86, 0.9, 1.0).lerp(Color(1.4, 0.45, 0.5), player_red), Color("ff4060") if boss_red > 0.4 else Color("a8c4ff"), 1.0 if impact else player_white)
+	var body := Color(0.86, 0.9, 1.0).lerp(Color(0.75, 1.45, 1.2), player_heal * player_heal).lerp(Color(1.4, 0.45, 0.5), player_red)
+	var rim := MINT if player_heal > 0.3 else (Color("ff4060") if boss_red > 0.4 else Color("a8c4ff"))
+	_tint(player, body, rim, 1.0 if impact else player_white)
 
 ## Phase-2 domain expansion, on the boss TRANSITION clock (arena DOMAIN_PULSE = 3.94):
 ## knock-down, lines, blackout while red energy gathers and the camera pushes in, then the

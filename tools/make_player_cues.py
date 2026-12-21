@@ -1,6 +1,7 @@
-"""Knockdown cues for the student (docs/25d-round2-spec.md section 4). Original synthesis.
+"""Student cues: the knockdown (docs/25d-round2-spec.md section 4) and the heal chime.
+Original synthesis.
 
-Run with Python, NumPy and SciPy:  python tools/make_knockdown_audio.py
+Run with Python, NumPy and SciPy:  python tools/make_player_cues.py
 Writes 48 kHz mono 16-bit WAVs to assets/audio/. No samples or sound banks.
 """
 from pathlib import Path
@@ -132,6 +133,27 @@ def rise():
     return buf
 
 
+def heal():
+    """Health restored: a bright rising D major arpeggio of FM bells over a soft upward
+    whoosh and a shimmer, so a heal is heard even in the middle of a fight."""
+    buf = np.zeros(int(0.75 * RATE))
+    for k, midi in enumerate((74, 78, 81, 86)):
+        f = 440 * 2 ** ((midi - 69) / 12)
+        t = seconds(0.42)
+        mod = np.sin(2 * np.pi * f * 3.5 * t) * 1.6 * np.exp(-t * 18)
+        bell = np.sin(2 * np.pi * f * t + mod) * np.exp(-t * 7)
+        bell += 0.3 * np.sin(2 * np.pi * f * 2 * t) * np.exp(-t * 11)
+        place(buf, k * 0.055, peak(fade(bell, 0.002, 0.08), -12 - k * 0.5), 1.0)
+    whoosh = swept_noise(0.32, 700, 3200, 0.5)
+    whoosh *= np.sin(np.pi * np.linspace(0, 1, len(whoosh)))
+    place(buf, 0.0, peak(whoosh, -22), 1.0)
+    t = seconds(0.6)
+    shimmer = band(rng.standard_normal(len(t)), 6000, 11000) * (0.6 + 0.4 * np.sin(2 * np.pi * 23 * t))
+    shimmer *= np.exp(-t * 5) * np.minimum(1, t / 0.05)
+    place(buf, 0.04, peak(shimmer, -26), 1.0)
+    return buf
+
+
 def write(name, data):
     OUT.mkdir(parents=True, exist_ok=True)
     with wave.open(str(OUT / (name + '.wav')), 'wb') as w:
@@ -145,3 +167,4 @@ if __name__ == '__main__':
     write('down_thud', thud())
     write('down_dazed', dazed())
     write('down_rise', rise())
+    write('heal', heal())
