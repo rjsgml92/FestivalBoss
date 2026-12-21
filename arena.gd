@@ -1,6 +1,8 @@
 extends Node2D
 
-const INTRO_DURATION := 1.15
+const INTRO_DURATION := 6.2
+## Pressing Enter or clicking during the opening jumps to its last beat.
+const INTRO_SKIP_TO := 0.45
 const DOMAIN_PULSE := 3.94
 const DOMAIN_SPEED := 1520.0
 const Cinematic := preload("res://scenes/arena/cinematic.gd")
@@ -161,6 +163,7 @@ func reset_round(ready_only: bool = false) -> void:
 	if paused:
 		_set_paused(false)
 	intro_left = 0.0
+	boss.cinematic_pose = -1
 	domain_frozen = false
 	domain_pushed = false
 	domain_charged = false
@@ -332,8 +335,15 @@ func _physics_process(delta: float) -> void:
 				consume_click()
 		return
 	if intro_left > 0.0:
+		var skip_click := Input.is_action_just_pressed("attack")
+		if intro_left > INTRO_SKIP_TO and (skip_click or Input.is_action_just_pressed("restart")):
+			intro_left = INTRO_SKIP_TO
+			if skip_click:
+				consume_click()
 		intro_left = move_toward(intro_left,0.0,delta)
+		_pose_intro_boss(INTRO_DURATION-intro_left)
 		if intro_left <= 0.0:
+			boss.cinematic_pose = -1
 			_unlock_player()
 			boss.set_active_enabled(true)
 		_redraw()
@@ -357,6 +367,16 @@ func _physics_process(delta: float) -> void:
 		if impact_rings[i].t >= 1.0:
 			impact_rings.remove_at(i)
 	_redraw()
+
+## Opening beats: typing at the lab screen, looking up, then the title card.
+func _pose_intro_boss(age: float) -> void:
+	if age < 1.85:
+		boss.cinematic_pose = 6 + int(age * 10.0) % 2
+	elif age < 2.0 or (age > 2.9 and age < 3.0):
+		boss.cinematic_pose = 1
+	else:
+		boss.cinematic_pose = 0
+	boss.queue_redraw()
 
 func _update_attack_feedback(delta: float) -> void:
 	authority_left = maxf(0,authority_left-delta)

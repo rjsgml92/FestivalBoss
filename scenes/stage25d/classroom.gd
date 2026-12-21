@@ -323,13 +323,27 @@ static func animate(refs: Dictionary, _arena: Node, time: float, _delta: float) 
 		led.visible = fmod(time * (1.3 + i * 0.37), 1.0) > 0.25
 	# "dim" is raised by the effects director before big attacks: the room holds its breath.
 	var keep := 1.0 - float(refs.get("dim", 0.0))
+	# "boot" is the opening clock: the lab starts dark and the monitors wake row by row.
+	var boot := float(refs.get("boot", -1.0))
+	var monitors: Array = refs["monitors"]
+	for i in monitors.size():
+		var screen: MeshInstance3D = monitors[i]
+		var start := 0.62 + (i % 6) * 0.11 + (0.04 if i >= 6 else 0.0)
+		var on := boot < 0.0 or boot > start
+		if on and boot >= 0.0 and boot < start + 0.14:
+			on = fmod(boot * 37.0, 1.0) > 0.45
+		screen.visible = on
+	var big: MeshInstance3D = refs["big_screen"]
+	big.visible = boot < 0.0 or boot > 1.4 or (boot > 1.3 and fmod(boot * 30.0, 1.0) > 0.5)
+	var power := 1.0 if boot < 0.0 else smoothstep(0.55, 1.6, boot)
+	keep *= 0.35 + 0.65 * power
 	var screen_light: SpotLight3D = refs["big_screen_light"]
-	screen_light.light_energy = (6.0 + sin(time * 3.1) * 0.3 + (1.0 if fmod(time, 4.7) < 0.06 else 0.0)) * (0.25 + 0.75 * keep)
+	screen_light.light_energy = (6.0 + sin(time * 3.1) * 0.3 + (1.0 if fmod(time, 4.7) < 0.06 else 0.0)) * (0.25 + 0.75 * keep) * (1.0 if big.visible else 0.0)
 	var env: Environment = refs["env"]
 	env.ambient_light_energy = 0.34 * (0.45 + 0.55 * keep)
 	var moon: DirectionalLight3D = refs["moon"]
 	moon.light_energy = 2.4 * (0.5 + 0.5 * keep)
 	for l: OmniLight3D in refs["monitor_lights"]:
-		l.light_energy = 1.1 * (0.35 + 0.65 * keep)
+		l.light_energy = 1.1 * (0.35 + 0.65 * keep) * power
 	for l: OmniLight3D in refs.get("lamps", []):
 		l.light_energy = 2.2 * (0.5 + 0.5 * keep)

@@ -229,10 +229,35 @@ func _process(delta: float) -> void:
 		blob.position = to_3d(foot, 0.02)
 		blob.scale = Vector3(wide, 1.0, wide * 0.62)
 		blob.visible = actor.visible
+	var intro_age := -1.0
+	if arena.intro_left > 0.0:
+		intro_age = arena.INTRO_DURATION - arena.intro_left
+	room["boot"] = intro_age
 	Classroom.animate(room, arena, time, delta)
 	shake = move_toward(shake, 0.0, delta * 2.6)
 	var t := camera_home
+	var size := WORLD_SIZE.y * S
+	if intro_age >= 0.0:
+		var shot := _intro_shot(intro_age)
+		size = shot.z
+		var center := Vector2(shot.x, shot.y) - WORLD_SIZE * 0.5
+		t.origin += t.basis.x * center.x * S - t.basis.y * center.y * S
+	camera.size = size
 	if shake > 0.0:
-		var wobble := Vector3(sin(time * 71.0), cos(time * 63.0), 0.0) * shake * 0.09
+		var wobble := Vector3(sin(time * 71.0), cos(time * 63.0), 0.0) * shake * 0.09 * size / (WORLD_SIZE.y * S)
 		t.origin += t.basis * wobble
 	camera.transform = t
+
+## Opening camera: (screen center x, y in world pixels, orthographic size in meters).
+func _intro_shot(age: float) -> Vector3:
+	var head: Vector2 = arena.boss.position + Vector2(0.0, -110.0)
+	var close := Vector3(head.x, head.y + 70.0, lerpf(4.1, 3.5, smoothstep(0.0, 1.9, age)))
+	if age >= 1.9:
+		close = Vector3(head.x, head.y + 45.0, lerpf(3.5, 3.3, smoothstep(1.9, 3.2, age)))
+	if age >= 3.2:
+		var punch := 1.0 - smoothstep(3.2, 3.55, age)
+		close = Vector3(head.x - 140.0, head.y + 60.0, 3.15 - 0.35 * punch + 0.0 * age)
+	var full := Vector3(WORLD_SIZE.x * 0.5, WORLD_SIZE.y * 0.5, WORLD_SIZE.y * S)
+	var out := smoothstep(arena.INTRO_DURATION - 1.45, arena.INTRO_DURATION - 0.5, age)
+	out = out * out * (3.0 - 2.0 * out)
+	return close.lerp(full, out)

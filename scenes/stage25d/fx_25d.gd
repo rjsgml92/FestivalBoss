@@ -41,6 +41,7 @@ var player_red := 0.0
 var player_white := 0.0
 var boss_white := 0.0
 var beam_was_active := false
+var intro_seen := -1.0
 
 func setup(owner_stage: Node, view: SubViewport) -> void:
 	stage = owner_stage
@@ -349,6 +350,7 @@ func _process(delta: float) -> void:
 			l.light_energy = slot.energy * k * k
 			if slot.life <= 0.0:
 				l.visible = false
+	_intro_beats()
 	var lens := boss.current_pattern != null and boss.current_pattern.pattern_id == &"glasses_beam"
 	var charging := lens and boss.state == BossController.State.TELEGRAPH
 	var firing := lens and boss.state == BossController.State.ACTIVE
@@ -395,6 +397,27 @@ func _process(delta: float) -> void:
 	stage.room["dim"] = dim
 	_tint(boss, Color(1, 1, 1).lerp(Color(1.25, 0.55, 0.6), boss_red * 0.7), Color("ff3050").lerp(Color("8ff0ff"), 1.0 - boss_red), boss_white)
 	_tint(player, Color(0.86, 0.9, 1.0).lerp(Color(1.4, 0.45, 0.5), player_red), Color("ff4060") if boss_red > 0.4 else Color("a8c4ff"), player_white)
+
+## One-shot beats of the opening: the glasses catch the light, then the title slams in.
+func _intro_beats() -> void:
+	var age := -1.0
+	if arena.intro_left > 0.0:
+		age = arena.INTRO_DURATION - arena.intro_left
+	if age < 0.0:
+		intro_seen = -1.0
+		return
+	var eyes := at(boss.get_glasses_pos(), boss.position.y)
+	if intro_seen < 2.02 and age >= 2.02:
+		burst(eyes + Vector3(0.25, 0.05, 0.2), WHITE, false)
+		light(eyes + Vector3(0, 0, 0.4), WHITE, 5.0, 2.5, 0.25)
+		boss_white = 0.6
+	if intro_seen < 3.2 and age >= 3.2:
+		flash = maxf(flash, 0.38)
+		aberration = maxf(aberration, 1.3)
+		kick(0.9)
+		light(at(boss.get_body_center(), boss.position.y) + Vector3(0, 0, 0.6), RED, 10.0, 7.0, 0.8)
+		burst(at(boss.get_body_center(), boss.position.y), RED, true)
+	intro_seen = age
 
 func _tint(actor: Node2D, tint: Color, rim: Color, white: float) -> void:
 	var card: Sprite3D = stage.actor_cards[actor]

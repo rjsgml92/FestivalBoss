@@ -42,8 +42,54 @@ static func portrait_panel(c: CanvasItem, portrait: Texture2D, progress: float, 
 		line_text(c,Vector2(155,261) if dual else Vector2(138,458),subtitle,32,MINT if dual else RED)
 		line_text(c,Vector2(142,345) if dual else Vector2(131,563),title,62 if dual else 86,CREAM)
 
+## Opening: letterbox, two typed lines from the teacher, then a slammed title card.
+## The 3D camera and room power-on run on the same clock (stage_25d.gd).
 static func intro(c: CanvasItem, age: float, duration: float) -> void:
-	portrait_panel(c,TEACHER,age/duration,age,"정보실의 절대자","FESTIVAL BOSS   /   CHALLENGE",true)
+	var leave := smoothstep(duration - 1.45, duration - 0.85, age)
+	var bar := 128.0 * (1.0 - leave)
+	if age < 0.55:
+		c.draw_rect(Rect2(0, 0, 1920, 1080), Color(0, 0, 0, 1.0 - age / 0.55))
+	c.draw_rect(Rect2(0, 0, 1920, bar), Color("05050c"))
+	c.draw_rect(Rect2(0, 1080 - bar, 1920, bar), Color("05050c"))
+	_say(c, age, 1.95, 2.6, "...왔구나.")
+	_say(c, age, 2.6, 3.2, "마지막 실기 시험이다.")
+	if age >= 3.2 and leave < 1.0:
+		var t := age - 3.2
+		var a := clampf(t / 0.06, 0.0, 1.0) * (1.0 - leave)
+		var slide := (1.0 - smoothstep(0.0, 0.16, t)) * -1300.0
+		var band := PackedVector2Array([Vector2(slide, 742), Vector2(1500 + slide, 690), Vector2(1430 + slide, 878), Vector2(slide, 900)])
+		c.draw_colored_polygon(band, Color("48152f", a * 0.92))
+		c.draw_polyline(PackedVector2Array([Vector2(slide, 742), Vector2(1500 + slide, 690)]), Color(RED, a), 6)
+		c.draw_polyline(PackedVector2Array([Vector2(slide, 900), Vector2(1430 + slide, 878)]), Color(RED, a * 0.7), 3)
+		var slam := 1.0 + 0.4 * (1.0 - smoothstep(0.0, 0.13, t))
+		c.draw_set_transform(Vector2(150, 850), 0.0, Vector2(slam, slam))
+		c.draw_string_outline(FONT, Vector2(8, 8), "정보실의 절대자", HORIZONTAL_ALIGNMENT_LEFT, -1, 124, 16, Color(INK, a))
+		c.draw_string(FONT, Vector2(8, 8), "정보실의 절대자", HORIZONTAL_ALIGNMENT_LEFT, -1, 124, Color("8c123f", a))
+		c.draw_string(FONT, Vector2.ZERO, "정보실의 절대자", HORIZONTAL_ALIGNMENT_LEFT, -1, 124, Color(CREAM, a))
+		c.draw_set_transform(Vector2.ZERO)
+		var sub := smoothstep(0.18, 0.4, t) * a
+		line_text(c, Vector2(158, 732), "정보 선생님  ·  실기 시험 감독관", 34, Color(MINT, sub))
+		var wipe := smoothstep(0.1, 0.45, t)
+		c.draw_rect(Rect2(150, 878, 980 * wipe, 6), Color(CREAM, a))
+	if age > duration - 0.95:
+		var s := age - (duration - 0.95)
+		var pop := 1.0 + 0.25 * (1.0 - smoothstep(0.0, 0.1, s))
+		var fade := 1.0 - smoothstep(0.6, 0.95, s)
+		c.draw_set_transform(Vector2(960, 590), 0.0, Vector2(pop, pop))
+		c.draw_string_outline(FONT, Vector2(-250, 0), "실기 시험 시작!", HORIZONTAL_ALIGNMENT_LEFT, -1, 84, 14, Color(INK, fade))
+		c.draw_string(FONT, Vector2(-250, 0), "실기 시험 시작!", HORIZONTAL_ALIGNMENT_LEFT, -1, 84, Color(MINT, fade))
+		c.draw_set_transform(Vector2.ZERO)
+	elif age < duration - 1.0:
+		line_text(c, Vector2(1650, 1048), "Enter  건너뛰기", 24, Color(CREAM, 0.55))
+
+static func _say(c: CanvasItem, age: float, from: float, to: float, words: String) -> void:
+	if age < from or age >= to:
+		return
+	var shown := mini(words.length(), int((age - from) / 0.045) + 1)
+	c.draw_rect(Rect2(560, 958, 800, 104), Color(INK, 0.94))
+	c.draw_rect(Rect2(560, 958, 6, 104), RED)
+	line_text(c, Vector2(598, 996), "정보실의 절대자", 24, RED)
+	line_text(c, Vector2(598, 1046), words.substr(0, shown), 40, CREAM)
 
 static func domain(c: CanvasItem, elapsed: float, pulse: float, _body: Vector2) -> void:
 	if elapsed > 0.98 and elapsed < 3.23:

@@ -46,6 +46,8 @@ const PHASE_TWO := [
 var phase := 1
 var transition_from_fix := false
 var anim_time := 0.0
+## Sheet column forced by cutscenes while the boss is idle; -1 lets the fight decide.
+var cinematic_pose := -1
 var cross_lanes: Array[Rect2] = []
 var drop_points: Array[Vector2] = []
 var volley_parried := false
@@ -911,7 +913,9 @@ func _draw() -> void:
 		draw_set_transform(Vector2.ZERO)
 		return
 	var frame := 1 if fmod(anim_time, 2.9) < 0.12 else 0
-	if state == State.STUNNED or state == State.DEFEATED:
+	if cinematic_pose >= 0 and state == State.IDLE:
+		frame = cinematic_pose
+	elif state == State.STUNNED or state == State.DEFEATED:
 		frame = 4
 	elif state == State.TRANSITION:
 		frame = 5
