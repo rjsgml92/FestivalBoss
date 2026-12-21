@@ -32,6 +32,7 @@ const SHEET := preload("res://assets/sprites/instructor.png")
 const RUSH := preload("res://resources/patterns/red_shift.tres")
 var rush: RedShift
 signal cut_started
+signal attack_sound(cue: StringName)
 const PHASE_TWO := [
 	preload("res://resources/patterns/matrix_cross.tres"),
 	preload("res://resources/patterns/code_transmission.tres"),
@@ -52,6 +53,7 @@ const COMPILE_SPEED := 1180.0
 const COMPILE_GAP := 225.0
 const COMPILE_DELAY := 0.18
 const COMPILE_WAVES := 3
+var compile_announced := 0
 const FIX_DAMAGE := 360
 const FIX_RADIUS := 63.0
 var compile_dir := Vector2.DOWN
@@ -223,6 +225,7 @@ func _clear_hazards() -> void:
 	rush = null
 	compile_starts.clear()
 	red_packets.clear()
+	compile_announced = 0
 	fix_position = Vector2.ZERO
 	cross_lanes.clear()
 	drop_points.clear()
@@ -458,6 +461,7 @@ func _spawn_one_error_zone_at_player() -> void:
 		"active": act,
 		"action_id": current_action_id,
 	})
+	attack_sound.emit(&"boss_error_arm")
 
 func _update_telegraph() -> void:
 	if current_pattern == null:
@@ -542,6 +546,13 @@ func _activate_current_pattern() -> void:
 		current_pattern.display_name,
 		current_pattern.counterplay_hint
 	)
+	match current_pattern.pattern_id:
+		&"code_transmission": attack_sound.emit(&"boss_gold_launch")
+		&"mic_shockwave": attack_sound.emit(&"boss_mic_impact")
+		&"matrix_cross": attack_sound.emit(&"boss_cross_ignite")
+		&"data_drop": attack_sound.emit(&"boss_data_land")
+		&"red_shift": attack_sound.emit(&"boss_rush_drive")
+		&"red_compile": compile_announced = 0
 	# Resolve the same area that will be drawn this tick, including the very first angle.
 	if current_pattern.pattern_id in [&"glasses_beam", &"matrix_cross", &"data_drop", &"mic_shockwave", &"red_compile"]:
 		_update_active_pattern(0.0)
@@ -587,6 +598,8 @@ func _update_active_pattern(delta: float) -> void:
 			var old := rush.age
 			rush.age = state_duration - state_timer
 			global_position = rush.at(rush.age)
+			if old < RedShift.RUN and rush.age >= RedShift.RUN:
+				attack_sound.emit(&"boss_rush_plant")
 			if old < RedShift.CUT and rush.age >= RedShift.CUT:
 				cut_started.emit()
 			if rush.touches(target_player.global_position, previous):
@@ -642,6 +655,9 @@ func _update_compile() -> void:
 		var age := elapsed - wave * COMPILE_DELAY
 		if age < 0.0:
 			continue
+		if wave >= compile_announced:
+			compile_announced = wave+1
+			attack_sound.emit(&"boss_compile_shot")
 		for lane in compile_starts.size():
 			var pos := compile_starts[lane] + compile_dir * COMPILE_SPEED * age
 			red_packets.append({"pos": pos, "label": (wave + lane) % 3})
@@ -715,6 +731,7 @@ func _update_code_projectiles(delta: float) -> void:
 			proj["pos"] = pos
 			proj["vel"] = vel
 			if pos.distance_to(get_body_center()) <= HURTBOX_RADIUS + CODE_RADIUS:
+				attack_sound.emit(&"boss_reflect_arrival")
 				if phase == 2:
 					reflected_hit.emit()
 					apply_damage(REFLECT_DAMAGE,-1)
@@ -760,14 +777,20 @@ func _update_error_zones(delta: float) -> void:
 		if error_spawn_timer <= 0.0:
 			_spawn_one_error_zone_at_player()
 
+	var sounded := false
 	for i in range(error_zones.size() - 1, -1, -1):
 		var zone: Dictionary = error_zones[i]
-		var t: float = float(zone["timer"]) + delta
+		var previous: float = zone["timer"]
+		var t := previous + delta
 		zone["timer"] = t
 		var tele: float = float(zone["telegraph"])
 		var act: float = float(zone["active"])
 		if t >= tele and t < tele + act:
+			if previous < tele and not sounded:
+				attack_sound.emit(&"boss_error_ignite")
+				sounded = true
 			_check_single_error_zone_hit(zone)
+			if not active_enabled: return
 		elif t >= tele + act:
 			error_zones.remove_at(i)
 

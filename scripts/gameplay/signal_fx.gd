@@ -232,6 +232,12 @@ static func _rush_floor(c: CanvasItem, rush: RedShift, t: float, live: bool) -> 
 				var a: Vector2 = p - rush.direction*24 + side * (25.0*k)
 				c.draw_line(a,p,INK,12)
 				c.draw_line(a,p,WHITE if live else AMBER,5)
+	if live and rush.age >= RedShift.RUN and rush.age < RedShift.RUN+0.22:
+		var settling := 1.0-(rush.age-RedShift.RUN)/0.22
+		for i in 9:
+			var d := rush.direction.rotated(PI+(i-4)*0.26)
+			var at := rush.finish+d*(23+50*(1.0-settling))
+			BladeFX.shard(c,at,d,22*settling,3,Color("a75244",settling*0.66))
 	var wedge := rush.sector(rush.radius)
 	var hit := rush.age >= RedShift.CUT
 	c.draw_colored_polygon(wedge,Color("ee174a58") if hit else Color("f526522f"))
@@ -359,12 +365,12 @@ static func beam_residue(c: CanvasItem, layers: Array[Dictionary]) -> void:
 		var source: Vector2 = trace.from
 		var axis: Vector2 = trace.direction
 		var life: float = trace.life / 0.80
-		var tint := Color("533346") if life<0.77 else Color("8e3c50")
-		c.draw_line(source+axis*48,source+axis*1500,Color(tint,life*0.35),22)
+		var tint := Color("322b36")
+		c.draw_line(source+axis*48,source+axis*1500,Color(tint,life*0.21),18)
 		for i in 13:
 			var p := source+axis*(87+i*106)
 			var edge := axis.orthogonal()*sin(i*197+axis.x*41)*12.0
-			c.draw_line(p+edge,p-edge+axis*(28+(i%4)*10),Color(tint,life*0.54),4)
+			c.draw_line(p+edge,p-edge+axis*(28+(i%4)*10),Color(tint,life*0.39),3)
 		if trace.life<0.48 and trace.life>0.10:
 			for i in 3:
 				var p := source+axis*(195+i*330)-Vector2(0,(0.48-trace.life)*97)

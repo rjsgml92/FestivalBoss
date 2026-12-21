@@ -115,18 +115,22 @@ func ink(layer: int, x: int, y: int, rows: Array) -> void:
 
 func student(row: int, pose: int) -> Array:
 	blank(Vector2i(48,48),4)
-	var dip: int = [0,1,0,1,2,3,1,2][pose]
-	var lean: int = [0,0,1,1,3,4,-1,-2][pose]
-	var stride: int = [0,0,3,-2,3,4,1,2][pose]
+	var dip: int = [0,1,0,1,2,3,1,2,0,4][pose]
+	var lean: int = [0,0,1,1,3,4,-1,-2,-3,5][pose]
+	var stride: int = [0,0,3,-2,3,4,1,2,-3,6][pose]
 	var x := 24 + lean
 	# Short school tie and the small bag behind the near shoulder.
 	if row != 0:
 		ink(0,x-13,25+dip,["..KKKKKK",".KNBBBNK","KNBDDDNK","KBDDNNNK","KDDDNNK","KNDDNNK",".KKKKK"])
-	ink(1,16-stride,35-(2 if pose in [2,5] else 0),BOOT)
-	ink(1,25+stride,35-(2 if pose==3 else 0),BOOT)
+	ink(1,16-stride,35-(2 if pose in [2,5,8] else 0),BOOT)
+	ink(1,25+stride,35-(2 if pose in [3,9] else 0),BOOT)
 	ink(1,x-10,24+dip,COAT_BACK if row==2 else COAT)
 	ink(1,x-11,30+dip,[".KKKKK","KgggYK","KNNDBK","KNNNNK",".KKKK"])
 	ink(1,x+5,29+dip,["KKKKKK","KBLBBK","KNNDDK","KgggYK","KNNDBK",".KKKK"])
+	if pose == 8:
+		ink(1,x-13,28,[".KKKKK","KBBBDDK","KSSDKK",".KKKK"])
+	elif pose == 9:
+		ink(1,x+9,31,["KKKKKK","KBBBBDK","KSSSKK",".KKKK"])
 	var left := x - 13 + (1 if row==1 else 0)
 	var hair_colors := {"I":"B","W":"L","S":"D","L":"N","B":"N","D":"K"}
 	var hair := HAIR.map(func(line: String):
@@ -219,8 +223,8 @@ func _initialize() -> void:
 		palette[token] = Color(PALETTE[token])
 	var frames := []
 	for row in 3:
-		for pose in 8:
+		for pose in 10:
 			frames.append(student(row,pose))
-	export_cels("duelist",frames,8,["School bag","Uniform & shoes","Hair","Collar & tie"])
+	export_cels("duelist",frames,10,["School bag","Uniform & shoes","Hair","Collar & tie"])
 	export_cels("prism_edge",[sword()],1,["Steel edge","Grip & guard","Etching"])
 	quit()

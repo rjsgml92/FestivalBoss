@@ -333,7 +333,7 @@ func _draw() -> void:
 		State.DASH: frame = 5
 		State.PARRY: frame = 6
 	if slash_timer > 0.0:
-		frame = 4
+		frame = [4,8,9][posmod(next_attack_action_id-1001,3)]
 	if absf(cinematic_lean)>0.04:
 		frame = 7
 	if hurt_flash_timer > 0.0 or state == State.DEFEATED:

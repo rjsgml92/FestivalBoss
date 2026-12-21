@@ -106,6 +106,23 @@ func run() -> void:
 		verify(swish.playing and impact.playing and game.strikes == 1, "contact layers start together " + str(i))
 		verify(swish.volume_db > impact.volume_db and swish.volume_db < game.cue_players[&"warning"].volume_db, "warning stays above the blade")
 		await create_timer(0.2).timeout
+	game.pause_on_focus_loss = false
+	game.reset_round()
+	game.boss.force_pattern_for_test(&"glasses_beam")
+	verify(game.cue_players[&"boss_lens_prime"].playing,"beam charge starts")
+	game.boss._activate_current_pattern()
+	var body: AudioStreamPlayer = game.cue_players[&"boss_lens_body"]
+	verify(body.playing and game.cue_players[&"boss_lens_launch"].playing,"separate launch and sustained beam")
+	verify(not game.cue_players[&"boss_lens_prime"].playing,"beam charge clears on firing")
+	game._set_paused(true)
+	verify(body.stream_paused,"beam pauses")
+	game._set_paused(false)
+	verify(not body.stream_paused,"beam resumes")
+	game.boss._enter_recover()
+	verify(not body.playing and game.cue_players[&"boss_lens_release"].playing,"beam stops on recover and releases")
+	game._play_cue(&"fall")
+	game.session.finish_defeat("timeout test")
+	verify(not game.cue_players[&"fall"].playing and not game.cue_players[&"boss_lens_release"].playing,"timeout clears pending cues")
 	game.reset_round(true)
 	print("SOUND TEST failures=",failures)
 	game.queue_free()

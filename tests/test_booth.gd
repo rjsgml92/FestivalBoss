@@ -269,7 +269,7 @@ func test_blade() -> void:
 
 func test_feedback() -> void:
 	game.reset_round()
-	check(not game.fix_seen and game.hud.heal_flash==0.0, "reset clears feedback")
+	check(not game.fix_prompt and game.hud.heal_flash==0.0, "reset clears feedback")
 	player.apply_damage(8,9901)
 	player.restore(25)
 	check(game.hud.heal_from==92 and game.hud.heal_flash>0.0, "feedback tracks actual capped heal")

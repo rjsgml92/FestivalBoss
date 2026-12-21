@@ -48,6 +48,15 @@ func run() -> void:
 		if boss.parry_contact_time() <= 0.085 and player.can_start_parry():
 			player.trigger_test_parry()
 		await ticks(1)
+	game.reset_round()
+	boss.phase = 2
+	boss.hp = boss.PHASE_THRESHOLD
+	for pattern: StringName in [&"data_drop",&"matrix_cross",&"mic_shockwave",&"error_zone"]:
+		player.position = Vector2(1128,752)
+		boss.force_pattern_for_test(pattern)
+		await ticks(22)
+		player.trigger_test_dash(Vector2.LEFT)
+		await ticks(63)
 	game.reset_round(true)
 	await ticks(10)
 	game.queue_free()

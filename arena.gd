@@ -17,11 +17,24 @@ const BOSS_SPAWN := Vector2(960.0, 344.0)
 const SWINGS := [&"swing",&"swing_2",&"swing_3"]
 const STRIKES := [&"strike",&"strike_2",&"strike_3"]
 const CUES := {
+	&"boss_lens_prime": preload("res://assets/audio/boss_lens_prime.wav"),
+	&"boss_lens_launch": preload("res://assets/audio/boss_lens_launch.wav"),
+	&"boss_lens_body": preload("res://assets/audio/boss_lens_body.wav"),
+	&"boss_lens_release": preload("res://assets/audio/boss_lens_release.wav"),
+	&"boss_rush_drive": preload("res://assets/audio/boss_rush_drive.wav"),
+	&"boss_rush_plant": preload("res://assets/audio/boss_rush_plant.wav"),
+	&"boss_rush_slice": preload("res://assets/audio/boss_rush_slice.wav"),
+	&"boss_gold_launch": preload("res://assets/audio/boss_gold_launch.wav"),
+	&"boss_compile_shot": preload("res://assets/audio/boss_compile_shot.wav"),
+	&"boss_error_arm": preload("res://assets/audio/boss_error_arm.wav"),
+	&"boss_error_ignite": preload("res://assets/audio/boss_error_ignite.wav"),
+	&"boss_mic_impact": preload("res://assets/audio/boss_mic_impact.wav"),
+	&"boss_cross_ignite": preload("res://assets/audio/boss_cross_ignite.wav"),
+	&"boss_data_land": preload("res://assets/audio/boss_data_land.wav"),
+	&"boss_reflect_arrival": preload("res://assets/audio/boss_reflect_arrival.wav"),
+	&"student_hit_heavy": preload("res://assets/audio/student_hit_heavy.wav"),
 	&"dash_step": preload("res://assets/audio/dash_step.wav"),
 	&"dash_ready": preload("res://assets/audio/dash_ready.wav"),
-	&"player_impact": preload("res://assets/audio/player_impact.wav"),
-	&"lens_charge": preload("res://assets/audio/lens_charge.wav"),
-	&"lens_blast": preload("res://assets/audio/lens_blast.wav"),
 	&"permission_ok": preload("res://assets/audio/permission_ok.wav"),
 	&"intro": preload("res://assets/audio/signal_intro.wav"),
 	&"swing_2": preload("res://assets/audio/swing_2.wav"),
@@ -74,7 +87,6 @@ var authority_left := 0.0
 var authority_armed := false
 var authority_used := false
 var authority_offered := false
-var fix_seen := false
 var fix_prompt := false
 var cue_players: Dictionary = {}
 var music_duck_remaining := 0.0
@@ -126,7 +138,8 @@ func _ready() -> void:
 	boss.defeated.connect(func(): session.finish_victory("정보실 실기 시험 통과"))
 	boss.phase_changed.connect(_on_phase_changed)
 	boss.fix_applied.connect(_on_fix_applied)
-	boss.cut_started.connect(func(): _play_cue(&"cut"))
+	boss.cut_started.connect(func(): _play_cue(&"boss_rush_slice"))
+	boss.attack_sound.connect(_play_cue)
 	session.state_changed.connect(_on_session_state_changed)
 	get_window().focus_exited.connect(_on_focus_lost)
 	hud.bind(self)
@@ -164,7 +177,6 @@ func reset_round(ready_only: bool = false) -> void:
 	authority_offered = false
 	night_material.set_shader_parameter("beam_charge",0.0)
 	night_material.set_shader_parameter("beam_light",0.0)
-	fix_seen = false
 	fix_prompt = false
 	music_duck_remaining = 0.0
 	music_blend = 0.0
@@ -216,7 +228,9 @@ func toggle_mute() -> void:
 func _cue_level(cue: StringName) -> float:
 	if cue == &"dash_ready": return -13.0
 	if cue == &"dash_step": return -9.0
-	if cue == &"lens_blast" or cue == &"player_impact": return -4.0
+	if cue == &"boss_lens_body" or cue == &"boss_lens_release": return -9.0
+	if cue in [&"boss_lens_launch", &"boss_rush_slice", &"boss_data_land", &"student_hit_heavy"]: return -5.0
+	if cue in [&"boss_error_arm", &"boss_rush_plant", &"boss_compile_shot"]: return -10.0
 	if cue in SWINGS: return -9.5
 	if cue in STRIKES: return -12.5
 	return -7.0
@@ -394,7 +408,7 @@ func _on_packet_contact(pos: Vector2) -> void:
 
 func _on_player_damaged(_amount: int, _action_id: int) -> void:
 	hits += 1
-	_play_cue(&"player_impact")
+	_play_cue(&"student_hit_heavy")
 
 func _on_dash_ready() -> void:
 	if not session.is_playing() or paused: return
@@ -466,31 +480,34 @@ func _on_fix_applied(from: Vector2, amount: int) -> void:
 
 func _on_boss_state_changed(new_state: int, _pattern_name: String, _hint_text: String) -> void:
 	var id := boss.current_pattern.pattern_id if boss.current_pattern else &""
+	if new_state != BossController.State.ACTIVE:
+		cue_players[&"boss_lens_body"].stop()
+	if new_state != BossController.State.TELEGRAPH:
+		cue_players[&"boss_lens_prime"].stop()
+	if new_state == BossController.State.TRANSITION or new_state == BossController.State.DEFEATED:
+		_stop_boss_audio()
 	if new_state == BossController.State.TELEGRAPH:
 		authority_armed = boss.phase == 2 and id == &"code_transmission" and not authority_offered
 		if authority_armed:
 			authority_offered = true
 		match id:
-			&"glasses_beam": _play_cue(&"lens_charge")
+			&"glasses_beam": _play_cue(&"boss_lens_prime")
 			&"red_shift": _play_cue(&"lock_on")
 			&"data_drop": _play_cue(&"fall")
 			&"mic_shockwave": _play_cue(&"pulse")
 			&"red_compile": _play_cue(&"typing")
 			&"code_transmission": _play_cue(&"packet")
+			&"error_zone": pass
 			_: _play_cue(&"warning")
 	elif new_state == BossController.State.FIX:
-		fix_prompt = not fix_seen
-		fix_seen = true
+		fix_prompt = fixes == 0
 		_play_cue(&"fix")
-	elif new_state == BossController.State.ACTIVE and id == &"red_shift":
-		_play_cue(&"rush")
-	elif new_state == BossController.State.ACTIVE and id == &"red_compile":
-		_play_cue(&"compile")
 	elif new_state == BossController.State.ACTIVE and id == &"glasses_beam":
-		_play_cue(&"lens_blast")
-		music_duck_remaining = maxf(music_duck_remaining,0.28)
-	elif new_state == BossController.State.ACTIVE and id == &"error_zone":
-		_play_cue(&"warning")
+		_play_cue(&"boss_lens_launch")
+		_play_cue(&"boss_lens_body")
+		music_duck_remaining = maxf(music_duck_remaining,boss.state_duration)
+	elif new_state == BossController.State.RECOVER and id == &"glasses_beam":
+		_play_cue(&"boss_lens_release")
 	elif new_state == BossController.State.STUNNED:
 		var counter := id == &"code_transmission" and boss.phase == 2
 		_spawn_ring(boss.get_body_center(), SignalFX.GOLD, 145, "반사 -%d" % boss.REFLECT_DAMAGE if counter else "반격!")
@@ -500,15 +517,23 @@ func _on_session_state_changed(new_state: int, _reason: String) -> void:
 		return
 	player.set_controls_enabled(false)
 	boss.set_active_enabled(false)
+	_stop_boss_audio()
 	if new_state != GameSession.State.READY:
 		_play_cue(&"clear" if new_state == GameSession.State.VICTORY else &"retry")
 	_redraw()
+
+func _stop_boss_audio() -> void:
+	for cue: StringName in cue_players:
+		if String(cue).begins_with("boss_") or cue in [&"lock_on",&"fall",&"pulse",&"typing",&"packet",&"warning"]:
+			cue_players[cue].stop()
 
 func _play_cue(cue: StringName) -> void:
 	if AudioServer.get_driver_name() == "Dummy" and not OS.has_feature("movie"):
 		return
 	if cue in [&"intro",&"warning",&"parry",&"packet",&"override",&"typing",&"fix",&"burst",&"lock_on",&"cut",&"pulse",&"fall"]:
 		music_duck_remaining = 0.36
+	if cue in [&"boss_mic_impact",&"boss_cross_ignite",&"boss_data_land",&"boss_rush_slice",&"boss_error_ignite"]:
+		music_duck_remaining = maxf(music_duck_remaining,0.21)
 	var audio: AudioStreamPlayer = cue_players[cue]
 	audio.play()
 
@@ -539,8 +564,8 @@ func _update_music(delta: float) -> void:
 
 func _draw_floor_hazards(canvas: CanvasItem) -> void:
 	if session.is_playing():
-		SignalFX.floor_marks(canvas, boss)
 		SignalFX.beam_residue(canvas,beam_traces)
+		SignalFX.floor_marks(canvas, boss)
 		if authority_left > 0:
 			SignalFX.room_permission(canvas,authority_left)
 
