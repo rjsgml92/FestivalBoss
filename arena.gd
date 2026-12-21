@@ -4,6 +4,8 @@ const INTRO_DURATION := 1.15
 const DOMAIN_PULSE := 3.94
 const DOMAIN_SPEED := 1520.0
 const Cinematic := preload("res://scenes/arena/cinematic.gd")
+const Stage25D := preload("res://scenes/stage25d/stage_25d.gd")
+var stage: Node
 var intro_left := 0.0
 var domain_pushed := false
 var domain_arrival := 0.0
@@ -125,6 +127,10 @@ func _ready() -> void:
 		audio.volume_db = _cue_level(cue)
 		add_child(audio)
 		cue_players[cue] = audio
+	stage = Stage25D.new()
+	stage.name = "Stage25D"
+	add_child(stage)
+	stage.setup(self)
 	floor_hazards.draw_callback = _draw_floor_hazards
 	upper_hazards.draw_callback = _draw_upper_hazards
 	boss.set_target_player(player)
