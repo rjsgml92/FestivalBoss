@@ -44,6 +44,7 @@ var shadows: Dictionary = {}
 var time := 0.0
 var shake := 0.0
 var camera_home := Transform3D.IDENTITY
+var fx: Node
 
 static func to_3d(p: Vector2, height: float = 0.0) -> Vector3:
 	return Vector3((p.x - CENTER.x) * S, height, (p.y - CENTER.y) * S * DEPTH)
@@ -59,6 +60,10 @@ func setup(owner_arena: Node2D) -> void:
 	_build_actor(arena.player, LAYER_PLAYER)
 	_build_actor(arena.boss, LAYER_BOSS)
 	_route_canvas()
+	fx = preload("res://scenes/stage25d/fx_25d.gd").new()
+	fx.name = "FX25D"
+	add_child(fx)
+	fx.setup(self, view)
 
 func _build_view() -> void:
 	view = SubViewport.new()

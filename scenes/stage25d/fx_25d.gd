@@ -1,0 +1,403 @@
+extends Node
+## Presentation-only effects for the 2.5D view: light flashes, sparks, smoke, camera kicks,
+## screen flashes and character tints, all driven by fight signals. It never writes to
+## gameplay state, so rules and tests are unaffected.
+
+const SPARK_SHADER := preload("res://scenes/stage25d/spark.gdshader")
+const SMOKE_SHADER := preload("res://scenes/stage25d/smoke.gdshader")
+const S := 0.01
+const HEIGHT_ON_SCREEN := 0.6
+
+const RED := Color(1.0, 0.13, 0.2)
+const HOT := Color(1.0, 0.55, 0.45)
+const GOLD := Color(1.0, 0.78, 0.3)
+const MINT := Color(0.3, 1.0, 0.85)
+const WHITE := Color(1.0, 0.96, 0.92)
+const CYAN := Color("8ff0ff")
+const ROOM := Rect2(70.0, 236.0, 1780.0, 800.0)
+
+var stage: Node
+var arena: Node2D
+var boss: BossController
+var player: PlayerController
+var root: Node3D
+var pool: Array[Dictionary] = []
+var sparks: Array[GPUParticles3D] = []
+var heavy: Array[GPUParticles3D] = []
+var smokes: Array[GPUParticles3D] = []
+var spark_i := 0
+var heavy_i := 0
+var smoke_i := 0
+var beam_lights: Array[OmniLight3D] = []
+var eye_light: OmniLight3D
+var wall_hit: GPUParticles3D
+var motes: GPUParticles3D
+var flash := 0.0
+var aberration := 0.0
+var danger := 0.0
+var dim := 0.0
+var boss_red := 0.0
+var player_red := 0.0
+var player_white := 0.0
+var boss_white := 0.0
+var beam_was_active := false
+
+func setup(owner_stage: Node, view: SubViewport) -> void:
+	stage = owner_stage
+	arena = stage.arena
+	boss = arena.boss
+	player = arena.player
+	root = Node3D.new()
+	root.name = "FX"
+	view.add_child(root)
+	for i in 14:
+		var l := OmniLight3D.new()
+		l.light_energy = 0.0
+		l.omni_attenuation = 1.3
+		l.visible = false
+		root.add_child(l)
+		pool.append({"light": l, "life": 0.0, "max": 1.0, "energy": 0.0})
+	for i in 8:
+		sparks.append(_burst_emitter(28, 0.42, 5.5, 9.0, 0.045, false))
+	for i in 4:
+		heavy.append(_burst_emitter(64, 0.7, 9.0, 7.0, 0.06, false))
+	for i in 6:
+		smokes.append(_burst_emitter(14, 1.3, 0.9, -0.6, 0.32, true))
+	for i in 6:
+		var b := OmniLight3D.new()
+		b.light_color = RED
+		b.omni_range = 2.6
+		b.omni_attenuation = 1.2
+		b.visible = false
+		root.add_child(b)
+		beam_lights.append(b)
+	eye_light = OmniLight3D.new()
+	eye_light.light_color = RED
+	eye_light.omni_range = 3.4
+	eye_light.visible = false
+	root.add_child(eye_light)
+	wall_hit = _burst_emitter(40, 0.35, 6.5, 10.0, 0.045, false)
+	wall_hit.one_shot = false
+	wall_hit.explosiveness = 0.0
+	motes = _mote_emitter()
+	boss.state_changed.connect(_on_boss_state)
+	boss.attack_sound.connect(_on_attack_cue)
+	boss.cut_started.connect(_on_cut)
+	boss.damaged.connect(_on_boss_damaged)
+	boss.reflected_hit.connect(_on_reflected)
+	boss.fix_applied.connect(_on_fix)
+	player.damaged.connect(_on_player_damaged)
+	player.parry_succeeded.connect(_on_parry)
+
+## A 3D point that is drawn at screen point `q` and stands above the floor row `ground_y`.
+func at(q: Vector2, ground_y: float) -> Vector3:
+	var h := maxf(0.0, (ground_y - q.y) * S / HEIGHT_ON_SCREEN)
+	return stage.to_3d(Vector2(q.x, ground_y), h)
+
+func _gradient(stops: Array) -> GradientTexture1D:
+	var g := Gradient.new()
+	var offsets := PackedFloat32Array()
+	var colors := PackedColorArray()
+	for stop in stops:
+		offsets.append(stop[0])
+		colors.append(stop[1])
+	g.offsets = offsets
+	g.colors = colors
+	var t := GradientTexture1D.new()
+	t.gradient = g
+	return t
+
+func _burst_emitter(amount: int, life: float, speed: float, gravity: float, size: float, soft: bool) -> GPUParticles3D:
+	var p := GPUParticles3D.new()
+	p.amount = amount
+	p.lifetime = life
+	p.one_shot = true
+	p.explosiveness = 1.0
+	p.emitting = false
+	p.local_coords = false
+	p.visibility_aabb = AABB(Vector3(-4, -2, -4), Vector3(8, 6, 8))
+	var pm := ParticleProcessMaterial.new()
+	pm.direction = Vector3(0, 1, 0)
+	pm.spread = 180.0
+	pm.initial_velocity_min = speed * 0.35
+	pm.initial_velocity_max = speed
+	pm.gravity = Vector3(0, -gravity, 0)
+	pm.damping_min = 1.5 if not soft else 0.4
+	pm.damping_max = 4.0 if not soft else 0.8
+	pm.scale_min = 0.6
+	pm.scale_max = 1.3
+	if soft:
+		var curve := CurveTexture.new()
+		var c := Curve.new()
+		c.add_point(Vector2(0, 0.4))
+		c.add_point(Vector2(1, 1.6))
+		curve.curve = c
+		pm.scale_curve = curve
+		pm.color_ramp = _gradient([[0.0, Color(0.16, 0.17, 0.24, 0.0)], [0.12, Color(0.16, 0.17, 0.24, 0.75)], [1.0, Color(0.1, 0.1, 0.16, 0.0)]])
+	else:
+		pm.color_ramp = _gradient([[0.0, Color(1, 1, 1, 1)], [0.35, Color(1, 1, 1, 1)], [1.0, Color(1, 1, 1, 0)]])
+	p.process_material = pm
+	var q := QuadMesh.new()
+	q.size = Vector2(size, size)
+	var m := ShaderMaterial.new()
+	m.shader = SMOKE_SHADER if soft else SPARK_SHADER
+	q.material = m
+	p.draw_pass_1 = q
+	root.add_child(p)
+	return p
+
+func _mote_emitter() -> GPUParticles3D:
+	var p := GPUParticles3D.new()
+	p.amount = 48
+	p.lifetime = 0.55
+	p.emitting = false
+	p.local_coords = false
+	p.visibility_aabb = AABB(Vector3(-3, -2, -3), Vector3(6, 5, 6))
+	var pm := ParticleProcessMaterial.new()
+	pm.emission_shape = ParticleProcessMaterial.EMISSION_SHAPE_SPHERE_SURFACE
+	pm.emission_sphere_radius = 1.3
+	pm.radial_accel_min = -9.0
+	pm.radial_accel_max = -6.0
+	pm.tangential_accel_min = 2.0
+	pm.tangential_accel_max = 4.0
+	pm.gravity = Vector3.ZERO
+	pm.scale_min = 0.7
+	pm.scale_max = 1.2
+	pm.color_ramp = _gradient([[0.0, Color(1, 0.2, 0.3, 0.0)], [0.3, Color(1, 0.25, 0.35, 1.0)], [1.0, Color(1, 0.9, 0.9, 1.0)]])
+	p.process_material = pm
+	var q := QuadMesh.new()
+	q.size = Vector2(0.05, 0.05)
+	var m := ShaderMaterial.new()
+	m.shader = SPARK_SHADER
+	q.material = m
+	p.draw_pass_1 = q
+	root.add_child(p)
+	return p
+
+func light(pos: Vector3, color: Color, energy: float, reach: float, life: float) -> void:
+	var best: Dictionary = pool[0]
+	for slot in pool:
+		if slot.life <= 0.0:
+			best = slot
+			break
+		if slot.life < best.life:
+			best = slot
+	var l: OmniLight3D = best.light
+	l.position = pos
+	l.light_color = color
+	l.omni_range = reach
+	l.visible = true
+	best.life = life
+	best.max = life
+	best.energy = energy
+
+func burst(pos: Vector3, color: Color, big: bool = false, up: Vector3 = Vector3.UP, spread: float = 180.0) -> void:
+	var list := heavy if big else sparks
+	var p: GPUParticles3D
+	if big:
+		p = list[heavy_i % list.size()]
+		heavy_i += 1
+	else:
+		p = list[spark_i % list.size()]
+		spark_i += 1
+	p.position = pos
+	p.draw_pass_1.material.set_shader_parameter("boost", 3.2)
+	var pm: ParticleProcessMaterial = p.process_material
+	pm.direction = up
+	pm.spread = spread
+	pm.color = color
+	p.restart()
+
+func puff(pos: Vector3, count_scale: float = 1.0) -> void:
+	var p := smokes[smoke_i % smokes.size()]
+	smoke_i += 1
+	p.position = pos
+	p.amount_ratio = clampf(count_scale, 0.1, 1.0)
+	p.restart()
+
+func kick(amount: float) -> void:
+	stage.kick(amount)
+
+func _on_boss_state(new_state: int, _name: String, _hint: String) -> void:
+	var id := boss.current_pattern.pattern_id if boss.current_pattern else &""
+	if id == &"glasses_beam":
+		var eyes := at(boss.get_glasses_pos(), boss.position.y)
+		if new_state == BossController.State.ACTIVE:
+			flash = maxf(flash, 0.32)
+			aberration = maxf(aberration, 1.0)
+			kick(0.75)
+			burst(eyes, HOT, true)
+			light(eyes, WHITE, 9.0, 6.0, 0.18)
+		elif new_state == BossController.State.RECOVER:
+			for i in 3:
+				puff(eyes + Vector3(randf_range(-0.2, 0.2), 0.1 * i, 0.0), 0.6)
+	if new_state == BossController.State.STUNNED:
+		burst(at(boss.get_body_center(), boss.position.y), GOLD, true)
+		light(at(boss.get_body_center(), boss.position.y), GOLD, 6.0, 4.0, 0.45)
+
+func _on_attack_cue(cue: StringName) -> void:
+	var foot := boss.position
+	match cue:
+		&"boss_rush_plant":
+			puff(stage.to_3d(foot, 0.1), 0.8)
+			burst(stage.to_3d(foot, 0.05), Color(1, 0.4, 0.45), false, Vector3.UP, 70.0)
+			kick(0.25)
+		&"boss_mic_impact":
+			kick(0.7)
+			flash = maxf(flash, 0.12)
+			light(stage.to_3d(foot, 0.4), Color(1, 0.3, 0.5), 8.0, 7.0, 0.4)
+			burst(stage.to_3d(foot, 0.1), Color(1, 0.5, 0.7), true, Vector3.UP, 85.0)
+			for i in 4:
+				puff(stage.to_3d(foot + Vector2.from_angle(i * TAU / 4.0) * 90.0, 0.1), 0.5)
+		&"boss_data_land":
+			kick(0.55)
+			for p in boss.drop_points:
+				light(stage.to_3d(p, 0.5), Color(1, 0.25, 0.35), 5.0, 3.2, 0.35)
+				burst(stage.to_3d(p, 0.05), HOT, false, Vector3.UP, 60.0)
+				puff(stage.to_3d(p, 0.1), 0.5)
+		&"boss_cross_ignite":
+			kick(0.6)
+			flash = maxf(flash, 0.18)
+			for lane in boss.cross_lanes:
+				light(stage.to_3d(lane.get_center(), 0.6), RED, 6.0, 5.0, 0.45)
+		&"boss_error_ignite":
+			kick(0.3)
+			for z in boss.error_zones:
+				for r: Rect2 in z["rects"]:
+					light(stage.to_3d(r.get_center(), 0.5), RED, 3.0, 2.4, 0.3)
+					break
+		&"boss_gold_launch":
+			light(at(boss.get_body_center(), foot.y), GOLD, 5.0, 4.0, 0.3)
+			burst(at(boss.get_body_center(), foot.y), GOLD, false)
+		&"boss_compile_shot":
+			kick(0.2)
+			light(at(boss.get_body_center(), foot.y), RED, 4.0, 3.5, 0.2)
+		&"boss_reflect_arrival":
+			kick(0.8)
+			flash = maxf(flash, 0.2)
+			burst(at(boss.get_body_center(), foot.y), GOLD, true)
+			light(at(boss.get_body_center(), foot.y), GOLD, 9.0, 5.0, 0.5)
+			boss_white = 1.0
+
+func _on_cut() -> void:
+	if boss.rush == null:
+		return
+	var p := boss.rush.finish
+	kick(0.85)
+	flash = maxf(flash, 0.14)
+	aberration = maxf(aberration, 0.6)
+	light(stage.to_3d(p + boss.rush.facing * 140.0, 0.6), Color(1, 0.2, 0.3), 9.0, 5.5, 0.35)
+	var dir3: Vector3 = stage.to_3d(boss.rush.facing * 100.0 + Vector2(960, 600), 0.0).normalized()
+	burst(stage.to_3d(p + boss.rush.facing * 90.0, 0.5), HOT, true, dir3 + Vector3.UP * 0.3, 55.0)
+
+func _on_boss_damaged(amount: int, _id: int) -> void:
+	var contact := boss.get_body_center().move_toward(player.get_body_center(), 48.0)
+	var pos := at(contact, boss.position.y)
+	boss_white = 1.0
+	var big := amount >= 100
+	burst(pos, WHITE if not big else MINT, big)
+	light(pos, CYAN if not big else MINT, 3.5 if not big else 8.0, 2.6 if not big else 5.0, 0.16 if not big else 0.4)
+	kick(0.18 if not big else 0.7)
+
+func _on_reflected() -> void:
+	pass
+
+func _on_fix(from: Vector2, _amount: int) -> void:
+	flash = maxf(flash, 0.35)
+	aberration = maxf(aberration, 1.2)
+	kick(1.0)
+	var target := at(boss.get_body_center(), boss.position.y)
+	light(stage.to_3d(from, 0.5), MINT, 10.0, 6.0, 0.7)
+	light(target, MINT, 10.0, 6.0, 0.7)
+	burst(stage.to_3d(from, 0.2), MINT, true)
+	burst(target, WHITE, true)
+	boss_white = 1.0
+
+func _on_player_damaged(_amount: int, _id: int) -> void:
+	var pos := at(player.get_body_center(), player.position.y)
+	player_red = 1.0
+	danger = 1.0
+	aberration = maxf(aberration, 0.9)
+	kick(0.9)
+	burst(pos, RED, true)
+	light(pos, RED, 6.0, 3.5, 0.3)
+
+func _on_parry(world_pos: Vector2) -> void:
+	var pos := at(world_pos, player.position.y)
+	flash = maxf(flash, 0.22)
+	kick(0.45)
+	burst(pos, GOLD, true)
+	light(pos, GOLD, 9.0, 4.5, 0.4)
+	player_white = 1.0
+
+func _beam_end(origin: Vector2, dir: Vector2) -> float:
+	var best := 1500.0
+	if dir.x > 0.001: best = minf(best, (ROOM.end.x - origin.x) / dir.x)
+	if dir.x < -0.001: best = minf(best, (ROOM.position.x - origin.x) / dir.x)
+	if dir.y > 0.001: best = minf(best, (ROOM.end.y - origin.y) / dir.y)
+	if dir.y < -0.001: best = minf(best, (ROOM.position.y - origin.y) / dir.y)
+	return maxf(best, 60.0)
+
+func _process(delta: float) -> void:
+	if not boss:
+		return
+	for slot in pool:
+		if slot.life > 0.0:
+			slot.life -= delta
+			var k: float = clampf(slot.life / slot.max, 0.0, 1.0)
+			var l: OmniLight3D = slot.light
+			l.light_energy = slot.energy * k * k
+			if slot.life <= 0.0:
+				l.visible = false
+	var lens := boss.current_pattern != null and boss.current_pattern.pattern_id == &"glasses_beam"
+	var charging := lens and boss.state == BossController.State.TELEGRAPH
+	var firing := lens and boss.state == BossController.State.ACTIVE
+	var charge := boss.get_state_progress() if charging else (1.0 if firing else 0.0)
+	var eyes := at(boss.get_glasses_pos(), boss.position.y)
+	eye_light.visible = charge > 0.0
+	eye_light.position = eyes + Vector3(0, -0.4, 0.5)
+	eye_light.light_energy = (0.5 + charge * charge * 4.0) * (1.0 + 0.25 * sin(stage.time * 40.0)) if charging else 5.0
+	motes.emitting = charging and charge < 0.92
+	motes.position = eyes
+	var target_dim := 0.55 if charging or firing else 0.0
+	dim = move_toward(dim, target_dim, delta * (3.0 if target_dim > dim else 1.2))
+	boss_red = move_toward(boss_red, charge, delta * 6.0)
+	var origin := boss.get_glasses_pos()
+	var dir := Vector2.from_angle(boss.beam_current_angle)
+	var reach := _beam_end(origin, dir) if firing else 0.0
+	for i in beam_lights.size():
+		var b := beam_lights[i]
+		b.visible = firing
+		if firing:
+			var t := lerpf(90.0, reach, (i + 0.5) / beam_lights.size())
+			var q := origin + dir * t
+			b.position = stage.to_3d(q + Vector2(0, 30), 0.5)
+			b.light_energy = 2.6 * (0.8 + 0.3 * sin(stage.time * 47.0 + i * 1.7))
+	wall_hit.emitting = firing
+	if firing:
+		var end_q := origin + dir * reach
+		wall_hit.position = stage.to_3d(end_q + Vector2(0, 20), 0.35)
+		var pm: ParticleProcessMaterial = wall_hit.process_material
+		pm.color = HOT
+		pm.direction = Vector3(-dir.x, 1.2, -dir.y).normalized()
+		pm.spread = 50.0
+		stage.kick(0.12)
+	beam_was_active = firing
+	flash = move_toward(flash, 0.0, delta * 2.4)
+	aberration = move_toward(aberration, 0.0, delta * 4.0)
+	danger = move_toward(danger, 0.0, delta * 2.2)
+	player_red = move_toward(player_red, 0.0, delta * 4.0)
+	player_white = move_toward(player_white, 0.0, delta * 6.0)
+	boss_white = move_toward(boss_white, 0.0, delta * 8.0)
+	stage.grade.set_shader_parameter("flash", flash * flash)
+	stage.grade.set_shader_parameter("aberration", aberration)
+	stage.grade.set_shader_parameter("danger", danger)
+	stage.room["dim"] = dim
+	_tint(boss, Color(1, 1, 1).lerp(Color(1.25, 0.55, 0.6), boss_red * 0.7), Color("ff3050").lerp(Color("8ff0ff"), 1.0 - boss_red), boss_white)
+	_tint(player, Color(0.86, 0.9, 1.0).lerp(Color(1.4, 0.45, 0.5), player_red), Color("ff4060") if boss_red > 0.4 else Color("a8c4ff"), player_white)
+
+func _tint(actor: Node2D, tint: Color, rim: Color, white: float) -> void:
+	var card: Sprite3D = stage.actor_cards[actor]
+	var m: ShaderMaterial = card.material_override
+	m.set_shader_parameter("tint", tint.lerp(Color(3, 3, 3), white * 0.8))
+	m.set_shader_parameter("rim", rim)

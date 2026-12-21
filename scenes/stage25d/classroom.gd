@@ -321,5 +321,15 @@ static func animate(refs: Dictionary, _arena: Node, time: float, _delta: float) 
 	for i in leds.size():
 		var led: MeshInstance3D = leds[i]
 		led.visible = fmod(time * (1.3 + i * 0.37), 1.0) > 0.25
+	# "dim" is raised by the effects director before big attacks: the room holds its breath.
+	var keep := 1.0 - float(refs.get("dim", 0.0))
 	var screen_light: SpotLight3D = refs["big_screen_light"]
-	screen_light.light_energy = 6.0 + sin(time * 3.1) * 0.3 + (1.0 if fmod(time, 4.7) < 0.06 else 0.0)
+	screen_light.light_energy = (6.0 + sin(time * 3.1) * 0.3 + (1.0 if fmod(time, 4.7) < 0.06 else 0.0)) * (0.25 + 0.75 * keep)
+	var env: Environment = refs["env"]
+	env.ambient_light_energy = 0.34 * (0.45 + 0.55 * keep)
+	var moon: DirectionalLight3D = refs["moon"]
+	moon.light_energy = 2.4 * (0.5 + 0.5 * keep)
+	for l: OmniLight3D in refs["monitor_lights"]:
+		l.light_energy = 1.1 * (0.35 + 0.65 * keep)
+	for l: OmniLight3D in refs.get("lamps", []):
+		l.light_energy = 2.2 * (0.5 + 0.5 * keep)
