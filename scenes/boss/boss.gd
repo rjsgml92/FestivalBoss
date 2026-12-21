@@ -99,6 +99,7 @@ const MIC_AOE_RADIUS: float = GRID_TILE_SIZE * 3.5 # 336px
 const MIC_BASE_CHANCE: float = 0.20
 const MIC_CHANCE_PER_SEC: float = 0.25
 const MIC_MAX_CHANCE: float = 0.85
+const MIC_KNOCKBACK_SPEED: float = 1550.0
 ## After a knockdown the next attack starts no earlier than this long after control returns.
 const DOWN_BREATHER: float = 0.5
 
@@ -846,7 +847,7 @@ func _check_mic_shockwave_hit() -> void:
 			mic_knockback_applied = true
 			var away := target_player.global_position - global_position
 			var dir := away.normalized() if away.length_squared() > 1.0 else Vector2.DOWN
-			target_player.knock_down(dir)
+			target_player.apply_knockback(dir * MIC_KNOCKBACK_SPEED)
 
 func check_player_melee_hit(action_id: int, origin: Vector2, direction: Vector2, attack_range: float, half_angle_rad: float, damage: int) -> bool:
 	if state == State.DEFEATED:

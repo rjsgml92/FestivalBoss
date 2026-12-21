@@ -1,6 +1,7 @@
 extends SceneTree
-## Knockdown fairness (docs/25d-round2-spec.md 4): lockout cap, mashing, invulnerability,
-## push distance and the teacher's breather before the next attack.
+## Knockdown (docs/25d-round2-spec.md 4): the domain wave throws the student down and they
+## stand as the AI room opens; the mic only pushes. Also the knockdown's own fairness rules:
+## lockout cap, mashing, invulnerability, wall stop and the teacher's breather.
 
 const DT := 1.0 / 60.0
 var failures: Array[String] = []
@@ -31,30 +32,46 @@ func _process(_delta: float) -> bool:
 	var player: PlayerController = game.player
 	var boss: BossController = game.boss
 
-	# Mic shockwave throws the student down.
+	# Domain wave: thrown down without damage, standing with control when the AI room opens.
+	game.reset_round()
+	player.global_position = boss.global_position + Vector2(0.0, 300.0)
+	boss.apply_damage(boss.PHASE_THRESHOLD, 51)
+	var hp := player.hp
+	var downed := false
+	var lay := false
+	for i in ceili(boss.TRANSITION_TIME / DT) + 2:
+		step(1)
+		downed = downed or player.state == PlayerController.State.DOWN
+		lay = lay or player.down_phase() == 3
+	check(downed and lay, "the domain wave throws the student flat on the floor")
+	check(player.hp == hp, "the domain wave does no damage")
+	check(player.state != PlayerController.State.DOWN and player.controls_enabled, "standing with control when the AI room opens")
+
+	# The mic only pushes: no knockdown.
 	game.reset_round()
 	player.global_position = boss.global_position + Vector2(0.0, 160.0)
 	boss.force_pattern_for_test(&"mic_shockwave")
 	var start := player.global_position
-	var frames := 0
-	while player.state != PlayerController.State.DOWN and frames < 90:
+	var fell := false
+	for i in 80:
 		step(1)
-		frames += 1
-	check(player.state == PlayerController.State.DOWN, "mic shockwave knocks the student down")
-	check(player.hp == 75, "the shockwave still deals 25 once")
+		fell = fell or player.state == PlayerController.State.DOWN
+	check(not fell, "the mic shockwave never knocks the student down")
+	check(player.hp == 75 and start.distance_to(player.global_position) > 100.0, "the mic still hits once and pushes back")
+
+	# A knockdown: lockout within 0.88 s, the trembling beat, then a blinking grace.
+	game.reset_round()
+	player.global_position = Vector2(960.0, 600.0)
+	start = player.global_position
+	player.knock_down(Vector2.DOWN)
 	check(player.is_invulnerable() and not player.apply_damage(30, 99001), "nothing hurts a body on the floor")
-	check(boss.hold_left > 0.0, "teacher freezes with the impact")
 	var lockout := 0
-	var max_down := 0.0
 	var dazed_seen := false
-	var mid := Vector2.ZERO
 	while player.state == PlayerController.State.DOWN and lockout < 120:
-		max_down = maxf(max_down, player.down_left())
 		dazed_seen = dazed_seen or player.down_phase() == 3
 		step(1)
 		lockout += 1
-	check(lockout * DT <= 0.88 + DT * 1.5, "control returns within 0.88 s (%.2f s)" % (lockout * DT))
-	check(lockout * DT >= 0.80, "the struggle is long enough to read (%.2f s)" % (lockout * DT))
+	check(lockout * DT <= 0.88 + DT * 1.5 and lockout * DT >= 0.80, "control returns in 0.88 s (%.2f s)" % (lockout * DT))
 	check(dazed_seen, "the lying, trembling beat is shown")
 	var moved := start.distance_to(player.global_position)
 	check(moved > 200.0 and moved < 260.0, "thrown back about 240 px (%.0f)" % moved)
@@ -64,7 +81,7 @@ func _process(_delta: float) -> bool:
 
 	# Mashing shortens the struggle, never below 0.63 s.
 	game.reset_round()
-	player.global_position = boss.global_position + Vector2(0.0, 160.0)
+	player.global_position = Vector2(960.0, 600.0)
 	player.knock_down(Vector2.DOWN)
 	var mashed := 0
 	while player.state == PlayerController.State.DOWN and mashed < 120:
@@ -84,37 +101,25 @@ func _process(_delta: float) -> bool:
 
 	# The teacher waits: the next attack goes live at least 0.5 s after control returns.
 	game.reset_round()
-	player.global_position = boss.global_position + Vector2(0.0, 160.0)
-	boss.force_pattern_for_test(&"mic_shockwave")
+	player.global_position = boss.global_position + Vector2(300.0, 400.0)
+	var guard := 0
+	while boss.state != BossController.State.RECOVER and guard < 900:
+		step(1)
+		guard += 1
+	player.knock_down(Vector2.RIGHT)
 	var returned := -1.0
 	var live := -1.0
 	var clock := 0.0
-	var was_down := false
 	for i in 400:
 		step(1)
 		clock += DT
-		if player.state == PlayerController.State.DOWN:
-			was_down = true
-		elif was_down and returned < 0.0:
+		if player.state != PlayerController.State.DOWN and returned < 0.0:
 			returned = clock
-		if returned >= 0.0 and boss.state == BossController.State.ACTIVE and boss.current_pattern.pattern_id != &"mic_shockwave":
+		if returned >= 0.0 and boss.state == BossController.State.ACTIVE:
 			live = clock
 			break
-	check(was_down and returned > 0.0 and live > 0.0, "knockdown, return and a next attack all happened")
+	check(returned > 0.0 and live > 0.0, "control returned and a next attack went live")
 	check(live - returned >= BossController.DOWN_BREATHER - DT, "next attack lands %.2f s after control returns" % (live - returned))
-
-	# Domain wave: pushed back on their feet, never knocked down, no damage.
-	game.reset_round()
-	player.global_position = boss.global_position + Vector2(0.0, 300.0)
-	boss.apply_damage(boss.PHASE_THRESHOLD, 51)
-	var hp := player.hp
-	var downed := false
-	for i in ceili(boss.TRANSITION_TIME / DT) + 2:
-		step(1)
-		downed = downed or player.state == PlayerController.State.DOWN
-	check(not downed, "the domain wave never knocks the student down")
-	check(player.hp == hp, "the domain wave does no damage")
-	check(player.state != PlayerController.State.DOWN and player.controls_enabled, "standing with control when the AI room opens")
 
 	print("Knockdown checks ", checks, ", failed ", failures.size())
 	quit(1 if failures.size() > 0 else 0)

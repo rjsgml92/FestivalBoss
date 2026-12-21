@@ -534,10 +534,11 @@ func _update_domain() -> void:
 		domain_pushed = true
 		_play_cue(&"override")
 	if time >= domain_arrival:
-		# The wave only pushes the student back on their feet; knockdowns belong to the mic.
-		var u := clampf((time-domain_arrival)/0.28,0,1)
+		# The wave throws the student down; they stand up exactly as the transition ends.
+		if player.state != PlayerController.State.DOWN and time - domain_arrival < 0.1:
+			player.knock_down(domain_to-domain_from, 0.0, boss.TRANSITION_TIME-time)
+		var u := clampf((time-domain_arrival)/0.30,0,1)
 		player.position = domain_from.lerp(domain_to,1.0-pow(1.0-u,3.0))
-		player.cinematic_lean = sin(PI*pow(u,0.45))*signf((domain_to-domain_from).x+0.001)
 
 func _on_fix_applied(from: Vector2, amount: int) -> void:
 	fixes += 1
