@@ -69,9 +69,20 @@ const CUES := {
 	&"down_dazed": preload("res://assets/audio/down_dazed.wav"),
 	&"down_rise": preload("res://assets/audio/down_rise.wav"),
 	&"heal": preload("res://assets/audio/heal.wav"),
+	&"power_down": preload("res://assets/audio/power_down.wav"),
 }
 const BACKDROP_SIZE := Vector2(1920.0, 1080.0)
-const MUSIC_LEVEL_DB := -12.0
+const MUSIC_LEVEL_DB := -10.0
+## Song map (tools/make_boss_music.py). Night exam: 128 BPM, the build starts at bar 49.
+const NIGHT_BAR := 1.875
+const NIGHT_BREAK := 82.5
+const NIGHT_RUSH := 90.0
+## System override: 150 BPM after a 3.44 s stinger whose drop lands on the domain wave.
+const OVERRIDE_HEAD := 3.44
+const OVERRIDE_BAR := 1.6
+const OVERRIDE_BUILD := 48.24
+const OVERRIDE_RUSH := 54.64
+const TAPE_STOP := 0.45
 const MUSIC_DUCK_DB := -7.0
 ## Decorative student layers step back while a danger, parry or hit cue speaks.
 const FX_DUCK_DB := -6.0
@@ -123,8 +134,11 @@ var aim_hint_time := 0.0
 var start_requested := false
 var start_by_click := false
 var music_db := MUSIC_LEVEL_DB
-var music_blend := 0.0
 var music_envelope := MUSIC_SILENT_DB
+var music_on := false
+## The phase whose song already jumped to its climax for the last 30 seconds, and when.
+var rush_phase := 0
+var rush_at := -1.0
 
 func _ready() -> void:
 	for cue in CUES:
@@ -205,8 +219,11 @@ func reset_round(ready_only: bool = false) -> void:
 	if fx_duck_remaining > 0.0:
 		fx_duck_remaining = 0.0
 		_apply_low_cue_volume()
-	music_blend = 0.0
 	music_envelope = MUSIC_SILENT_DB
+	music_on = false
+	rush_phase = 0
+	rush_at = -1.0
+	night_music.pitch_scale = 1.0
 	for audio in cue_players.values():
 		audio.stop()
 	if ready_only:
@@ -214,11 +231,14 @@ func reset_round(ready_only: bool = false) -> void:
 		phase_music.stop()
 		final_music.stop()
 	elif AudioServer.get_driver_name() != "Dummy" or OS.has_feature("movie"):
-		# Switch arrangements on the same downbeat and bring in drums for the final 30 s.
+		# The night exam plays alone; the override song starts inside the domain expansion.
 		for track: AudioStreamPlayer in [night_music, phase_music, final_music]:
 			track.stream_paused = false
 			track.volume_db = MUSIC_SILENT_DB
-			track.play(0.0)
+		phase_music.stop()
+		final_music.stop()
+		night_music.play(0.0)
+		music_on = true
 	night_material.set_shader_parameter("ai_level", 0.0)
 	night_material.set_shader_parameter("player_uv", PLAYER_SPAWN / BACKDROP_SIZE)
 	player.reset_for_round(PLAYER_SPAWN)
@@ -561,6 +581,8 @@ func _on_boss_state_changed(new_state: int, _pattern_name: String, _hint_text: S
 		cue_players[&"boss_lens_prime"].stop()
 	if new_state == BossController.State.TRANSITION or new_state == BossController.State.DEFEATED:
 		_stop_boss_audio()
+	if new_state == BossController.State.TRANSITION and music_on:
+		_play_cue(&"power_down")
 	if new_state == BossController.State.TELEGRAPH:
 		authority_armed = boss.phase == 2 and id == &"code_transmission" and not authority_offered
 		if authority_armed:
@@ -619,28 +641,71 @@ func _play_cue(cue: StringName) -> void:
 
 
 func _update_music(delta: float) -> void:
-	if not night_music.playing:
+	if not music_on:
 		return
 	music_duck_remaining = maxf(music_duck_remaining - delta, 0.0)
+	var in_domain := boss.state == BossController.State.TRANSITION
 	var target_db := music_db
 	if not session.is_playing():
 		target_db = MUSIC_SILENT_DB
-	elif music_duck_remaining > 0.0:
+	elif music_duck_remaining > 0.0 and not in_domain:
 		target_db += MUSIC_DUCK_DB
 	target_db = maxf(target_db, MUSIC_SILENT_DB)
-	# Interpolate amplitude, not decibels, so the two arrangements do not disappear halfway.
-	var ai_music := boss.phase == 2 and (boss.state != BossController.State.TRANSITION
-		or boss.TRANSITION_TIME-boss.state_timer >= DOMAIN_PULSE)
-	music_blend = move_toward(music_blend,1.0 if ai_music else 0.0, 2.0 * delta)
 	music_envelope = move_toward(music_envelope,target_db,122.0 * delta)
-	var finale := maxf(target_db - 6.0, MUSIC_SILENT_DB) if session.remaining_time <= 30 else MUSIC_SILENT_DB
-	night_music.volume_db = maxf(MUSIC_SILENT_DB,music_envelope + linear_to_db(maxf(0.00001,1.0-music_blend)))
-	phase_music.volume_db = maxf(MUSIC_SILENT_DB,music_envelope + linear_to_db(maxf(0.00001,music_blend)))
-	final_music.volume_db = move_toward(final_music.volume_db, finale, 122.0 * delta)
-	if not session.is_playing() and maxf(maxf(night_music.volume_db,phase_music.volume_db),final_music.volume_db) <= MUSIC_SILENT_DB:
+	var time := boss.TRANSITION_TIME - boss.state_timer if in_domain else -1.0
+	var start := DOMAIN_PULSE - OVERRIDE_HEAD
+	if boss.phase == 1:
+		night_music.pitch_scale = 1.0
+		night_music.volume_db = music_envelope
+	elif night_music.playing:
+		# The night exam winds down like a tape losing power when the teacher breaks.
+		var u := clampf(time / TAPE_STOP, 0.0, 1.0) if in_domain else 1.0
+		night_music.pitch_scale = lerpf(1.0, 0.5, u * u)
+		night_music.volume_db = maxf(MUSIC_SILENT_DB, music_envelope + linear_to_db(maxf(0.00001, 1.0 - u)))
+		if u >= 1.0:
+			night_music.stop()
+	if boss.phase == 2 and not phase_music.playing and session.is_playing() and (not in_domain or time >= start):
+		# Late or skipped starts land in step: the drop always meets the domain wave.
+		var at := time - start if in_domain else OVERRIDE_HEAD
+		phase_music.play(at)
+		final_music.play(at)
+	phase_music.volume_db = music_envelope
+	var finale := music_envelope if boss.phase == 2 and session.remaining_time <= 30 else MUSIC_SILENT_DB
+	final_music.volume_db = move_toward(final_music.volume_db, finale, 60.0 * delta)
+	if in_domain:
+		rush_at = -1.0
+	elif session.is_playing():
+		_final_rush()
+	if not session.is_playing() and music_envelope <= MUSIC_SILENT_DB:
 		night_music.stop()
 		phase_music.stop()
 		final_music.stop()
+		music_on = false
+
+## With 30 seconds left the song skips to its climax on the next bar line, unless it is
+## already in the break, build or climax that leads there.
+func _final_rush() -> void:
+	if rush_phase == boss.phase or session.remaining_time > 30.0:
+		return
+	var night := boss.phase == 1
+	var song := night_music if night else phase_music
+	if not song.playing:
+		return
+	var head := 0.0 if night else OVERRIDE_HEAD
+	var bar := NIGHT_BAR if night else OVERRIDE_BAR
+	var pos := song.get_playback_position() + AudioServer.get_time_since_last_mix()
+	if rush_at < 0.0:
+		if pos >= (NIGHT_BREAK if night else OVERRIDE_BUILD) or pos < head:
+			rush_phase = boss.phase
+			return
+		rush_at = head + ceilf((pos - head) / bar + 0.05) * bar
+	if pos >= rush_at:
+		var to := (NIGHT_RUSH if night else OVERRIDE_RUSH) + pos - rush_at
+		song.seek(to)
+		if not night:
+			final_music.seek(to)
+		rush_phase = boss.phase
+		rush_at = -1.0
 
 func _draw_floor_hazards(canvas: CanvasItem) -> void:
 	if session.is_playing():

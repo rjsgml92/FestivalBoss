@@ -39,7 +39,16 @@
 
 처음 14개 효과음과 1페이즈 음악의 이전 편집본은 `build/After-the-Last-Bell.aup4`와 `build/RedCompile-SFX.aup4`입니다. Audacity 4.0에서 여섯 음악 트랙과 열네 효과음을 각 프로젝트에 불러와 저장했습니다. 효과음 프로젝트는 처음부터 전부 겹쳐 있으므로 재생 전에 듣고 싶은 트랙의 S 버튼으로 솔로를 켜세요. 현재 버전의 새 편곡과 효과음은 `build/After-the-Last-Bell-stems.zip`에 WAV로 모았습니다. Audacity에서 **파일 → 가져오기 → 오디오**로 열어 각 트랙을 0초에 맞추세요. 기존 `NightLab` 이름의 편집본은 이전 시안입니다.
 
-팀용으로 만든 오리지널 전투곡입니다. 150 BPM, 4/4, 32마디, 51.2초입니다. 48 kHz 스테레오 16비트 WAV 세 개가 같은 시점에 시작합니다. 기본곡 `night_lab_bgm.wav`에서 AI실의 `dual_core.wav`로 0.5초 동안 음량을 교차해 전환합니다. 코드 진행과 박자를 유지하면서 새 멜로디와 북 리듬이 나옵니다. 마지막 30초에는 `overclock.wav`로 기타와 리듬이 추가됩니다. 경고와 패링 순간에는 음악을 7 dB 낮춥니다.
+보스전 음악은 `python tools/make_boss_music.py`로 만드는 오리지널 합성곡 두 곡입니다. 샘플이나 다른 게임의 녹음은 쓰지 않았습니다. 모두 48 kHz 스테레오 16비트 WAV이며 Godot 가져오기 설정에 루프 시작점이 들어 있습니다.
+
+| 파일 | 쓰이는 때 | 구성 |
+| --- | --- | --- |
+| `night_exam.wav` "야간 실기" | 1페이즈 | 128 BPM, D단조(♭2 색채), 64마디 120초, 5마디(360000 샘플)부터 반복. 드롭 D 더블 기타 리프, 톱니+사각 베이스, 펄스 리드, "오" 모음 패드, 칩 아르페지오. 인트로 → A ×2 → 하프타임 B → A′ → 브레이크 → 빌드 → 턴어라운드. −16 LUFS |
+| `system_override.wav` "SYSTEM OVERRIDE" | 2페이즈 | 앞 3.44초는 영역 전개용 스팅어(저음 드론, 빨라지는 심장 박동, 라이저, 0.14초 정적). 그 뒤 150 BPM D 프리지안 도미넌트 48마디, 9마디(779520 샘플)부터 반복. FM 베이스 갤럽, 사이드체인, FM 리드, 일곱 목소리 "아" 합창, 사이렌 리드, 필터 빌드, 클라이맥스. −15 LUFS |
+| `override_final.wav` | 2페이즈 마지막 30초 | 같은 길이와 루프 지점의 추가층: 32분 하이햇과 리드 한 옥타브 아래 겹침 |
+| `power_down.wav` | 영역 전개 시작 | 1페이즈 곡이 꺼질 때의 낮은 전원 차단음 |
+
+게임에서는 1페이즈 곡만 재생합니다. 보스의 첫 체력바가 다 닳으면 1페이즈 곡이 0.45초 동안 테이프가 멈추듯 느려지며 사라집니다. 전환 0.5초에 2페이즈 곡이 시작되어 3.94초 영역 전개 충격파와 드롭이 정확히 겹칩니다. 남은 시간이 30초가 되면 다음 마디선에서 클라이맥스(1페이즈는 49마디 빌드, 2페이즈는 33마디)로 건너뜁니다. 이미 브레이크·빌드·클라이맥스 구간이면 건너뛰지 않습니다. 경고와 패링 순간에는 음악을 7 dB 낮추지만 영역 전개 중에는 낮추지 않습니다. 이전 150 BPM E단조 곡 세 개(`night_lab_bgm`, `dual_core`, `overclock`)는 원본 버전(`codex/night-lab`)에 그대로 있습니다.
 
 | 44.1 kHz 모노 효과음 | 게임에서 쓰이는 순간 |
 | --- | --- |
@@ -53,17 +62,16 @@
 | `fix`, `burst` | 수정 키 등장과 반격 |
 | `override`, `clear`, `retry` | 공간 전환, 승리, 재시도 |
 
-Python에 NumPy와 SciPy가 있는 환경에서 아래 명령으로 작업본을 다시 만들 수 있습니다. 첫 네 명령은 현재 WAV를 덮어쓰므로 수동 편집본은 먼저 보존하세요.
+Python에 NumPy와 SciPy가 있는 환경에서 아래 명령으로 작업본을 다시 만들 수 있습니다. 모두 현재 WAV를 덮어쓰므로 수동 편집본은 먼저 보존하세요. 음악을 다시 만든 뒤 루프 지점이 바뀌었다면 각 `.wav.import`의 `edit/loop_begin`도 맞추세요.
 
 ```powershell
-python tools/make_night_lab_music.py --stems .godot/bell-stems
+python tools/make_boss_music.py
 python tools/make_round_cues.py
-python tools/make_shift_audio.py
 python tools/make_combat_audio.py
-python tools/check_round_audio.py
+python tools/make_player_cues.py
 ```
 
-Audacity에서 `.godot/bell-stems`의 여섯 파일을 모두 0초에 맞춥니다. 기본곡을 내보낼 때 `overclock`만 음소거하고, 추가 트랙은 `overclock`을 솔로로 내보냅니다. AI실 편곡의 원본 악보는 `tools/make_shift_audio.py`의 `MELODY`에 있습니다. 1페이즈의 구성 악기와 섞이지 않게 단독으로 들으세요. 전체 길이는 각각 2,457,600 샘플입니다. 효과음은 한 번에 한 트랙만 솔로로 듣습니다. 게임용 WAV는 위 생성기로 만든 합성음이며 레퍼런스 게임의 녹음이나 샘플을 사용하지 않았습니다.
+효과음은 한 번에 한 트랙만 솔로로 듣습니다. 게임용 WAV는 위 생성기로 만든 합성음이며 레퍼런스 게임의 녹음이나 샘플을 사용하지 않았습니다.
 
 ## 출처와 재현 정보
 
