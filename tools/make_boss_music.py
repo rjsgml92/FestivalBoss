@@ -301,6 +301,36 @@ def guitar(root, dur, mute, drive=8.0, side=0):
     return edge(x, 0.001, 0.02)
 
 
+def pick_slide(dur=0.85):
+    """The pick scraped down the wound low strings ("지이잉"): the windings tick at a rate
+    that falls as the pick slides, a gritty descending whistle over the open low strings."""
+    n = int(dur * SR)
+    t = secs(dur)
+    u = t / dur
+    ticks = saw(2600 * 0.2 ** u, n)
+    grit = bp(rng.standard_normal(n), 1500, 7000)
+    ring = saw(hz(38), n) + saw(hz(45), n)
+    x = np.tanh(6 * (0.25 * ticks * (0.6 + 0.4 * np.abs(grit)) + 0.08 * grit + 0.15 * ring))
+    env = np.minimum(1, t / 0.03) * np.where(u < 0.8, 0.7 + 0.3 * u, np.exp(-(u - 0.8) / 0.08))
+    return edge(x * env, 0.002, 0.03)
+
+
+def squeal(note, dur):
+    """A pinched harmonic ("지잉~"): scoops up a whole step into pitch, sings with a wide
+    vibrato, then dives off at the end."""
+    n = int((dur + 0.35) * SR)
+    t = secs(n / SR)
+    m = midi(note)
+    bend = -2.0 * np.exp(-t / 0.05)
+    vib = 0.45 * np.sin(2 * np.pi * 6.2 * t) * np.clip((t - 0.18) / 0.15, 0, 1)
+    dive = -7.0 * np.clip((t - dur) / 0.35, 0, 1) ** 2
+    f = hz(m + bend + vib + dive)
+    x = saw(f, n) + 0.6 * saw(f * 1.003, n) + 0.4 * pulse(f * 0.5, n, 0.3)
+    x = peaking(np.tanh(4.5 * x), float(hz(m)), 6, 2)
+    env = np.minimum(1, t / 0.006) * np.where(t < dur, 1.0 - 0.25 * t / dur, 0.75 * np.exp(-(t - dur) / 0.2))
+    return edge(x * env, 0.001, 0.05)
+
+
 def cab(x, lowpass=6000):
     """Closed 4x12 cabinet with a close mic: tight lows, a 2.5 kHz bite, a scooped 400 Hz."""
     y = hp(x, 110, 2)
@@ -717,13 +747,21 @@ def phase1():
                 s.put('bell', s.at(b, i * 4), bell(midi(nm), 4 * st), 0.35, -0.2)
             for i, nm in enumerate(['F4', 'A4', 'G4', 'C4']):
                 s.put('bell', s.at(b + 1, i * 4), bell(midi(nm), 4 * st), 0.3, 0.2)
+    # Guitar accents: slides into the A sections, the turnaround and the loop; squeals on
+    # the half-time B, the build and the turnaround.
+    for bar in (5, 29, 65):
+        s.put('gtr_fx', s.at(bar) - 0.85, pick_slide(0.85), 0.5, -0.15)
+    s.put('gtr_fx', s.at(60, 11.5), pick_slide(0.55), 0.5, 0.15)
+    for bar, note in ((21, 'D6'), (49, 'A5'), (61, 'D6')):
+        s.put('gtr_fx', s.at(bar), squeal(note, 1.3), 0.25, -0.25)
     levels = {'kick': -2, 'snare': -4, 'hat': -11, 'ride': -13, 'crash': -10, 'tom': -6, 'keys': -20,
-              'gtr_mute': -3, 'gtr_open': -4, 'bass': -10, 'lead': -9, 'counter': -14, 'pad': -15,
+              'gtr_mute': 3, 'gtr_open': 2, 'gtr_fx': -1, 'bass': -10, 'lead': -6, 'counter': -14, 'pad': -15,
               'pad_lead': -11, 'chip': -20, 'bell': -12}
     sends = {'snare': 0.25, 'lead': 0.3, 'counter': 0.4, 'pad': 0.45, 'pad_lead': 0.5, 'chip': 0.2,
-             'bell': 0.5, 'gtr_open': 0.12, 'tom': 0.2, 'crash': 0.2, 'ride': 0.15, 'keys': 0.2}
+             'bell': 0.5, 'gtr_open': 0.12, 'gtr_fx': 0.25, 'tom': 0.2, 'crash': 0.2, 'ride': 0.15, 'keys': 0.2}
     s.tracks['gtr_mute'] = cab(lp(s.tracks['gtr_mute'], 2600, 2))
     s.tracks['gtr_open'] = cab(s.tracks['gtr_open'])
+    s.tracks['gtr_fx'] = cab(s.tracks['gtr_fx'], 8000)
     mix = master(s, levels, sends, 1.6, 5000, -16.0)
     return s, mix
 
@@ -888,12 +926,19 @@ def phase2():
                 s.put('stab', s.at(b, 12 + r), pad(v, st * 0.7, VOWEL_A, 5, 12, 0.004, 0.03), 0.8)
         if sec == 'drop' and b in (1,):
             s.put('crash', s.at(1, 0), crash(1.2), 1.0)
+    # Guitar accents: a squeal on the drop, the B section and the climax; slides into the
+    # loop start (both ways in), and into the climax.
+    for bar in (9, 33, 49):
+        s.put('gtr_fx', s.at(bar) - 0.8, pick_slide(0.8), 0.5, 0.15)
+    for bar, note in ((1, 'D6'), (17, 'Bb5'), (33, 'A5')):
+        s.put('gtr_fx', s.at(bar) + 0.02, squeal(note, 1.2), 0.25, -0.25)
     levels = {'kick': -1, 'snare': -5, 'clap': -9, 'hat': -12, 'crash': -9, 'tom': -6, 'bass': -9,
-              'gtr': -6, 'lead': -8, 'counter': -13, 'choir': -12, 'arp': -19, 'siren': -12,
+              'gtr': 0, 'gtr_fx': -1, 'lead': -5, 'counter': -13, 'choir': -12, 'arp': -19, 'siren': -12,
               'stab': -10, 'riser': -14, 'fx': -3}
-    sends = {'snare': 0.25, 'clap': 0.3, 'lead': 0.35, 'counter': 0.4, 'choir': 0.5, 'arp': 0.3,
+    sends = {'snare': 0.25, 'clap': 0.3, 'lead': 0.35, 'counter': 0.4, 'choir': 0.5, 'arp': 0.3, 'gtr_fx': 0.25,
              'siren': 0.4, 'stab': 0.5, 'crash': 0.2, 'fx': 0.35}
     s.tracks['gtr'] = cab(s.tracks['gtr'], 7000)
+    s.tracks['gtr_fx'] = cab(s.tracks['gtr_fx'], 8000)
 
     def build_filter(mix):
         a, z = int(s.at(29) * SR), int(s.at(33) * SR)
