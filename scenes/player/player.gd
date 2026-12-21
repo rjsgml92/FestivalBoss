@@ -7,6 +7,7 @@ enum State {
 	ATTACK,
 	PARRY,
 	DEFEATED,
+	DOWN,
 }
 
 signal dash_started
@@ -17,6 +18,12 @@ signal damaged(amount: int, action_id: int)
 signal defeated()
 signal attack_swing(action_id: int, origin: Vector2, direction: Vector2, attack_range: float, half_angle_rad: float, damage: int)
 signal parry_succeeded(world_pos: Vector2)
+signal knocked_down(direction: Vector2)
+signal skidded(at: Vector2)
+signal slammed(at: Vector2)
+signal hit_floor(at: Vector2)
+signal dazed(at: Vector2)
+signal got_up(at: Vector2)
 
 const MAX_HP: int = 100
 const MOVE_SPEED: float = 660.0
@@ -35,6 +42,25 @@ const PARRY_COOLDOWN: float = 0.58
 const PARRY_RADIUS: float = 42.0
 const PARRY_GRACE_DURATION: float = 0.04
 const PARRY_MOVE_SPEED := MOVE_SPEED * 0.45
+
+## Knockdown (docs/25d-round2-spec.md 4): impact freeze, thrown back, toppled, flat and
+## trembling, then up on one knee. Control returns after 0.88 s (0.63 s when mashing).
+## Untouchable from the hit until RISE_GRACE after standing, blinking through the grace.
+const DOWN_IMPACT := 0.10
+const DOWN_SLIDE := 0.28
+const DOWN_FALL := 0.08
+const DOWN_LIE := 0.30
+const DOWN_RISE := 0.12
+const DOWN_MASH := 0.05
+const DOWN_MASH_MAX := 0.25
+const DOWN_PUSH := 240.0
+const DOWN_SKID_STEP := 80.0
+const RISE_GRACE := 0.40
+const FRAME_HIT := 7
+const FRAME_KNEEL := 10
+const FRAME_LYING := 11
+const FRAME_LYING_RAISED := 12
+const FRAME_TOPPLE := 13
 
 const HURTBOX_RADIUS: float = 27.0
 const ARENA_MIN := Vector2(158.0, 244.0)
@@ -60,6 +86,14 @@ var hurt_flash_timer: float = 0.0
 var parry_flash_timer: float = 0.0
 var knockback_velocity: Vector2 = Vector2.ZERO
 const KNOCKBACK_DECAY: float = 6.5
+var down_time := 0.0
+var down_dir := Vector2.DOWN
+var down_from := Vector2.ZERO
+var down_push := 0.0
+var down_skid := 0.0
+var down_mash := true
+var down_beats := PackedFloat32Array([DOWN_IMPACT, DOWN_SLIDE, DOWN_FALL, DOWN_LIE, DOWN_RISE])
+var rise_grace := 0.0
 
 var slash_timer: float = 0.0
 var slash_dir: Vector2 = Vector2.UP
@@ -92,6 +126,9 @@ func reset_for_round(spawn_pos: Vector2) -> void:
 	hurt_flash_timer = 0.0
 	parry_flash_timer = 0.0
 	knockback_velocity = Vector2.ZERO
+	down_time = 0.0
+	down_push = 0.0
+	rise_grace = 0.0
 	slash_timer = 0.0
 	next_attack_action_id = 1000
 	wait_for_release = Input.is_action_pressed("attack") or Input.is_action_just_pressed("attack")
@@ -116,9 +153,11 @@ func _physics_process(delta: float) -> void:
 	hurt_flash_timer = maxf(0.0, hurt_flash_timer - delta)
 	parry_flash_timer = maxf(0.0, parry_flash_timer - delta)
 	slash_timer = maxf(0.0, slash_timer - delta)
+	rise_grace = maxf(0.0, rise_grace - delta)
 	_update_afterimages(delta)
 
-	if state == State.DEFEATED or not controls_enabled:
+	# A body on the floor keeps getting up through cutscenes too.
+	if state == State.DEFEATED or (not controls_enabled and state != State.DOWN):
 		velocity = Vector2.ZERO
 		queue_redraw()
 		return
@@ -126,6 +165,103 @@ func _physics_process(delta: float) -> void:
 	anim_time += delta
 	if not Input.is_action_pressed("attack") and not Input.is_action_just_pressed("attack"):
 		wait_for_release = false
+	if state == State.DOWN:
+		_update_down(delta)
+	else:
+		_update_control(delta)
+
+	# Move on the input tick. Stay invulnerable through the last moving tick as well.
+	if state == State.DASH:
+		state_timer -= delta
+		velocity = dash_dir * DASH_SPEED
+		global_position += velocity * delta
+	if knockback_velocity.length_squared() > 4.0:
+		global_position += knockback_velocity * delta
+		knockback_velocity = knockback_velocity.move_toward(Vector2.ZERO, knockback_velocity.length() * KNOCKBACK_DECAY * delta)
+	else:
+		knockback_velocity = Vector2.ZERO
+
+	global_position = constrained_feet(global_position, state == State.DASH and state_timer > 0.0)
+	if state == State.DASH:
+		afterimages.append({"pos": global_position, "alpha": 0.72})
+	queue_redraw()
+
+func _update_down(delta: float) -> void:
+	velocity = Vector2.ZERO
+	var before := down_time
+	down_time += delta
+	var floor_at := _beat_end(1)
+	var lie_at := _beat_end(2)
+	# Thrown back: ease-out cubic over the slide. A wall or the teacher stops it on the spot.
+	if down_push > 0.0 and down_time > down_beats[0]:
+		var u := clampf((down_time - down_beats[0]) / down_beats[1], 0.0, 1.0)
+		var travel := down_push * (1.0 - pow(1.0 - u, 3.0))
+		var want := down_from + down_dir * travel
+		var placed := constrained_feet(want)
+		global_position = placed
+		while travel >= down_skid:
+			skidded.emit(down_from + down_dir * down_skid)
+			down_skid += DOWN_SKID_STEP
+		if placed.distance_to(want) > 1.0:
+			down_push = 0.0
+			slammed.emit(placed)
+	if before < floor_at and down_time >= floor_at:
+		hit_floor.emit(global_position)
+	if before < lie_at and down_time >= lie_at:
+		dazed.emit(global_position)
+	# Every fresh key press before the rise shortens the struggle, up to DOWN_MASH_MAX.
+	if down_mash and controls_enabled and down_time < _beat_end(3) and _mash_pressed():
+		var cut := minf(DOWN_MASH, down_beats[3] - (DOWN_LIE - DOWN_MASH_MAX))
+		down_beats[3] -= maxf(0.0, cut)
+	if down_time >= _beat_end(4):
+		state = State.MOVE
+		state_timer = 0.0
+		rise_grace = RISE_GRACE
+		got_up.emit(global_position)
+
+## Ends a knockdown at once, e.g. when a cutscene hands control back.
+func stand_up() -> void:
+	if state != State.DOWN:
+		return
+	state = State.MOVE
+	state_timer = 0.0
+	rise_grace = RISE_GRACE
+	got_up.emit(global_position)
+	queue_redraw()
+
+func _beat_end(beat: int) -> float:
+	var t := 0.0
+	for i in beat + 1:
+		t += down_beats[i]
+	return t
+
+func _mash_pressed() -> bool:
+	for action: StringName in [&"move_left", &"move_right", &"move_up", &"move_down", &"dodge", &"attack", &"parry"]:
+		if Input.is_action_just_pressed(action):
+			return true
+	return false
+
+## 0 impact freeze, 1 thrown back, 2 toppling, 3 flat and trembling, 4 rising; -1 standing.
+func down_phase() -> int:
+	if state != State.DOWN:
+		return -1
+	for beat in 4:
+		if down_time < _beat_end(beat):
+			return beat
+	return 4
+
+## Progress 0..1 through the current knockdown beat.
+func down_beat_progress() -> float:
+	var beat := down_phase()
+	if beat < 0 or down_beats[beat] <= 0.0:
+		return 1.0
+	return clampf((down_time - (_beat_end(beat) - down_beats[beat])) / down_beats[beat], 0.0, 1.0)
+
+## Seconds left before the player can act again, for the teacher's pacing and tests.
+func down_left() -> float:
+	return maxf(0.0, _beat_end(4) - down_time) if state == State.DOWN else 0.0
+
+func _update_control(delta: float) -> void:
 	var move_input := _get_move_input()
 	if state == State.DASH and state_timer <= 0.0:
 		state = State.MOVE
@@ -162,22 +298,6 @@ func _physics_process(delta: float) -> void:
 			global_position += velocity * delta
 			if state_timer <= 0.0:
 				state = State.MOVE
-
-	# Move on the input tick. Stay invulnerable through the last moving tick as well.
-	if state == State.DASH:
-		state_timer -= delta
-		velocity = dash_dir * DASH_SPEED
-		global_position += velocity * delta
-	if knockback_velocity.length_squared() > 4.0:
-		global_position += knockback_velocity * delta
-		knockback_velocity = knockback_velocity.move_toward(Vector2.ZERO, knockback_velocity.length() * KNOCKBACK_DECAY * delta)
-	else:
-		knockback_velocity = Vector2.ZERO
-
-	global_position = constrained_feet(global_position, state == State.DASH and state_timer > 0.0)
-	if state == State.DASH:
-		afterimages.append({"pos": global_position, "alpha": 0.72})
-	queue_redraw()
 
 func constrained_feet(feet: Vector2, crossing: bool = false) -> Vector2:
 	# A charging teacher is an attack, not a wall pushing the player out of its own path.
@@ -248,7 +368,7 @@ func trigger_test_parry() -> void:
 	_start_parry()
 
 func is_invulnerable() -> bool:
-	return state == State.DASH
+	return state == State.DASH or state == State.DOWN or rise_grace > 0.0
 
 func can_start_parry() -> bool:
 	return controls_enabled and state in [State.MOVE, State.ATTACK] and parry_cooldown_timer <= 0.0
@@ -284,6 +404,38 @@ func apply_knockback(impulse: Vector2) -> void:
 	if state == State.DEFEATED or is_invulnerable():
 		return
 	knockback_velocity = impulse
+
+## Thrown off the feet along direction for push px. A cutscene that moves the body itself
+## passes push 0 and stand_in, the seconds until it must be standing: no freeze, no mashing.
+func knock_down(direction: Vector2, push: float = DOWN_PUSH, stand_in: float = -1.0) -> void:
+	if state in [State.DEFEATED, State.DOWN] or (state == State.DASH and stand_in < 0.0):
+		return
+	down_dir = direction.normalized() if direction.length_squared() > 0.0001 else Vector2.DOWN
+	down_from = global_position
+	down_push = push
+	down_skid = DOWN_SKID_STEP
+	down_mash = stand_in < 0.0
+	if stand_in < 0.0:
+		down_beats = PackedFloat32Array([DOWN_IMPACT, DOWN_SLIDE, DOWN_FALL, DOWN_LIE, DOWN_RISE])
+	else:
+		var lie := maxf(0.1, stand_in - 0.30 - DOWN_FALL - 0.25)
+		down_beats = PackedFloat32Array([0.0, 0.30, DOWN_FALL, lie, 0.25])
+		# Little time left: every beat shrinks in proportion so the stand-up still lands on time.
+		var total := 0.30 + DOWN_FALL + lie + 0.25
+		var fit := maxf(stand_in, 0.3) / total
+		if fit < 1.0:
+			for i in down_beats.size():
+				down_beats[i] *= fit
+	knockback_velocity = Vector2.ZERO
+	facing = -down_dir
+	state = State.DOWN
+	state_timer = 0.0
+	down_time = 0.0
+	slash_timer = 0.0
+	velocity = Vector2.ZERO
+	afterimages.clear()
+	knocked_down.emit(down_dir)
+	queue_redraw()
 
 func restore(amount: int) -> int:
 	if state == State.DEFEATED or hp >= MAX_HP or amount <= 0:
@@ -323,6 +475,16 @@ func _update_afterimages(delta: float) -> void:
 		if float(afterimages[i]["alpha"]) <= 0.0:
 			afterimages.remove_at(i)
 
+## Three small stars circling over the head of the lying cels, one turn per 0.3 s.
+func _draw_daze(head: float) -> void:
+	var center := Vector2(39.0 * head, -78.0)
+	for i in 3:
+		var a := down_time * TAU / 0.3 + i * TAU / 3.0
+		var p := (center + Vector2(cos(a) * 27.0, sin(a) * 9.0)).snapped(Vector2(3, 3))
+		var tint := Color("ffed83") if i % 2 == 0 else Color("fffdf0")
+		draw_rect(Rect2(p - Vector2(4.5, 1.5), Vector2(9, 3)), tint)
+		draw_rect(Rect2(p - Vector2(1.5, 4.5), Vector2(3, 9)), tint)
+
 func _draw() -> void:
 	var row := 1 if absf(facing.x) > 0.6 else (2 if facing.y < 0 else 0)
 	var frame := int(anim_time * 2.4) % 2
@@ -339,13 +501,38 @@ func _draw() -> void:
 	if hurt_flash_timer > 0.0 or state == State.DEFEATED:
 		frame = 7
 	var flip := -1.0 if facing.x < -0.10 else 1.0
+	# Knockdown cels move in whole sprite pixels (3 world px) only.
+	var lift := 0.0
+	var flat := false
+	var beat := down_phase()
+	if beat >= 0:
+		var u := down_beat_progress()
+		var head := 1.0 if down_dir.x >= 0.0 else -1.0
+		match beat:
+			0, 1:
+				frame = FRAME_HIT
+			2:
+				row = 0
+				flip = head
+				flat = u >= 0.35
+				frame = FRAME_LYING if flat else FRAME_TOPPLE
+				if flat:
+					lift = snappedf(18.0 * sin(PI * (u - 0.35) / 0.65), 3.0)
+			3:
+				row = 0
+				flip = head
+				flat = true
+				frame = FRAME_LYING if int(down_time * 30.0) % 2 == 0 else FRAME_LYING_RAISED
+			4:
+				frame = FRAME_KNEEL if u < 0.6 else 0
 	var source := Rect2(frame*48, row*48, 48,48)
 	if not afterimages.is_empty():
 		var tail: Vector2 = afterimages[0].pos - global_position
 		BladeFX.jet(self,Vector2(0,-44),dash_dir,tail.length(),false)
-	draw_set_transform(Vector2.ZERO, 0, Vector2(1,0.44))
+	draw_set_transform(Vector2.ZERO, 0, Vector2(1.5 if flat else 1.0,0.44))
 	draw_circle(Vector2.ZERO, 46, Color("0c1539a8"))
-	draw_arc(Vector2.ZERO, 42, 0, TAU, 28, Color("48fce4"), 5)
+	draw_set_transform(Vector2.ZERO, 0, Vector2(1,0.44))
+	draw_arc(Vector2.ZERO, 42, 0, TAU, 28, Color("48fce4", 0.45 if beat >= 0 else 1.0), 5)
 	draw_set_transform(Vector2.ZERO)
 	var overhead := slash_timer>0 and slash_dir.y < -0.62
 	if overhead:
@@ -362,10 +549,17 @@ func _draw() -> void:
 			attack_lean *= -1.0
 		elif variant == 2:
 			follow.y += 7.0*sin(PI*u)
-	draw_set_transform(follow,attack_lean,Vector2(flip,1))
-	draw_texture_rect_region(SHEET, Rect2(-72,-132,144,144), source,
-			Color("ff7570") if hurt_flash_timer > 0 else Color.WHITE)
+	if beat >= 0:
+		attack_lean = 0.0
+	var tone := Color("ff7570") if hurt_flash_timer > 0 and beat < 0 else Color.WHITE
+	# Blink at 10 Hz while the getting-up grace lasts, so its end is visible.
+	if rise_grace > 0.0 and int(rise_grace * 20.0) % 2 == 1:
+		tone.a = 0.35
+	draw_set_transform(follow + Vector2(0, -lift),attack_lean,Vector2(flip,1))
+	draw_texture_rect_region(SHEET, Rect2(-72,-132,144,144), source, tone)
 	draw_set_transform(Vector2.ZERO)
 	if not overhead:
 		BladeFX.draw_student(self,flip)
+	if beat == 3:
+		_draw_daze(1.0 if down_dir.x >= 0.0 else -1.0)
 	draw_rect(Rect2(-6,-6,12,12), Color.WHITE)

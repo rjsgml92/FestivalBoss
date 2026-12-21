@@ -99,7 +99,8 @@ const MIC_AOE_RADIUS: float = GRID_TILE_SIZE * 3.5 # 336px
 const MIC_BASE_CHANCE: float = 0.20
 const MIC_CHANCE_PER_SEC: float = 0.25
 const MIC_MAX_CHANCE: float = 0.85
-const MIC_KNOCKBACK_SPEED: float = 1550.0
+## After a knockdown the next attack starts no earlier than this long after control returns.
+const DOWN_BREATHER: float = 0.5
 
 const PATTERN_PATHS: Array[String] = [
 	"res://resources/patterns/glasses_beam.tres",
@@ -127,6 +128,7 @@ var hit_action_ids: Dictionary = {}
 var close_range_time: float = 0.0
 var last_was_mic_wave: bool = false
 var mic_knockback_applied: bool = false
+var hold_left := 0.0
 
 # Pattern 1: AI Glasses Beam
 var beam_sweep_dir: int = 1 # 1: left->right, -1: right->left
@@ -217,6 +219,7 @@ func reset_for_round(spawn_pos: Vector2) -> void:
 	close_range_time = 0.0
 	last_was_mic_wave = false
 	mic_knockback_applied = false
+	hold_left = 0.0
 	rng.seed = 20261218
 	_clear_hazards()
 	_enter_state(State.IDLE, INITIAL_IDLE_DURATION, "도전 시작", "보스에게 접근하세요")
@@ -282,6 +285,11 @@ func _physics_process(delta: float) -> void:
 	if state == State.DEFEATED or not active_enabled:
 		queue_redraw()
 		return
+	# Hitstop: the whole teacher, timers included, holds still for the impact frames.
+	if hold_left > 0.0:
+		hold_left -= delta
+		queue_redraw()
+		return
 
 	anim_time += delta
 	if state == State.TRANSITION:
@@ -315,7 +323,7 @@ func _physics_process(delta: float) -> void:
 			elif state_timer <= 0.0:
 				_begin_next_pattern()
 		State.RECOVER:
-			if state_timer <= 0.0:
+			if state_timer <= 0.0 and not _student_needs_room():
 				_begin_next_pattern()
 		State.STUNNED:
 			if state_timer <= 0.0:
@@ -694,6 +702,23 @@ func _collect_fix() -> void:
 		_enter_stunned()
 	fix_applied.emit(start, before - hp)
 
+## Freeze for an impact (hitstop), without touching any timer.
+func hold(seconds: float) -> void:
+	hold_left = maxf(hold_left, seconds)
+
+## A knocked-down student gets DOWN_BREATHER after control returns before any attack lands.
+func _student_needs_room() -> bool:
+	if target_player == null:
+		return false
+	var left := target_player.down_left()
+	return left > 0.0 and left + DOWN_BREATHER > _shortest_telegraph()
+
+func _shortest_telegraph() -> float:
+	var best := mic_pattern.telegraph_duration if mic_pattern != null else 0.55
+	for p in patterns:
+		best = minf(best, p.telegraph_duration)
+	return best
+
 func _enter_recover() -> void:
 	var rec := current_pattern.recover_duration if current_pattern != null else 0.50
 	var title := current_pattern.display_name if current_pattern != null else "회복"
@@ -821,7 +846,7 @@ func _check_mic_shockwave_hit() -> void:
 			mic_knockback_applied = true
 			var away := target_player.global_position - global_position
 			var dir := away.normalized() if away.length_squared() > 1.0 else Vector2.DOWN
-			target_player.apply_knockback(dir * MIC_KNOCKBACK_SPEED)
+			target_player.knock_down(dir)
 
 func check_player_melee_hit(action_id: int, origin: Vector2, direction: Vector2, attack_range: float, half_angle_rad: float, damage: int) -> bool:
 	if state == State.DEFEATED:

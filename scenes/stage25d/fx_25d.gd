@@ -106,6 +106,11 @@ func setup(owner_stage: Node, view: SubViewport) -> void:
 	boss.fix_applied.connect(_on_fix)
 	player.damaged.connect(_on_player_damaged)
 	player.parry_succeeded.connect(_on_parry)
+	player.knocked_down.connect(_on_knocked_down)
+	player.skidded.connect(func(p: Vector2): puff(stage.to_3d(p, 0.04), 0.3))
+	player.slammed.connect(func(p: Vector2): kick(0.3); puff(stage.to_3d(p, 0.1), 0.6))
+	player.hit_floor.connect(_on_hit_floor)
+	player.got_up.connect(func(p: Vector2): puff(stage.to_3d(p, 0.04), 0.25))
 
 ## Fire every emitter once out of sight so particle shaders compile during loading,
 ## not on the first hit.
@@ -350,6 +355,17 @@ func _on_player_damaged(_amount: int, _id: int) -> void:
 	burst(pos, RED, true)
 	light(pos, RED, 6.0, 3.5, 0.3)
 
+## Knockdown beats (spec 4): two hard white frames on the impact, dust where the body lands.
+func _on_knocked_down(_direction: Vector2) -> void:
+	if player.down_mash:
+		player_red = 1.0
+		kick(0.3)
+
+func _on_hit_floor(p: Vector2) -> void:
+	kick(0.3)
+	puff(stage.to_3d(p, 0.06), 0.7)
+	burst(stage.to_3d(p, 0.05), Color(0.62, 0.66, 0.8), false, Vector3.UP, 70.0)
+
 func _on_parry(world_pos: Vector2) -> void:
 	var pos := at(world_pos, player.position.y)
 	flash = maxf(flash, 0.22)
@@ -422,7 +438,8 @@ func _process(delta: float) -> void:
 	stage.grade.set_shader_parameter("danger", danger)
 	stage.room["dim"] = dim
 	_tint(boss, Color(1, 1, 1).lerp(Color(1.25, 0.55, 0.6), boss_red * 0.7), Color("ff3050").lerp(Color("8ff0ff"), 1.0 - boss_red), boss_white)
-	_tint(player, Color(0.86, 0.9, 1.0).lerp(Color(1.4, 0.45, 0.5), player_red), Color("ff4060") if boss_red > 0.4 else Color("a8c4ff"), player_white)
+	var impact := player.down_phase() == 0 and player.down_time < 0.034
+	_tint(player, Color(0.86, 0.9, 1.0).lerp(Color(1.4, 0.45, 0.5), player_red), Color("ff4060") if boss_red > 0.4 else Color("a8c4ff"), 1.0 if impact else player_white)
 
 ## Phase-2 domain expansion, on the boss TRANSITION clock (arena DOMAIN_PULSE = 3.94):
 ## knock-down, lines, blackout while red energy gathers and the camera pushes in, then the

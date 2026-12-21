@@ -10,13 +10,16 @@ uniform float cut = 0.0;
 uniform float px_per_texel = 3.0;
 
 void fragment() {
-	// Sharp-bilinear upscale: flat texels, one blended screen pixel on each texel edge, so
-	// the pixel grid stays even at any zoom and smooth while the camera slides.
+	// Sharp-bilinear upscale: every screen pixel inside a texel samples that texel's centre;
+	// only the last screen pixel before a texel edge blends, and only when the scale is not
+	// a whole number. At whole scales the picture is exactly nearest-neighbour.
 	vec2 size = 1.0 / TEXTURE_PIXEL_SIZE;
 	vec2 p = UV * size;
 	vec2 cell = floor(p);
-	vec2 inside = clamp((p - cell - 0.5) * px_per_texel, -0.5, 0.5) + 0.5;
-	vec3 c = texture(TEXTURE, (cell + inside) / size).rgb;
+	vec2 from_center = p - cell - 0.5;
+	float flat_reach = 0.5 - 0.5 / max(px_per_texel, 1.0);
+	vec2 edge = (from_center - clamp(from_center, -flat_reach, flat_reach)) * px_per_texel;
+	vec3 c = texture(TEXTURE, (cell + 0.5 + edge) / size).rgb;
 	vec2 uv = SCREEN_UV;
 	float l = dot(c, vec3(0.299, 0.587, 0.114));
 	c = mix(c + shadow_tone * (1.0 - l) * 0.35, c * light_tone, l);

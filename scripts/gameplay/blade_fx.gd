@@ -115,6 +115,19 @@ static func weapon(c: CanvasItem,hand: Vector2,direction: Vector2,length: float,
 
 static func draw_student(c: PlayerController,flip: float) -> void:
 	if c.state == PlayerController.State.DEFEATED: return
+	var beat := c.down_phase()
+	if beat == 3 or (beat == 2 and c.down_beat_progress() >= 0.35):
+		# Dropped flat on the floor beside the body.
+		var head := 1.0 if c.down_dir.x >= 0.0 else -1.0
+		weapon(c,Vector2(-24*head,-3),Vector2(-head,0.06).normalized(),92.0,false)
+		return
+	if beat == 4:
+		# Leaning on the planted blade to stand up, its point on the floor in front.
+		var grip := Vector2(30*flip,-36)
+		c.draw_line(Vector2(8*flip,-30),grip,DARK,17)
+		c.draw_line(Vector2(8*flip,-30),grip,Color("393f56"),10)
+		weapon(c,grip,Vector2(8*flip,86).normalized(),86.0,false)
+		return
 	var point := Vector2(0,-24)
 	var hand := Vector2(21*flip,-31)
 	var axis := Vector2(flip,0.57+sin(c.anim_time*4)*0.035).normalized()

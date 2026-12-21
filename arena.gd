@@ -64,6 +64,10 @@ const CUES := {
 	&"swing": preload("res://assets/audio/swing.wav"),
 	&"parry": preload("res://assets/audio/parry.wav"),
 	&"hit": preload("res://assets/audio/hit.wav"),
+	&"down_slide": preload("res://assets/audio/down_slide.wav"),
+	&"down_thud": preload("res://assets/audio/down_thud.wav"),
+	&"down_dazed": preload("res://assets/audio/down_dazed.wav"),
+	&"down_rise": preload("res://assets/audio/down_rise.wav"),
 }
 const BACKDROP_SIZE := Vector2(1920.0, 1080.0)
 const MUSIC_LEVEL_DB := -12.0
@@ -145,6 +149,10 @@ func _ready() -> void:
 	player.defeated.connect(func(): session.finish_defeat("체력 소진"))
 	player.attack_swing.connect(_on_player_attack_swing)
 	player.parry_succeeded.connect(_on_player_parry_succeeded)
+	player.knocked_down.connect(_on_player_knocked_down)
+	player.hit_floor.connect(func(_at: Vector2): _play_cue(&"down_thud"))
+	player.dazed.connect(func(_at: Vector2): if player.down_mash: _play_cue(&"down_dazed"))
+	player.got_up.connect(func(_at: Vector2): _play_cue(&"down_rise"))
 	boss.code_parried.connect(_on_packet_contact)
 	boss.state_changed.connect(_on_boss_state_changed)
 	boss.damage_player_requested.connect(_on_boss_damage_player_requested)
@@ -248,6 +256,8 @@ func _cue_level(cue: StringName) -> float:
 	if cue == &"boss_lens_body" or cue == &"boss_lens_release": return -9.0
 	if cue in [&"boss_lens_launch", &"boss_rush_slice", &"boss_data_land", &"student_hit_heavy"]: return -5.0
 	if cue in [&"boss_error_arm", &"boss_rush_plant", &"boss_compile_shot"]: return -10.0
+	if cue in [&"down_slide", &"down_thud", &"down_rise"]: return -4.0
+	if cue == &"down_dazed": return -2.0
 	if cue in SWINGS: return -9.5
 	if cue in STRIKES: return -12.5
 	return -7.0
@@ -355,6 +365,7 @@ func _physics_process(delta: float) -> void:
 		night_material.set_shader_parameter("domain_light",0.0)
 		domain_frozen = false
 		player.cinematic_lean = 0.0
+		player.stand_up()
 		_unlock_player()
 	night_material.set_shader_parameter("player_uv", player.position / BACKDROP_SIZE)
 	var reveal := 0.0
@@ -459,6 +470,12 @@ func _on_packet_contact(pos: Vector2) -> void:
 			if ring.normal.is_zero_approx(): ring.normal = Vector2.UP
 			return
 
+## Thrown off the feet. A real hit freezes the teacher with the student for the impact beat.
+func _on_player_knocked_down(_direction: Vector2) -> void:
+	_play_cue(&"down_slide")
+	if player.down_mash:
+		boss.hold(player.down_beats[0])
+
 func _on_player_damaged(_amount: int, _action_id: int) -> void:
 	hits += 1
 	_play_cue(&"student_hit_heavy")
@@ -517,6 +534,7 @@ func _update_domain() -> void:
 		domain_pushed = true
 		_play_cue(&"override")
 	if time >= domain_arrival:
+		# The wave only pushes the student back on their feet; knockdowns belong to the mic.
 		var u := clampf((time-domain_arrival)/0.28,0,1)
 		player.position = domain_from.lerp(domain_to,1.0-pow(1.0-u,3.0))
 		player.cinematic_lean = sin(PI*pow(u,0.45))*signf((domain_to-domain_from).x+0.001)

@@ -100,7 +100,8 @@ func _build_view() -> void:
 	view = SubViewport.new()
 	view.name = "World3D"
 	# Enough texels to cover the screen at the play zoom, plus a margin for smooth scrolling.
-	render_size = Vector2i((SCREEN / (View.TEXEL_WORLD * zoom)).ceil()) + Vector2i(4, 4)
+	# Whole-pixel snapping can pull the play zoom down to 3/4 of the design zoom (2 px of 2.5).
+	render_size = Vector2i((SCREEN / (View.TEXEL_WORLD * zoom * 0.75)).ceil()) + Vector2i(4, 4)
 	render_size += render_size % 2
 	view.size = render_size
 	view.own_world_3d = true
@@ -291,16 +292,18 @@ func _process(delta: float) -> void:
 	if follow > 0.0:
 		var mid: Vector2 = arena.player.position.lerp(arena.boss.position, 0.35) + Vector2(0.0, -50.0)
 		target = VIEW_CENTER.lerp(mid, follow)
-	focus = _clamp_focus(focus.lerp(target, 1.0 - exp(-delta * 5.0)), zoom)
+	var play := whole_scale(zoom)
+	focus = _clamp_focus(focus.lerp(target, 1.0 - exp(-delta * 5.0)), play)
 	var at := focus
-	var scale_now := zoom
+	var scale_now := play
 	if intro_age >= 0.0:
 		var shot := _intro_shot(intro_age)
 		at = Vector2(shot.x, shot.y)
-		scale_now = shot.z
+		# Holds land on whole screen pixels; only the pull-back glides between them.
+		scale_now = shot.z if _intro_pulling(intro_age) else whole_scale(shot.z)
 	elif cine.z > 0.0:
 		at = Vector2(cine.x, cine.y)
-		scale_now = cine.z
+		scale_now = whole_scale(cine.z)
 	cam_scale = scale_now
 	cam_focus = _clamp_focus(at, scale_now)
 	_apply_canvas()
@@ -321,16 +324,30 @@ func _process(delta: float) -> void:
 	camera.transform = t
 	var ppt := View.TEXEL_WORLD * cam_scale
 	display.scale = Vector2(ppt, ppt)
-	display.position = SCREEN * 0.5 - (Vector2(render_size) * 0.5 + frac / View.TEXEL_WORLD) * ppt
-	# Whole screen pixels per texel: plain nearest sampling. Otherwise sharp-bilinear.
-	var window_scale := get_viewport().get_final_transform().get_scale().y
-	var real := ppt * window_scale
-	grade.set_shader_parameter("px_per_texel", 4096.0 if absf(real - roundf(real)) < 0.02 else real)
+	var place := SCREEN * 0.5 - (Vector2(render_size) * 0.5 + frac / View.TEXEL_WORLD) * ppt
+	# Land the image on whole window pixels; sub-texel motion then steps one screen pixel.
+	var final := get_viewport().get_final_transform()
+	var window_scale := final.get_scale().y
+	display.position = ((place * window_scale + final.origin).round() - final.origin) / window_scale
+	grade.set_shader_parameter("px_per_texel", ppt * window_scale)
 	var white := 0.0
 	if cut_frames > 0:
 		cut_frames -= 1
 		white = 0.85
 	grade.set_shader_parameter("cut", white)
+
+## The nearest scale at which one texel covers a whole number of window pixels (at least 2),
+## so the picture stays crisp in a maximized window, at 720p and at 1080p alike.
+func whole_scale(scale_wanted: float) -> float:
+	var window_scale := get_viewport().get_final_transform().get_scale().y
+	if window_scale <= 0.0:
+		return scale_wanted
+	var px := maxf(2.0, roundf(View.TEXEL_WORLD * scale_wanted * window_scale))
+	return px / (View.TEXEL_WORLD * window_scale)
+
+func _intro_pulling(age: float) -> bool:
+	var pull: float = arena.INTRO_DURATION - 1.45
+	return age >= pull and age < pull + 0.6
 
 ## Keep the view inside the room.
 func _clamp_focus(p: Vector2, scale_now: float) -> Vector2:
@@ -358,7 +375,7 @@ func _intro_shot(age: float) -> Vector3:
 	if age >= pull:
 		var out := smoothstep(pull, pull + 0.6, age)
 		var at := Vector2(head.x - 260.0, head.y + 60.0).lerp(focus, out)
-		return Vector3(at.x, at.y, lerpf(4.0 / 3.0, zoom, out))
+		return Vector3(at.x, at.y, lerpf(whole_scale(4.0 / 3.0), whole_scale(zoom), out))
 	if age >= 3.2:
 		return Vector3(head.x - 260.0, head.y + 60.0, 4.0 / 3.0)
 	if age >= 1.9:

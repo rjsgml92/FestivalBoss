@@ -115,15 +115,20 @@ func ink(layer: int, x: int, y: int, rows: Array) -> void:
 
 func student(row: int, pose: int) -> Array:
 	blank(Vector2i(48,48),4)
-	var dip: int = [0,1,0,1,2,3,1,2,0,4][pose]
-	var lean: int = [0,0,1,1,3,4,-1,-2,-3,5][pose]
-	var stride: int = [0,0,3,-2,3,4,1,2,-3,6][pose]
+	# Pose 10 kneels on one knee, a hand on the front knee, ready to stand up.
+	var dip: int = [0,1,0,1,2,3,1,2,0,4,6][pose]
+	var lean: int = [0,0,1,1,3,4,-1,-2,-3,5,1][pose]
+	var stride: int = [0,0,3,-2,3,4,1,2,-3,6,4][pose]
 	var x := 24 + lean
 	# Short school tie and the small bag behind the near shoulder.
 	if row != 0:
 		ink(0,x-13,25+dip,["..KKKKKK",".KNBBBNK","KNBDDDNK","KBDDNNNK","KDDDNNK","KNDDNNK",".KKKKK"])
 	ink(1,16-stride,35-(2 if pose in [2,5,8] else 0),BOOT)
-	ink(1,25+stride,35-(2 if pose in [3,9] else 0),BOOT)
+	if pose == 10:
+		# The other shin rests on the floor: only the knee shows under the coat.
+		ink(1,25+stride,39,[".KKKKK","KDBBDNK","KNDDNNK",".KKKKK"])
+	else:
+		ink(1,25+stride,35-(2 if pose in [3,9] else 0),BOOT)
 	ink(1,x-10,24+dip,COAT_BACK if row==2 else COAT)
 	ink(1,x-11,30+dip,[".KKKKK","KgggYK","KNNDBK","KNNNNK",".KKKK"])
 	ink(1,x+5,29+dip,["KKKKKK","KBLBBK","KNNDDK","KgggYK","KNNDBK",".KKKK"])
@@ -155,6 +160,63 @@ func student(row: int, pose: int) -> Array:
 	if row != 2:
 		ink(3,x+1,25+dip,[".IjI","..j.","..j.","..K."])
 	return layers.duplicate()
+
+## Knocked flat on the back: the dazed front cel turned a quarter, head toward +x,
+## settled on the floor line under the foot point (24, 44).
+func lying() -> Array:
+	var turned: Array[Image] = []
+	var box := Rect2i()
+	for cel: Image in student(0,7):
+		var r: Image = cel.duplicate()
+		r.rotate_90(CLOCKWISE)
+		turned.append(r)
+		var used := r.get_used_rect()
+		if used.has_area():
+			box = used if not box.has_area() else box.merge(used)
+	var shift := Vector2i(24 - box.get_center().x, 45 - box.end.y)
+	var out := []
+	for r in turned:
+		var moved := Image.create_empty(48,48,false,Image.FORMAT_RGBA8)
+		moved.blit_rect(r,Rect2i(Vector2i.ZERO,r.get_size()),shift)
+		out.append(moved)
+	return out
+
+## Second struggle cel: head and shoulders one pixel higher. Swapping A and B trembles.
+func lying_raised() -> Array:
+	var out := []
+	for cel: Image in lying():
+		var raised := Image.create_empty(48,48,false,Image.FORMAT_RGBA8)
+		for y in 48:
+			for x in 48:
+				var c := cel.get_pixel(x,y)
+				if c.a > 0.0:
+					raised.set_pixel(x, y - (1 if x >= 24 and y > 0 else 0), c)
+		out.append(raised)
+	return out
+
+## Toppling: the dazed cel sheared row by row, head toward +x like the lying cels,
+## then centred on the foot point so nothing leaves the 48 px cel.
+func toppling() -> Array:
+	var wide: Array[Image] = []
+	var box := Rect2i()
+	for cel: Image in student(0,7):
+		var tipped := Image.create_empty(96,48,false,Image.FORMAT_RGBA8)
+		for y in 48:
+			var shift := 24 + roundi((44 - y) * 0.4)
+			for x in 48:
+				var c := cel.get_pixel(x,y)
+				if c.a > 0.0:
+					tipped.set_pixel(x + shift, y, c)
+		wide.append(tipped)
+		var used := tipped.get_used_rect()
+		if used.has_area():
+			box = used if not box.has_area() else box.merge(used)
+	var out := []
+	for tipped in wide:
+		var cel := Image.create_empty(48,48,false,Image.FORMAT_RGBA8)
+		cel.blit_rect(tipped,Rect2i(box.get_center().x - 24,0,48,48),Vector2i.ZERO)
+		out.append(cel)
+	return out
 
 func sword() -> Array:
 	blank(Vector2i(64,23),3)
@@ -223,8 +285,12 @@ func _initialize() -> void:
 		palette[token] = Color(PALETTE[token])
 	var frames := []
 	for row in 3:
-		for pose in 10:
-			frames.append(student(row,pose))
-	export_cels("duelist",frames,10,["School bag","Uniform & shoes","Hair","Collar & tie"])
+		for pose in 14:
+			match pose:
+				11: frames.append(lying())
+				12: frames.append(lying_raised())
+				13: frames.append(toppling())
+				_: frames.append(student(row,pose))
+	export_cels("duelist",frames,14,["School bag","Uniform & shoes","Hair","Collar & tie"])
 	export_cels("prism_edge",[sword()],1,["Steel edge","Grip & guard","Etching"])
 	quit()
