@@ -18,6 +18,7 @@ const UPPER_HEIGHT := 0.6
 const VIEW_CENTER := View.VIEW_CENTER
 const VIEW_WORLD := View.VIEW_WORLD
 const SCREEN := Vector2(1920.0, 1080.0)
+const CAMERA_HEIGHT := 6.0
 
 const LAYER_SCREEN := 1
 const LAYER_FLOOR := 2
@@ -112,11 +113,11 @@ func _build_view() -> void:
 	camera = Camera3D.new()
 	camera.projection = Camera3D.PROJECTION_ORTHOGONAL
 	camera.size = render_size.y * View.TEXEL_WORLD * S
-	camera.near = 1.0
-	camera.far = 60.0
+	camera.near = 0.5
+	camera.far = 24.0
 	view.add_child(camera)
 	var aim := to_3d(VIEW_CENTER)
-	camera.transform = Transform3D(Basis(Vector3(1, 0, 0), Vector3(0, 0, -1), Vector3(0, 1, 0)), aim + Vector3(0.0, 30.0, 0.0))
+	camera.transform = Transform3D(Basis(Vector3(1, 0, 0), Vector3(0, 0, -1), Vector3(0, 1, 0)), aim + Vector3(0.0, CAMERA_HEIGHT, 0.0))
 	var ink := MeshInstance3D.new()
 	var quad := QuadMesh.new()
 	quad.size = Vector2(1.0, 1.0)
@@ -308,7 +309,8 @@ func _process(delta: float) -> void:
 	var snapped := (cam_focus / View.TEXEL_WORLD).round() * View.TEXEL_WORLD
 	var frac := cam_focus - snapped
 	var t := camera_home
-	t.origin = to_3d(snapped) + Vector3(0.0, 30.0, 0.0)
+	# Just above the tallest wall: a short path through the fog keeps the picture clear.
+	t.origin = to_3d(snapped) + Vector3(0.0, CAMERA_HEIGHT, 0.0)
 	var texel := View.TEXEL_WORLD * S
 	var steps := 0 if shake <= 0.0 else (1 if shake < 0.4 else (2 if shake < 0.8 else 3))
 	if steps == 0:
@@ -320,8 +322,10 @@ func _process(delta: float) -> void:
 	var ppt := View.TEXEL_WORLD * cam_scale
 	display.scale = Vector2(ppt, ppt)
 	display.position = SCREEN * 0.5 - (Vector2(render_size) * 0.5 + frac / View.TEXEL_WORLD) * ppt
+	# Whole screen pixels per texel: plain nearest sampling. Otherwise sharp-bilinear.
 	var window_scale := get_viewport().get_final_transform().get_scale().y
-	grade.set_shader_parameter("px_per_texel", ppt * window_scale)
+	var real := ppt * window_scale
+	grade.set_shader_parameter("px_per_texel", 4096.0 if absf(real - roundf(real)) < 0.02 else real)
 	var white := 0.0
 	if cut_frames > 0:
 		cut_frames -= 1

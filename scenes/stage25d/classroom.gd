@@ -44,15 +44,23 @@ static func mat(color: Color, rough: float = 0.8, ai: Color = Color(0, 0, 0, 0))
 	m.set_shader_parameter("roughness", rough)
 	return m
 
-static func glow_mat(color: Color, energy: float, tex: Texture2D = null) -> StandardMaterial3D:
+## Glowing surface; with a texture it is a screen that shows the picture as is. Box faces use
+## a third by a half of the UVs, so box_uv stretches the picture over one face.
+static func glow_mat(color: Color, energy: float, tex: Texture2D = null, box_uv: bool = true) -> StandardMaterial3D:
 	var m := StandardMaterial3D.new()
 	m.albedo_color = Color.BLACK
 	m.emission_enabled = true
 	m.emission = color
 	m.emission_energy_multiplier = energy
 	if tex:
-		m.emission_texture = tex
-		m.emission = Color.WHITE
+		# Screens show their picture as is: unshaded, so room light and fog never wash them.
+		m.emission_enabled = false
+		m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		m.albedo_color = Color.WHITE
+		m.albedo_texture = tex
+		if box_uv:
+			m.uv1_scale = Vector3(3.0, 2.0, 1.0)
+		m.disable_fog = true
 		m.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST
 	return m
 
@@ -74,7 +82,7 @@ static func omni(parent: Node, pos: Vector3, color: Color, energy: float, reach:
 	l.light_energy = energy
 	l.omni_range = reach
 	l.omni_attenuation = 1.4
-	l.light_volumetric_fog_energy = 0.5
+	l.light_volumetric_fog_energy = 0.08
 	parent.add_child(l)
 	return l
 
@@ -196,9 +204,9 @@ static func _environment(root: Node3D, refs: Dictionary) -> void:
 	env.tonemap_mode = Environment.TONE_MAPPER_AGX
 	env.tonemap_exposure = 1.0
 	env.glow_enabled = true
-	env.glow_intensity = 0.7
-	env.glow_strength = 1.0
-	env.glow_bloom = 0.03
+	env.glow_intensity = 0.45
+	env.glow_strength = 0.9
+	env.glow_bloom = 0.0
 	env.glow_hdr_threshold = 1.0
 	env.glow_blend_mode = Environment.GLOW_BLEND_MODE_ADDITIVE
 	env.set_glow_level(0, 0.0)
@@ -300,9 +308,9 @@ static func _back_wall(root: Node3D, refs: Dictionary) -> void:
 	var q := QuadMesh.new()
 	q.size = Vector2(span, 6.0)
 	sky.mesh = q
-	sky.material_override = glow_mat(Color.WHITE, 0.8, sky_texture())
+	sky.material_override = glow_mat(Color.WHITE, 0.8, sky_texture(), false)
 	refs["sky"] = sky
-	refs["sky_night"] = sky.material_override.emission_texture
+	refs["sky_night"] = sky.material_override.albedo_texture
 	refs["sky_day"] = day_sky_texture()
 	# The view runs 45 degrees down through the windows, so the sky card stands close behind.
 	place(sky, Vector3(0, 1.0, z - 0.6))
@@ -321,7 +329,7 @@ static func _back_wall(root: Node3D, refs: Dictionary) -> void:
 	spot.spot_range = 10.0
 	spot.spot_angle = 55.0
 	spot.spot_attenuation = 1.3
-	spot.light_volumetric_fog_energy = 1.2
+	spot.light_volumetric_fog_energy = 0.12
 	root.add_child(spot)
 	spot.look_at_from_position(SHEAR * Vector3(0, 1.6, z + 0.4), SHEAR * px(960, 560), Vector3.UP)
 	refs["big_screen_light"] = spot
@@ -452,11 +460,9 @@ static func animate(refs: Dictionary, _arena: Node, time: float, _delta: float) 
 	var day := ai > 0.5
 	var sky: MeshInstance3D = refs["sky"]
 	var sky_mat: StandardMaterial3D = sky.material_override
-	sky_mat.emission_texture = refs["sky_day"] if day else refs["sky_night"]
-	sky_mat.emission_energy_multiplier = 1.0 if day else 0.8
+	sky_mat.albedo_texture = refs["sky_day"] if day else refs["sky_night"]
 	var big_mat: StandardMaterial3D = big.material_override
-	big_mat.emission_texture = refs["screen_ai"] if day else refs["screen_night"]
-	big_mat.emission_energy_multiplier = 0.8 if day else 0.7
+	big_mat.albedo_texture = refs["screen_ai"] if day else refs["screen_night"]
 	var floor_mat: ShaderMaterial = refs["floor_mat"]
 	floor_mat.set_shader_parameter("time_s", time)
 	var screen_light: SpotLight3D = refs["big_screen_light"]

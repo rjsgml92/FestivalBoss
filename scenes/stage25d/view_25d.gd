@@ -20,8 +20,8 @@ const SHEAR := Basis(Vector3(1, 0, 0), Vector3(0, 1, -HEIGHT), Vector3(0, 0, FLO
 ## Default framing (override for look-dev with the FB_VIEW environment variable,
 ## "zoom,follow"). ZOOM is screen pixels per world pixel; FOLLOW 0 keeps the camera on the
 ## fight floor, 1 centers it between the student and the teacher.
-const ZOOM := 0.9
-const FOLLOW := 0.6
+const ZOOM := 1.0
+const FOLLOW := 0.5
 ## One render texel is one sprite pixel (sprites are drawn at 3x), whatever the zoom; the
 ## finished image is upscaled with sharp-bilinear filtering.
 const TEXEL_WORLD := 3.0
