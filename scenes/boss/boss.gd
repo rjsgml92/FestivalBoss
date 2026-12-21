@@ -26,7 +26,7 @@ signal fix_applied(from: Vector2, amount: int)
 const BOSS_DISPLAY_NAME: String = "정보실의 절대자"
 const MAX_HP: int = 7360
 const PHASE_THRESHOLD := MAX_HP / 2
-const TRANSITION_TIME := 3.55
+const TRANSITION_TIME := 5.55
 const SHEET := preload("res://assets/sprites/instructor.png")
 const RUSH := preload("res://resources/patterns/red_shift.tres")
 var rush: RedShift
@@ -871,12 +871,18 @@ func _draw() -> void:
 	draw_set_transform(Vector2.ZERO)
 	if state == State.TRANSITION:
 		var elapsed := TRANSITION_TIME - state_timer
-		var arc := sin(PI * clampf(elapsed / 0.73,0,1))
-		var fallen := smoothstep(0.46,0.72,elapsed) * (1.0-smoothstep(1.12,1.56,elapsed))
-		var lift := 118.0 if transition_from_fix else 72.0
-		draw_set_transform(Vector2(-52*fallen,-lift*arc-10*fallen),-0.16*arc-1.37*fallen)
-		var pose := 4 if elapsed < 1.3 else (0 if elapsed < 1.56 else 2)
-		draw_texture_rect_region(SHEET,Rect2(-96,-180,192,192),Rect2(pose*64,0,64,64))
+		var arc := sin(PI * clampf(elapsed / 0.82,0,1))
+		var recoil := smoothstep(0,0.82,elapsed)*(1.0-smoothstep(2.08,2.78,elapsed))
+		var down := smoothstep(0.44,0.82,elapsed)*(1.0-smoothstep(2.06,2.72,elapsed))
+		var crouch := sin(PI*smoothstep(2.02,2.76,elapsed))
+		var gathering := smoothstep(2.78,3.83,elapsed)*(1.0-smoothstep(3.93,4.22,elapsed))
+		var lift := 105.0 if transition_from_fix else 61.0
+		# Rotate around the center of mass, fixing the landing height as the torso settles.
+		var rotation := -0.38*arc-1.45*down
+		var pivot := Vector2(-66*recoil,-78-lift*arc+49*down+24*crouch-17*gathering)
+		draw_set_transform(pivot,rotation,Vector2(1+0.05*crouch,1-0.14*crouch))
+		var pose := 4 if elapsed < 2.24 else (0 if elapsed < 2.78 else 5)
+		draw_texture_rect_region(SHEET,Rect2(-96,-102,192,192),Rect2(pose*64,0,64,64))
 		draw_set_transform(Vector2.ZERO)
 		return
 	var frame := 1 if fmod(anim_time, 2.9) < 0.12 else 0

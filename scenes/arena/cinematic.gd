@@ -45,45 +45,89 @@ static func portrait_panel(c: CanvasItem, portrait: Texture2D, progress: float, 
 static func intro(c: CanvasItem, age: float, duration: float) -> void:
 	portrait_panel(c,TEACHER,age/duration,age,"정보실의 절대자","FESTIVAL BOSS   /   CHALLENGE",true)
 
-static func domain(c: CanvasItem, elapsed: float, pulse: float, body: Vector2) -> void:
-	if elapsed < 1.55:
-		var opacity := smoothstep(0.62,0.77,elapsed)*(1.0-smoothstep(1.22,1.48,elapsed))
-		if opacity>0.05:
-			var anchor := Vector2(clampf(body.x-125,130,1550),maxf(205,body.y-174))
-			line_text(c,anchor,"으윽…",45,Color(CREAM,opacity))
+static func domain(c: CanvasItem, elapsed: float, pulse: float, _body: Vector2) -> void:
+	if elapsed > 0.98 and elapsed < 3.23:
+		var alpha := smoothstep(0.98,1.18,elapsed)*(1.0-smoothstep(3.02,3.23,elapsed))
+		c.draw_rect(Rect2(340,735,1240,160),Color(INK,alpha*0.93))
+		c.draw_rect(Rect2(340,735,7,160),Color(RED,alpha))
+		line_text(c,Vector2(392,786),"정보실의 절대자",27,Color(RED,alpha))
+		var words := "으윽… 제법이구나." if elapsed < 2.08 else "그럼, 지금부터는 실전이다."
+		line_text(c,Vector2(390,856),words,45,Color(CREAM,alpha))
+	elif elapsed >= 3.25 and elapsed < pulse+0.78:
+		var alpha := smoothstep(3.25,3.62,elapsed)*(1.0-smoothstep(pulse+0.33,pulse+0.78,elapsed))
+		var x := 1920.0-824.0*alpha
+		c.draw_colored_polygon(PackedVector2Array([Vector2(x+120,115),Vector2(x+824,115),Vector2(x+824,280),Vector2(x,280)]),Color(INK,alpha*0.94))
+		c.draw_line(Vector2(x,279),Vector2(1920,279),Color(RED,alpha),7)
+		var size := DOMAIN_TEACHER.get_size()
+		var src := Rect2(size*Vector2(0.27,0.26),size*Vector2(0.49,0.23))
+		c.draw_texture_rect_region(DOMAIN_TEACHER,Rect2(x+416,119,367,156),src,Color(Color.WHITE,alpha))
+		if alpha>0.5:
+			line_text(c,Vector2(x+123,174),"SYSTEM OVERRIDE",25,Color(RED,alpha))
+			line_text(c,Vector2(x+93,240),"영역 전개",63,Color(CREAM,alpha))
+
+static func domain_world(c: CanvasItem, origin: Vector2, elapsed: float, pulse: float, speed: float) -> void:
+	var plane := Vector2(1.0,0.66)
+	var core := origin + Vector2(0,-87)
+	if elapsed < 0.98:
+		var land := elapsed-0.80
+		if land>0:
+			var life := clampf(land/0.18,0,1)
+			for n in 12:
+				var angle := n*TAU/12
+				var dir := Vector2.from_angle(angle)
+				var at := origin+Vector2(-66,0)+dir*plane*(24+life*71)
+				BladeFX.shard(c,at,dir,16*(1-life),4,Color("eaa896",1-life))
 		return
 	if elapsed < pulse:
-		portrait_panel(c,DOMAIN_TEACHER,(elapsed-1.55)/(pulse-1.55),elapsed,"영역 전개","SYSTEM OVERRIDE",false)
-	else:
-		var u := elapsed-pulse
-		if u>0.88: return
-		var width := 440.0*smoothstep(0,0.17,u)*(1.0-smoothstep(0.67,0.88,u))
-		c.draw_rect(Rect2(960-width,83,2*width,68),INK)
-		c.draw_line(Vector2(960-width,152),Vector2(960+width,152),RED,5)
-		if width>330:
-			line_text(c,Vector2(698,132),"PHASE 02   /   백색 AI실",41,CREAM)
-
-static func domain_world(c: CanvasItem, origin: Vector2, elapsed: float, pulse: float) -> void:
-	if elapsed < pulse:
-		var charge := smoothstep(1.16,1.55,elapsed)
-		for i in 20:
-			var angle := i*TAU/20.0+elapsed*2.4
+		var charge := smoothstep(2.63,3.83,elapsed)
+		if charge<=0: return
+		c.draw_circle(core,39+30*charge,Color(RED,0.12*charge),28)
+		c.draw_circle(core,15+16*charge,Color("ff146b",0.66*charge),20)
+		for i in 42:
+			var phase := fposmod(elapsed*(0.89+(i%3)*0.11)+float((i*31)%77)/77.0,1.0)
+			var angle := i*2.39996+phase*0.89
 			var dir := Vector2.from_angle(angle)
-			var p := origin+dir*(115+45*sin(elapsed*5+i))
-			BladeFX.shard(c,p,dir.orthogonal(),22*charge,3*charge,Color(RED,charge*0.8))
+			var radius := 24+690*(1.0-phase)*(1.0-phase)
+			var at := core+dir*plane*radius
+			var alpha := charge*sin(PI*phase)
+			var width := float(3+i%4)
+			c.draw_rect(Rect2(at,Vector2(14+i%3*9,width)),Color(RED if i%3==0 else Color("ff929c"),alpha*0.65))
+			BladeFX.shard(c,at,dir,12+34*phase,width,Color(CREAM if i%5==0 else RED,alpha))
+		for i in 5:
+			var f := fposmod(elapsed*0.95+i/5.0,1.0)
+			var radius := lerpf(243,41,f)
+			var a := elapsed*2.2+i*1.37
+			var points := PackedVector2Array()
+			for j in 17:
+				points.append(core+Vector2.from_angle(a+j*0.105)*plane*radius)
+			c.draw_polyline(points,Color(RED,charge*(1.0-f)*0.67),11)
+			c.draw_polyline(points,Color(CREAM,charge*(1.0-f)*0.79),3)
+		BladeFX.glint(c,core,Vector2.RIGHT,18+33*charge,RED,charge)
 		return
 	var u := elapsed-pulse
-	var power := 1.0-smoothstep(0.17,0.82,u)
-	if power <= 0: return
-	var distance := lerpf(38,1140,smoothstep(0,0.81,u))
-	for i in 3:
-		var ellipse := PackedVector2Array()
-		for n in 73:
-			var theta := n*TAU/72.0
-			ellipse.append(origin+Vector2(cos(theta),sin(theta)*0.66)*maxf(7.0,distance-i*23))
-		c.draw_polyline(ellipse,Color(INK,power*0.8),16-i*4)
-		c.draw_polyline(ellipse,Color(CREAM if i==0 else RED,power*0.82),7-i*2)
-	for i in 45:
+	var power := 1.0-smoothstep(0.12,1.30,u)
+	if power<=0: return
+	var radius := maxf(19.0,u*speed)
+	# The leading ellipse uses the same speed and floor projection as the player push.
+	for i in 5:
+		var wide := PackedVector2Array()
+		var narrow := PackedVector2Array()
+		var r := maxf(9.0,radius-i*24.0)
+		for n in 97:
+			var a := n*TAU/96
+			var ray := Vector2.from_angle(a)
+			wide.append(origin+ray*plane*r)
+			narrow.append(origin+ray*plane*(r-18.0+sin(a*17-u*10)*11.0*power))
+		c.draw_polyline(wide,Color("581732",power*0.48),28-i*4)
+		c.draw_polyline(narrow,Color(RED,power*(0.73-i*0.12)),11-i)
+		c.draw_polyline(wide,Color(CREAM if i<2 else Color("ff7f98"),power*(0.94-i*0.12)),6-i)
+	for i in 69:
 		var dir := Vector2.from_angle(i*2.39996)
-		var point := origin+Vector2(dir.x,dir.y*0.66)*distance*(0.50+0.024*(i%19))
-		BladeFX.shard(c,point,dir,32*power+5,4,Color(RED if i%3 else CREAM,power))
+		var end := origin + dir*plane*(radius*(0.52+(i%25)*0.018))
+		var length := (27+(i*51)%92)*power
+		BladeFX.shard(c,end,dir,length,4+(i%3)*2,Color(RED if i%3 else CREAM,power*0.85))
+		if i%3==0:
+			c.draw_rect(Rect2(end,Vector2(8,5)),Color(INK,power))
+	if u<0.37:
+		var flare := (1.0-u/0.37)
+		BladeFX.glint(c,core,Vector2.UP,98*flare+20,RED,flare)

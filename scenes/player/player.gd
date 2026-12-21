@@ -39,6 +39,7 @@ const ARENA_MAX := Vector2(1762.0, 960.0)
 const SLASH_DURATION := 0.16
 const SHEET := preload("res://assets/sprites/duelist.png")
 var anim_time := 0.0
+var cinematic_lean := 0.0
 var obstacle: CharacterBody2D
 
 var state: int = State.MOVE
@@ -75,6 +76,7 @@ func reset_for_round(spawn_pos: Vector2) -> void:
 	velocity = Vector2.ZERO
 	state = State.MOVE
 	anim_time = 0
+	cinematic_lean = 0.0
 	hp = MAX_HP
 	facing = Vector2.UP
 	dash_dir = Vector2.UP
@@ -324,6 +326,8 @@ func _draw() -> void:
 		State.PARRY: frame = 6
 	if slash_timer > 0.0:
 		frame = 4
+	if absf(cinematic_lean)>0.04:
+		frame = 7
 	if hurt_flash_timer > 0.0 or state == State.DEFEATED:
 		frame = 7
 	var flip := -1.0 if facing.x < -0.10 else 1.0
@@ -338,7 +342,13 @@ func _draw() -> void:
 	var overhead := slash_timer>0 and slash_dir.y < -0.62
 	if overhead:
 		BladeFX.draw_student(self,flip)
-	draw_set_transform(Vector2.ZERO, 0, Vector2(flip,1))
+	var attack_lean := cinematic_lean*0.22
+	var follow := Vector2.ZERO
+	if slash_timer > 0.0:
+		var u := 1.0-slash_timer/SLASH_DURATION
+		attack_lean = flip*slash_dir.x*0.14*sin(PI*(0.24+u*0.76))
+		follow = slash_dir*8*sin(PI*(0.25+u*0.75))
+	draw_set_transform(follow,attack_lean,Vector2(flip,1))
 	draw_texture_rect_region(SHEET, Rect2(-72,-132,144,144), source,
 			Color("ff7570") if hurt_flash_timer > 0 else Color.WHITE)
 	draw_set_transform(Vector2.ZERO)

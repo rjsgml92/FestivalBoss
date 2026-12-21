@@ -119,25 +119,26 @@ func student(row: int, pose: int) -> Array:
 	var lean: int = [0,0,1,1,3,4,-1,-2][pose]
 	var stride: int = [0,0,3,-2,3,4,1,2][pose]
 	var x := 24 + lean
-	# Two independently waving scarf ends on the far shoulder.
-	for i in 22:
-		var y := 25 + dip + roundi(2.5*sin(i*0.27+float(pose)*1.6)) + (0 if pose in [2,3,4,5] else i/5)
-		ink(0,x-4-i,y+5,["K","a","t","K"] if i < 14 else ["K","a","K"])
-	for i in 24:
-		var y := 22 + dip + roundi(2.0*sin(i*0.31+float(pose)*1.6)) - (i/5 if pose in [2,3,4,5] else 0)
-		ink(0,x-4-i,y,["K","c","v","a","t","K"] if i<18 else ["K","c","v","K"])
+	# Short school tie and the small bag behind the near shoulder.
+	if row != 0:
+		ink(0,x-13,25+dip,["..KKKKKK",".KNBBBNK","KNBDDDNK","KBDDNNNK","KDDDNNK","KNDDNNK",".KKKKK"])
 	ink(1,16-stride,35-(2 if pose in [2,5] else 0),BOOT)
 	ink(1,25+stride,35-(2 if pose==3 else 0),BOOT)
 	ink(1,x-10,24+dip,COAT_BACK if row==2 else COAT)
 	ink(1,x-11,30+dip,[".KKKKK","KgggYK","KNNDBK","KNNNNK",".KKKK"])
 	ink(1,x+5,29+dip,["KKKKKK","KBLBBK","KNNDDK","KgggYK","KNNDBK",".KKKK"])
 	var left := x - 13 + (1 if row==1 else 0)
-	ink(2,left,4+dip,HAIR)
+	var hair_colors := {"I":"B","W":"L","S":"D","L":"N","B":"N","D":"K"}
+	var hair := HAIR.map(func(line: String):
+		var shaded := ""
+		for character in line:
+			shaded += hair_colors.get(character,character)
+		return shaded)
+	ink(2,left,4+dip,hair)
 	if row==2:
-		ink(2,left,13+dip,BACK)
+		ink(2,left,13+dip,BACK.map(func(line: String): return line.replace("I","D").replace("S","D").replace("W","B").replace("L","N")))
 		# Hair spikes, rim and the back of the two enamel clasps.
-		ink(2,left+18,13+dip,["ISSLBBLK","SSLLDBK","SLBBBDK","LBBBDNK","BBBDNKK","BDNDNK","DDNNK","NKNNK","KKKK","KKK","KK","K"])
-		ink(2,left+3,15+dip,["KYYK","KggrK",".KrggK","..KKYK"])
+		ink(2,left+18,13+dip,["DNNNDDNK","DNNNDNK","DNNNNDK","NDDDDNK","NNNDNKK","NDNDNK","DDNNK","NKNNK","KKKK","KKK","KK","K"])
 	else:
 		var eye := ["KKKK","KWBK","KbvK","KccK",".KK."] if pose != 7 else ["....","K...","KKKK","...."]
 		ink(2,left+(16 if row==1 else 11),17+dip,eye)
@@ -145,36 +146,31 @@ func student(row: int, pose: int) -> Array:
 			ink(2,left+21,17+dip,eye)
 		else:
 			ink(2,left+9,16+dip,["LBBK","BBDK","DBDK","BDK","NK"])
-		ink(2,left+4,15+dip,["KYYK","KggrK",".KrggK","..KKYK"])
-		ink(2,left+5,20+dip,["KcK","KvK",".K"])
 		ink(2,left+(21 if row==1 else 17),22+dip,["pp"])
-	ink(3,x-9,23+dip,COLLAR)
-	ink(3,x-8,24+dip,[".KKK.","KYggK","KgzrK",".KrK.","..K.."])
+	ink(3,x-9,23+dip,COLLAR.map(func(line: String): return line.replace("z","I").replace("c","L").replace("v","B").replace("a","D").replace("t","N")))
+	if row != 2:
+		ink(3,x+1,25+dip,[".IjI","..j.","..j.","..K."])
 	return layers.duplicate()
 
 func sword() -> Array:
 	blank(Vector2i(64,23),3)
 	# Spine and two bevels. The grip pivot is (8, 11), tip (63, 11).
 	for i in range(14,64):
-		var n := mini(6,1+(63-i)/3)
+		var n := mini(4,1+(63-i)/4)
 		if i < 23: n -= 1
 		if i == 63: n = 0
 		for j in range(-n,n+1):
 			var shade := "K"
 			if absi(j)<n:
 				if j<0: shade = "W" if j==-n+1 else ("I" if j<-2 else "S")
-				if j==0: shade = "c" if i>26 else "v"
-				if j>0: shade = "c" if j==n-1 else ("b" if j<=2 else "e")
+				if j==0: shade = "L" if i>26 else "D"
+				if j>0: shade = "I" if j==n-1 else "B"
 				if n>3 and j==-1: shade="t"
 				if n>3 and i+j in [32,33,36,49,50]: shade="W" if j<0 else "I"
 			layers[0].set_pixel(i,11+j,palette[shade])
-	ink(0,18,8,["..KKKKK","KKgYYggKKK","KrrrrrrgggKK","KtvzzzzvttttKK","KttttttKKKKK","KKgggKK","..KKKK"])
-	ink(1,0,8,["..KKK........KKKK",".KYggKKKKKKKKKggK","KYcYhBDBDBDBDrYgK","KgvghNDNDNDNNrgYK",".KrhKKKKKKKKKKrrK","..KK..........KK"])
-	for top in [true,false]:
-		var wing := ["..........KK",".......KKKYK","....KKKYWgK","..KKYWWggK","KKYggggrK","KgggrrKK","KrrhKK","KKhKK"]
-		if not top: wing.reverse()
-		ink(1,11,0 if top else 15,wing)
-	ink(2,11,5,["....KKK","...KYYgK","..KYgggrK",".KggKKKggK","KYgKczvKrgK","KgrKzWcKrgK","KgrKvcvKrgK",".KrKavaKrK","..KrKKKrK","...KgggK","....KrK",".....K"])
+	ink(1,0,9,[".KKKKKKKKKKKKKK","KLDNNDNDNDNDDDK","KBDDDDDDDDDNNNK",".KKKKKKKKKKKKKK"])
+	ink(1,12,7,[".KKK","KLDK","KBDK","KBDK","KBDK","KBDK","KNDK",".KKK"])
+	ink(2,21,10,["SS.L..S","..S.L.S"])
 	return layers.duplicate()
 
 func word(value: int, length: int = 2) -> PackedByteArray:
@@ -225,6 +221,6 @@ func _initialize() -> void:
 	for row in 3:
 		for pose in 8:
 			frames.append(student(row,pose))
-	export_cels("duelist",frames,8,["Ribbon","Coat & boots","Silver hair","Scarf"])
-	export_cels("prism_edge",[sword()],1,["Facets","Wing guard","Turquoise"])
+	export_cels("duelist",frames,8,["School bag","Uniform & shoes","Hair","Collar & tie"])
+	export_cels("prism_edge",[sword()],1,["Steel edge","Grip & guard","Etching"])
 	quit()

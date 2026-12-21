@@ -226,7 +226,7 @@ func test_reflection() -> void:
 		game.reset_round()
 		if mode >= 2:
 			boss.apply_damage(boss.PHASE_THRESHOLD, 32)
-			for tick in 215:
+			for tick in ceili(boss.TRANSITION_TIME*60.0)+2:
 				game._physics_process(DT)
 				boss._physics_process(DT)
 		boss.force_pattern_for_test(&"code_transmission")

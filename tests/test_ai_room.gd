@@ -34,10 +34,10 @@ func enter_phase() -> void:
 	var before_push := player.position
 	step(100)
 	verify(player.position==before_push and not player.controls_enabled,"fall and cut-in lock movement")
-	step(78)
+	step(188)
 	verify(player.position.distance_to(before_push)>80 and player.hp==100,"cinematic push deals no damage")
-	step(37)
-	verify(player.hp==100 and game.session.remaining_time < left-3.5,"timer runs and player safe during swap")
+	step(47)
+	verify(player.hp==100 and game.session.remaining_time < left-5.5,"timer runs and player safe during swap")
 	verify(player.controls_enabled,"controls return before first active attack")
 	verify(boss.current_pattern.pattern_id==&"matrix_cross" and boss.state==BossController.State.TELEGRAPH,"predictable first attack")
 	verify(boss.cross_lanes.size()==2 and boss.cross_lanes[0].has_point(player.position) and boss.cross_lanes[1].has_point(player.position),"cross aims at feet")

@@ -41,7 +41,10 @@ static func ribbon(c: CanvasItem,p: Vector2,a: float,b: float,r: float,width: fl
 	c.draw_colored_polygon(outer,col)
 
 static func sweep(c: CanvasItem,p: Vector2,a: float,b: float,r: float,t: float,ruby: bool = false) -> void:
-	var ink := Color("4b123d") if ruby else Color("1b2162")
+	if not ruby:
+		student_edge(c,p,a,b,r,t)
+		return
+	var ink := Color("4b123d")
 	var deep := Color("ad124a") if ruby else Color("2951c6")
 	var mid := FIRE if ruby else Color("00c5de")
 	var glow := Color("ff9349") if ruby else CYAN
@@ -65,10 +68,30 @@ static func sweep(c: CanvasItem,p: Vector2,a: float,b: float,r: float,t: float,r
 		shard(c,pr,tangent,8+float((i*13)%21),2.8,Color(cap if i%3 else glow,power))
 	glint(c,p+Vector2.from_angle(b)*(r-8),Vector2.from_angle(b),19 if not ruby else 28,glow,power)
 
+# The line shears into a few broken scan segments as it leaves the steel.
+static func student_edge(c: CanvasItem,p: Vector2,a: float,b: float,r: float,t: float) -> void:
+	var power := 1.0-smoothstep(0.28,0.95,t)
+	var span := b-a
+	ribbon(c,p,a+span*0.15,b,r,27,Color("0e222c",power*0.88))
+	ribbon(c,p,a+span*0.23,b,r-1,19,Color("538b91",power))
+	ribbon(c,p,a+span*0.37,b,r-1,8,Color("edffff",power))
+	for i in 6:
+		var f := (i+1)/7.0
+		var dir := Vector2.from_angle(a+span*f)
+		var at := p+dir*(r-11-22*t)
+		var shear := 5.0*roundi(sin(i*93.0)*2)
+		c.draw_rect(Rect2(at+Vector2(shear,-3),Vector2(17-i,3)),Color(CYAN,power*0.70))
+
 static func contact(c: CanvasItem,p: Vector2,normal: Vector2,t: float,big: bool,guard: bool = false) -> void:
 	var life := clampf(t*1.95,0,1)
 	if life>=1: return
 	var power := 1-life
+	if not guard and not big:
+		for i in 7:
+			var d := normal.rotated(0.9*sin(i*79))
+			var q := p+d*((16+i*10)*life)
+			c.draw_line(q,q+d*(8+i*3)*power,Color(ICE if i%2 else Color("658d93"),power),3)
+		return
 	var n := normal.rotated(-0.53 if big else 0.34)
 	var tint := SUN if big or guard else CYAN
 	var deep := Color("b34a20") if big or guard else Color("0048a8")
@@ -88,26 +111,26 @@ static func weapon(c: CanvasItem,hand: Vector2,direction: Vector2,length: float,
 	c.draw_set_transform(Vector2.ZERO)
 	c.draw_circle(hand,9.0,DARK,8)
 	c.draw_circle(hand-Vector2(0,2),6.0,Color("7a83bc"),8)
-	c.draw_line(hand-direction*4,hand+direction*3,SUN,3)
+	c.draw_line(hand-direction*4,hand+direction*3,Color("b5b3ab"),3)
 
 static func draw_student(c: PlayerController,flip: float) -> void:
 	if c.state == PlayerController.State.DEFEATED: return
 	var point := Vector2(0,-24)
-	var hand := Vector2(22*flip,-34)
-	var axis := Vector2(flip,0.21+sin(c.anim_time*4)*0.036).normalized()
-	var length := 117.0
+	var hand := Vector2(21*flip,-31)
+	var axis := Vector2(flip,0.57+sin(c.anim_time*4)*0.035).normalized()
+	var length := 92.0
 	var active := c.slash_timer>0.0
 	if active:
 		var side := 1 if c.next_attack_action_id%2 == 1 else -1
 		var u := 1.0-c.slash_timer/c.SLASH_DURATION
 		var from := c.slash_dir.angle()-side*c.ATTACK_HALF_ANGLE_RAD
-		var turn := 1.0-pow(1.0-minf(1.0,0.22+u*1.16),2)
+		var turn := 0.43 + 0.57*smoothstep(0.0,0.71,u)
 		var angle := from+2*c.ATTACK_HALF_ANGLE_RAD*side*turn
 		axis = Vector2.from_angle(angle)
 		sweep(c,point,from,angle,c.ATTACK_RANGE,u)
 		# The hand crosses the body, then the blade follows through beyond the wrist.
 		hand = Vector2(0,-36)+Vector2(axis.x*49,axis.y*30)
-		length = hand.distance_to(point+axis*(c.ATTACK_RANGE-10))
+		length = lerpf(hand.distance_to(point+axis*(c.ATTACK_RANGE-12)),120.0,smoothstep(0.57,1.0,u))
 		axis = hand.direction_to(point+axis*(c.ATTACK_RANGE-10))
 	elif c.state == PlayerController.State.DASH:
 		axis = -c.dash_dir.rotated(0.19*flip)
@@ -125,7 +148,7 @@ static func draw_student(c: PlayerController,flip: float) -> void:
 			glint(c,point+Vector2.from_angle(start+1.39)*r,Vector2.UP,10,SUN)
 	var shoulder := Vector2(8*signf(hand.x),-46)
 	c.draw_line(shoulder,hand,DARK,17)
-	c.draw_line(shoulder,hand,Color("535787"),10)
+	c.draw_line(shoulder,hand,Color("393f56"),10)
 	weapon(c,hand,axis,length,active)
 
 static func jet(c: CanvasItem,base: Vector2,axis: Vector2,size: float,boss: bool) -> void:

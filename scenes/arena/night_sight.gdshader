@@ -4,6 +4,7 @@ render_mode unshaded;
 uniform vec2 player_uv = vec2(0.5, 0.72);
 
 uniform sampler2D ai_room : source_color, filter_nearest;
+uniform float domain_light : hint_range(0.0, 1.0) = 0.0;
 uniform float ai_level : hint_range(0.0, 1.0) = 0.0;
 
 void fragment() {
@@ -19,6 +20,9 @@ void fragment() {
 	if (UV.y < 0.19 || UV.x < 0.067 || UV.x > 0.933) {
 		dark = mix(dark, texel.rgb, 0.62);
 	}
+	float focus = exp(-from_boss * 14.0);
+	dark *= 1.0 - domain_light * 0.54 * (1.0-focus);
+	dark += vec3(0.31, 0.018, 0.12) * focus * domain_light;
 	vec3 light = texture(ai_room, UV).rgb;
 	vec2 cells = floor(UV * vec2(80.0, 45.0));
 	float noise = fract(sin(dot(cells, vec2(31.2, 17.6))) * 1143.39);

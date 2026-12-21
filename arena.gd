@@ -1,10 +1,13 @@
 extends Node2D
 
 const INTRO_DURATION := 1.15
-const DOMAIN_PULSE := 2.45
+const DOMAIN_PULSE := 3.94
+const DOMAIN_SPEED := 1520.0
 const Cinematic := preload("res://scenes/arena/cinematic.gd")
 var intro_left := 0.0
 var domain_pushed := false
+var domain_arrival := 0.0
+var domain_charged := false
 var domain_frozen := false
 var domain_from := Vector2.ZERO
 var domain_to := Vector2.ZERO
@@ -118,6 +121,8 @@ func reset_round(ready_only: bool = false) -> void:
 	intro_left = 0.0
 	domain_frozen = false
 	domain_pushed = false
+	domain_charged = false
+	night_material.set_shader_parameter("domain_light",0.0)
 	parries = 0
 	hits = 0
 	fixes = 0
@@ -258,12 +263,14 @@ func _physics_process(delta: float) -> void:
 	if boss.state == BossController.State.TRANSITION:
 		_update_domain()
 	elif domain_frozen:
+		night_material.set_shader_parameter("domain_light",0.0)
 		domain_frozen = false
+		player.cinematic_lean = 0.0
 		_unlock_player()
 	night_material.set_shader_parameter("player_uv", player.position / BACKDROP_SIZE)
 	var reveal := 0.0
 	if boss.phase == 2:
-		reveal = smoothstep(DOMAIN_PULSE,3.20,boss.TRANSITION_TIME-boss.state_timer) if boss.state == BossController.State.TRANSITION else 1.0
+		reveal = smoothstep(DOMAIN_PULSE,5.26,boss.TRANSITION_TIME-boss.state_timer) if boss.state == BossController.State.TRANSITION else 1.0
 	night_material.set_shader_parameter("ai_level", reveal)
 	session.step(delta)
 	for i in range(impact_rings.size()-1,-1,-1):
@@ -348,7 +355,10 @@ func _on_phase_changed(_number: int) -> void:
 	player.set_controls_enabled(false)
 	domain_pushed = false
 	domain_frozen = true
+	domain_charged = false
 	domain_from = player.position
+	var floor_distance := (domain_from-boss.position)/Vector2(1.0,0.66)
+	domain_arrival = DOMAIN_PULSE + floor_distance.length()/DOMAIN_SPEED
 	var away := boss.position.direction_to(domain_from)
 	if away.is_zero_approx(): away = Vector2.DOWN
 	domain_to = (domain_from + away*220.0).clamp(player.ARENA_MIN,player.ARENA_MAX)
@@ -357,11 +367,18 @@ func _on_phase_changed(_number: int) -> void:
 
 func _update_domain() -> void:
 	var time := boss.TRANSITION_TIME-boss.state_timer
-	if time >= DOMAIN_PULSE:
-		if not domain_pushed:
-			domain_pushed = true
-			_play_cue(&"override")
-		player.position = domain_from.lerp(domain_to,smoothstep(DOMAIN_PULSE,DOMAIN_PULSE+0.30,time))
+	var charge := smoothstep(2.52,3.87,time)*(1.0-smoothstep(DOMAIN_PULSE,5.12,time))
+	night_material.set_shader_parameter("domain_light",charge)
+	if time >= 2.79 and not domain_charged:
+		domain_charged = true
+		_play_cue(&"lock_on")
+	if time >= DOMAIN_PULSE and not domain_pushed:
+		domain_pushed = true
+		_play_cue(&"override")
+	if time >= domain_arrival:
+		var u := clampf((time-domain_arrival)/0.28,0,1)
+		player.position = domain_from.lerp(domain_to,1.0-pow(1.0-u,3.0))
+		player.cinematic_lean = sin(PI*pow(u,0.45))*signf((domain_to-domain_from).x+0.001)
 
 func _on_fix_applied(from: Vector2, amount: int) -> void:
 	fixes += 1
@@ -451,7 +468,7 @@ func _draw_upper_hazards(canvas: CanvasItem) -> void:
 			SignalFX.fix_burst(canvas, burst_from, boss.get_body_center(), 1.0 - burst_left/BURST_DURATION)
 		return
 	if boss.state == BossController.State.TRANSITION:
-		Cinematic.domain_world(canvas,boss.position,boss.TRANSITION_TIME-boss.state_timer,DOMAIN_PULSE)
+		Cinematic.domain_world(canvas,boss.position,boss.TRANSITION_TIME-boss.state_timer,DOMAIN_PULSE,DOMAIN_SPEED)
 	SignalFX.upper(canvas, boss)
 	if boss.covers_player():
 		var foot := player.global_position

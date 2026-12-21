@@ -95,7 +95,7 @@ func run() -> void:
 	boss.state_timer = 0
 	boss._update_compile()
 	boss._collect_fix()
-	for elapsed: float in [0.31,0.88,1.95,2.60,2.91]:
+	for elapsed: float in [0.35,1.50,2.40,3.59,4.24,4.68]:
 		boss.state_timer = boss.TRANSITION_TIME-elapsed
 		game.burst_left = maxf(0.0,game.BURST_DURATION-elapsed)
 		await snap("domain-%03d" % roundi(elapsed*100))

@@ -26,7 +26,7 @@ func run() -> void:
 	boss.hp = boss.PHASE_THRESHOLD + 240
 	await ticks(35)
 	game.player.position = boss.fix_position
-	await ticks(239)
+	await ticks(354)
 	if boss.phase != 2 or game.fixes != 1 or game.player.hp != 100:
 		push_error("Staged FIX did not reach phase two safely")
 		quit(1)
