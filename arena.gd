@@ -1,10 +1,20 @@
 extends Node2D
 
+const INTRO_DURATION := 1.15
+const DOMAIN_PULSE := 2.45
+const Cinematic := preload("res://scenes/arena/cinematic.gd")
+var intro_left := 0.0
+var domain_pushed := false
+var domain_frozen := false
+var domain_from := Vector2.ZERO
+var domain_to := Vector2.ZERO
+
 const PLAYER_SPAWN := Vector2(960.0, 828.0)
 const BOSS_SPAWN := Vector2(960.0, 344.0)
 const SWINGS := [&"swing",&"swing_2",&"swing_3"]
 const STRIKES := [&"strike",&"strike_2",&"strike_3"]
 const CUES := {
+	&"intro": preload("res://assets/audio/signal_intro.wav"),
 	&"swing_2": preload("res://assets/audio/swing_2.wav"),
 	&"swing_3": preload("res://assets/audio/swing_3.wav"),
 	&"strike_2": preload("res://assets/audio/strike_2.wav"),
@@ -105,6 +115,9 @@ func _ready() -> void:
 func reset_round(ready_only: bool = false) -> void:
 	if paused:
 		_set_paused(false)
+	intro_left = 0.0
+	domain_frozen = false
+	domain_pushed = false
 	parries = 0
 	hits = 0
 	fixes = 0
@@ -225,14 +238,32 @@ func _physics_process(delta: float) -> void:
 			_redraw()
 		if start_requested:
 			var consumed_click := start_by_click
+			var from_title := session.state == GameSession.State.READY
 			reset_round()
+			if from_title:
+				intro_left = INTRO_DURATION
+				player.set_controls_enabled(false)
+				boss.set_active_enabled(false)
+				_play_cue(&"intro")
 			if consumed_click:
 				consume_click()
 		return
+	if intro_left > 0.0:
+		intro_left = move_toward(intro_left,0.0,delta)
+		if intro_left <= 0.0:
+			_unlock_player()
+			boss.set_active_enabled(true)
+		_redraw()
+		return
+	if boss.state == BossController.State.TRANSITION:
+		_update_domain()
+	elif domain_frozen:
+		domain_frozen = false
+		_unlock_player()
 	night_material.set_shader_parameter("player_uv", player.position / BACKDROP_SIZE)
 	var reveal := 0.0
 	if boss.phase == 2:
-		reveal = smoothstep(0.02,0.92,boss.get_state_progress()) if boss.state == BossController.State.TRANSITION else 1.0
+		reveal = smoothstep(DOMAIN_PULSE,3.20,boss.TRANSITION_TIME-boss.state_timer) if boss.state == BossController.State.TRANSITION else 1.0
 	night_material.set_shader_parameter("ai_level", reveal)
 	session.step(delta)
 	for i in range(impact_rings.size()-1,-1,-1):
@@ -303,9 +334,34 @@ func _on_player_damaged(_amount: int, _action_id: int) -> void:
 	hits += 1
 	_play_cue(&"hit")
 
+func _unlock_player() -> void:
+	player.wait_for_release = Input.is_action_pressed("attack")
+	player.set_controls_enabled(true)
+
 func _on_phase_changed(_number: int) -> void:
 	impact_rings.clear()
-	_play_cue(&"override")
+	player.slash_timer = 0.0
+	player.state = PlayerController.State.MOVE
+	player.state_timer = 0.0
+	player.afterimages.clear()
+	player.knockback_velocity = Vector2.ZERO
+	player.set_controls_enabled(false)
+	domain_pushed = false
+	domain_frozen = true
+	domain_from = player.position
+	var away := boss.position.direction_to(domain_from)
+	if away.is_zero_approx(): away = Vector2.DOWN
+	domain_to = (domain_from + away*220.0).clamp(player.ARENA_MIN,player.ARENA_MAX)
+	if domain_to.distance_to(domain_from)<80.0:
+		domain_to = domain_from.move_toward(Vector2(960,650),180).clamp(player.ARENA_MIN,player.ARENA_MAX)
+
+func _update_domain() -> void:
+	var time := boss.TRANSITION_TIME-boss.state_timer
+	if time >= DOMAIN_PULSE:
+		if not domain_pushed:
+			domain_pushed = true
+			_play_cue(&"override")
+		player.position = domain_from.lerp(domain_to,smoothstep(DOMAIN_PULSE,DOMAIN_PULSE+0.30,time))
 
 func _on_fix_applied(from: Vector2, amount: int) -> void:
 	fixes += 1
@@ -355,7 +411,7 @@ func _on_session_state_changed(new_state: int, _reason: String) -> void:
 func _play_cue(cue: StringName) -> void:
 	if AudioServer.get_driver_name() == "Dummy" and not OS.has_feature("movie"):
 		return
-	if cue in [&"warning",&"parry",&"packet",&"override",&"typing",&"fix",&"burst",&"lock_on",&"cut",&"pulse",&"fall"]:
+	if cue in [&"intro",&"warning",&"parry",&"packet",&"override",&"typing",&"fix",&"burst",&"lock_on",&"cut",&"pulse",&"fall"]:
 		music_duck_remaining = 0.36
 	var audio: AudioStreamPlayer = cue_players[cue]
 	audio.play()
@@ -372,7 +428,9 @@ func _update_music(delta: float) -> void:
 		target_db += MUSIC_DUCK_DB
 	target_db = maxf(target_db, MUSIC_SILENT_DB)
 	# Interpolate amplitude, not decibels, so the two arrangements do not disappear halfway.
-	music_blend = move_toward(music_blend,1.0 if boss.phase == 2 else 0.0, 2.0 * delta)
+	var ai_music := boss.phase == 2 and (boss.state != BossController.State.TRANSITION
+		or boss.TRANSITION_TIME-boss.state_timer >= DOMAIN_PULSE)
+	music_blend = move_toward(music_blend,1.0 if ai_music else 0.0, 2.0 * delta)
 	music_envelope = move_toward(music_envelope,target_db,122.0 * delta)
 	var finale := maxf(target_db - 6.0, MUSIC_SILENT_DB) if session.remaining_time <= 30 else MUSIC_SILENT_DB
 	night_music.volume_db = maxf(MUSIC_SILENT_DB,music_envelope + linear_to_db(maxf(0.00001,1.0-music_blend)))
@@ -392,6 +450,8 @@ func _draw_upper_hazards(canvas: CanvasItem) -> void:
 		if session.state == GameSession.State.VICTORY and burst_left > 0:
 			SignalFX.fix_burst(canvas, burst_from, boss.get_body_center(), 1.0 - burst_left/BURST_DURATION)
 		return
+	if boss.state == BossController.State.TRANSITION:
+		Cinematic.domain_world(canvas,boss.position,boss.TRANSITION_TIME-boss.state_timer,DOMAIN_PULSE)
 	SignalFX.upper(canvas, boss)
 	if boss.covers_player():
 		var foot := player.global_position

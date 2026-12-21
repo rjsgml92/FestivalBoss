@@ -226,6 +226,9 @@ func test_reflection() -> void:
 		game.reset_round()
 		if mode >= 2:
 			boss.apply_damage(boss.PHASE_THRESHOLD, 32)
+			for tick in 215:
+				game._physics_process(DT)
+				boss._physics_process(DT)
 		boss.force_pattern_for_test(&"code_transmission")
 		if mode == 3:
 			check(boss.apply_damage(boss.hp - 40, 33) and boss.hp == 40, "set up last hit after transition")

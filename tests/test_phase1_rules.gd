@@ -65,7 +65,8 @@ func _run_tests(arena: Node) -> void:
 		player.trigger_test_attack(Vector2.UP)
 	_assert_eq(boss.hp, boss.PHASE_THRESHOLD, "phase threshold at half health")
 	_assert_eq(boss.state, BossController.State.TRANSITION, "enter the AI room")
-	_step_physics(arena, 102)
+	_step_physics(arena, 215)
+	player.global_position = boss.global_position + Vector2(0.0, 175.0)
 	for _k in range(boss.PHASE_THRESHOLD / player.ATTACK_DAMAGE):
 		player.trigger_test_attack(Vector2.UP)
 	_assert_eq(boss.hp, 0, "boss defeated after basic attacks")

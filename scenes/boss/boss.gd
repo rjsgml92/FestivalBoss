@@ -26,7 +26,7 @@ signal fix_applied(from: Vector2, amount: int)
 const BOSS_DISPLAY_NAME: String = "정보실의 절대자"
 const MAX_HP: int = 7360
 const PHASE_THRESHOLD := MAX_HP / 2
-const TRANSITION_TIME := 1.65
+const TRANSITION_TIME := 3.55
 const SHEET := preload("res://assets/sprites/instructor.png")
 const RUSH := preload("res://resources/patterns/red_shift.tres")
 var rush: RedShift
@@ -42,6 +42,7 @@ const PHASE_TWO := [
 	preload("res://resources/patterns/error_zone.tres"),
 ]
 var phase := 1
+var transition_from_fix := false
 var anim_time := 0.0
 var cross_lanes: Array[Rect2] = []
 var drop_points: Array[Vector2] = []
@@ -199,6 +200,7 @@ func reset_for_round(spawn_pos: Vector2) -> void:
 	velocity = Vector2.ZERO
 	hp = MAX_HP
 	phase = 1
+	transition_from_fix = false
 	anim_time = 0.0
 	active_enabled = true
 	pattern_index = 0
@@ -543,7 +545,8 @@ func _activate_current_pattern() -> void:
 	if current_pattern.pattern_id in [&"glasses_beam", &"matrix_cross", &"data_drop", &"mic_shockwave", &"red_compile"]:
 		_update_active_pattern(0.0)
 
-func _transition_to_ai_lab() -> void:
+func _transition_to_ai_lab(key_hit: bool) -> void:
+	transition_from_fix = key_hit
 	_clear_hazards()
 	phase = 2
 	current_pattern = null
@@ -824,7 +827,7 @@ func apply_damage(amount: int, action_id: int, key_hit: bool = false) -> bool:
 	hp_changed.emit(hp, MAX_HP)
 	damaged.emit(amount, action_id)
 	if phase == 1 and hp <= PHASE_THRESHOLD:
-		_transition_to_ai_lab()
+		_transition_to_ai_lab(key_hit)
 	elif hp <= 0:
 		_clear_hazards()
 		_enter_state(State.DEFEATED, 0.0, "보스 격파!", "")
@@ -866,6 +869,16 @@ func _draw() -> void:
 	draw_set_transform(Vector2.ZERO, 0.0, Vector2(1.0, 0.4))
 	draw_circle(Vector2.ZERO, 71, Color("0a0c276e"))
 	draw_set_transform(Vector2.ZERO)
+	if state == State.TRANSITION:
+		var elapsed := TRANSITION_TIME - state_timer
+		var arc := sin(PI * clampf(elapsed / 0.73,0,1))
+		var fallen := smoothstep(0.46,0.72,elapsed) * (1.0-smoothstep(1.12,1.56,elapsed))
+		var lift := 118.0 if transition_from_fix else 72.0
+		draw_set_transform(Vector2(-52*fallen,-lift*arc-10*fallen),-0.16*arc-1.37*fallen)
+		var pose := 4 if elapsed < 1.3 else (0 if elapsed < 1.56 else 2)
+		draw_texture_rect_region(SHEET,Rect2(-96,-180,192,192),Rect2(pose*64,0,64,64))
+		draw_set_transform(Vector2.ZERO)
+		return
 	var frame := 1 if fmod(anim_time, 2.9) < 0.12 else 0
 	if state == State.STUNNED or state == State.DEFEATED:
 		frame = 4

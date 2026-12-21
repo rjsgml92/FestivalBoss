@@ -62,6 +62,8 @@ func play() -> void:
 		await tap(&"restart")
 	else:
 		await test_controls()
+	while game.intro_left > 0:
+		await tick()
 	var saw_transition := false
 	var saw_rush := false
 	var missed := -1
@@ -202,6 +204,9 @@ func test_controls() -> void:
 	check(game.muted,"M mutes")
 	await tap(&"toggle_audio")
 	check(not game.muted,"M restores sound")
+	check(game.intro_left > 0 and not player.controls_enabled and game.session.remaining_time==180,"intro locks combat at 3:00")
+	while game.intro_left>0:
+		await tick()
 	# A short click can begin and end within one physics tick.
 	press(&"attack",true)
 	press(&"attack",false)

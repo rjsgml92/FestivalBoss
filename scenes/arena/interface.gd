@@ -83,8 +83,10 @@ func _draw() -> void:
 		_combat()
 		if game.burst_left > 0:
 			_burst_label()
-		if boss.state == BossController.State.TRANSITION:
-			_transition()
+		if game.intro_left > 0.0:
+			game.Cinematic.intro(self,game.INTRO_DURATION-game.intro_left,game.INTRO_DURATION)
+		elif boss.state == BossController.State.TRANSITION:
+			game.Cinematic.domain(self,boss.TRANSITION_TIME-boss.state_timer,game.DOMAIN_PULSE,boss.position)
 
 func _title() -> void:
 	_box(0,0,1920,1080,NIGHT)
@@ -231,18 +233,6 @@ func _burst_label() -> void:
 	_box(x,y-72,12,90,MINT)
 	_txt(x+32,y-12,"FIX!",48,MINT)
 	_txt(x+153,y,"-%d" % game.burst_amount,72,PALE)
-
-func _transition() -> void:
-	var t := boss.get_state_progress()
-	if t < 0.06 or t > 0.94:
-		return
-	# Stay above the highest playable row, even when the player dashes during the reveal.
-	var half_width := 580.0 * smoothstep(0.06, 0.16, t) * (1.0 - smoothstep(0.84, 0.94, t))
-	_box(960-half_width,81,half_width*2,53,NIGHT)
-	_box(960-half_width,132,half_width*2,4,RUBY)
-	if half_width > 475:
-		_txt(735,119,"PHASE 02   /   SYSTEM OVERRIDE",27,ROSE,true)
-		_txt(1210,119,"영역 전개   ·   백색 AI실",33,PALE,true)
 
 func _results() -> void:
 	var win := session.state == GameSession.State.VICTORY

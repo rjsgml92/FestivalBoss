@@ -71,7 +71,7 @@ func run() -> void:
 	step(1)
 	verify(boss.phase==2 and boss.hp==boss.PHASE_THRESHOLD+120-boss.FIX_DAMAGE and boss.state==BossController.State.TRANSITION,"full key hit across phase")
 	verify(game.fixes==1 and boss.fix_position==Vector2.ZERO,"no stale key after switch")
-	step(102)
+	step(215)
 	boss.apply_damage(boss.hp-40,4)
 	boss.force_pattern_for_test(&"red_compile")
 	step(157)

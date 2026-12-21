@@ -22,6 +22,10 @@ func run() -> void:
 	root.mode = Window.MODE_WINDOWED
 	root.size = Vector2i(1280,720)
 	await snap("title")
+	game.reset_round()
+	game.intro_left = 0.63
+	await snap("opening-cut-in")
+	game.reset_round(true)
 	game.hud.menu.page = BoothMenu.Page.HELP
 	await snap("help")
 	game.hud.menu.page = BoothMenu.Page.OPTIONS
@@ -84,11 +88,19 @@ func run() -> void:
 	await snap("wave")
 	player.position = Vector2(960,248)
 	await snap("behind")
-	boss.apply_damage(boss.hp-boss.PHASE_THRESHOLD,17)
-	boss.state_timer *= 0.53
-	player.position = Vector2(960,551)
+	player.position = Vector2(960,656)
+	boss.force_pattern_for_test(&"red_compile")
+	boss.hp = boss.PHASE_THRESHOLD+200
+	boss._activate_current_pattern()
+	boss.state_timer = 0
+	boss._update_compile()
+	boss._collect_fix()
+	for elapsed: float in [0.31,0.88,1.95,2.60,2.91]:
+		boss.state_timer = boss.TRANSITION_TIME-elapsed
+		game.burst_left = maxf(0.0,game.BURST_DURATION-elapsed)
+		await snap("domain-%03d" % roundi(elapsed*100))
 	await snap("transition")
-	for frame in 55:
+	while boss.state == BossController.State.TRANSITION:
 		boss._physics_process(1.0/60)
 	boss.state_timer *= 0.6
 	player.position += Vector2(252,-232)
