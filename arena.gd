@@ -64,6 +64,11 @@ const CUES := {
 const BACKDROP_SIZE := Vector2(1920.0, 1080.0)
 const MUSIC_LEVEL_DB := -12.0
 const MUSIC_DUCK_DB := -7.0
+## Decorative student layers step back while a danger, parry or hit cue speaks.
+const FX_DUCK_DB := -6.0
+const FX_DUCK_TIME := 0.35
+const PRIORITY_CUES := [&"parry",&"student_hit_heavy",&"warning",&"lock_on",&"fix",&"boss_lens_launch",&"boss_rush_slice",&"boss_mic_impact",&"boss_data_land",&"boss_cross_ignite",&"boss_error_ignite",&"boss_gold_launch"]
+var fx_duck_remaining := 0.0
 const MUSIC_SILENT_DB := -80.0
 const PARRY_HEAL := 12
 const FIX_HEAL := 25
@@ -179,6 +184,9 @@ func reset_round(ready_only: bool = false) -> void:
 	night_material.set_shader_parameter("beam_light",0.0)
 	fix_prompt = false
 	music_duck_remaining = 0.0
+	if fx_duck_remaining > 0.0:
+		fx_duck_remaining = 0.0
+		_apply_low_cue_volume()
 	music_blend = 0.0
 	music_envelope = MUSIC_SILENT_DB
 	for audio in cue_players.values():
@@ -245,8 +253,26 @@ func refresh_volume() -> void:
 		phase_music.volume_db = MUSIC_SILENT_DB
 		final_music.volume_db = MUSIC_SILENT_DB
 	for cue in cue_players:
-		var base := _cue_level(cue)
-		cue_players[cue].volume_db = base + (fx_level-8)*2.5 if fx_level > 0 else -80.0
+		cue_players[cue].volume_db = _cue_volume(cue, fx_level)
+
+func _cue_volume(cue: StringName, fx_level: int) -> float:
+	if fx_level <= 0: return -80.0
+	var duck := FX_DUCK_DB if fx_duck_remaining > 0.0 and _is_low_cue(cue) else 0.0
+	return _cue_level(cue) + (fx_level-8)*2.5 + duck
+
+func _is_low_cue(cue: StringName) -> bool:
+	return cue in SWINGS or cue in STRIKES or cue == &"dash_ready"
+
+func _update_fx_duck(delta: float) -> void:
+	var was := fx_duck_remaining > 0.0
+	fx_duck_remaining = maxf(fx_duck_remaining - delta, 0.0)
+	if was != (fx_duck_remaining > 0.0):
+		_apply_low_cue_volume()
+
+func _apply_low_cue_volume() -> void:
+	for cue: StringName in cue_players:
+		if _is_low_cue(cue):
+			cue_players[cue].volume_db = _cue_volume(cue, hud.menu.effects)
 
 func consume_click() -> void:
 	player.wait_for_release = true
@@ -283,6 +309,7 @@ func _physics_process(delta: float) -> void:
 	var was_burst := burst_left > 0.0
 	burst_left = maxf(0.0, burst_left - delta)
 	_update_music(delta)
+	_update_fx_duck(delta)
 	if not session.is_playing():
 		if was_burst:
 			_redraw()
@@ -534,6 +561,11 @@ func _play_cue(cue: StringName) -> void:
 		music_duck_remaining = 0.36
 	if cue in [&"boss_mic_impact",&"boss_cross_ignite",&"boss_data_land",&"boss_rush_slice",&"boss_error_ignite"]:
 		music_duck_remaining = maxf(music_duck_remaining,0.21)
+	if cue in PRIORITY_CUES:
+		var was := fx_duck_remaining > 0.0
+		fx_duck_remaining = FX_DUCK_TIME
+		if not was:
+			_apply_low_cue_volume()
 	var audio: AudioStreamPlayer = cue_players[cue]
 	audio.play()
 
