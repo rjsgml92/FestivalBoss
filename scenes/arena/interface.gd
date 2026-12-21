@@ -68,7 +68,9 @@ func advance(delta: float) -> void:
 	if session.state == GameSession.State.VICTORY:
 		result_elapsed += delta
 	var shown := boss_bar()
-	hp_lag = shown if shown > hp_lag else move_toward(hp_lag, shown, 0.15 * delta)
+	# The new bar fills cleanly: no damage trail from the broken first bar runs ahead of it.
+	var refilling := boss.phase == 2 and _refill() > 0.0 and _refill() < 1.0
+	hp_lag = shown if shown > hp_lag or refilling else move_toward(hp_lag, shown, 0.15 * delta)
 	queue_redraw()
 
 ## The teacher's bar never hints at a second phase: it shows only the first half of the
