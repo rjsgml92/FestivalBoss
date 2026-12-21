@@ -5,6 +5,8 @@ extends RefCounted
 ## Fight floor: x 158..1762, y 244..960. Boss starts at (960, 344), student at (960, 828).
 
 const FLOOR_SHADER := preload("res://scenes/stage25d/floor.gdshader")
+const ROOM_SHADER := preload("res://scenes/stage25d/room.gdshader")
+const AI_LIGHT := Color(0.9, 0.93, 0.98)
 
 const WALL := Color("2b3550")
 const WALL_DARK := Color("1d2438")
@@ -22,12 +24,15 @@ const WALL_H := 3.3
 static func px(x: float, y: float, h: float = 0.0) -> Vector3:
 	return Vector3((x - 960.0) * 0.01, h, (y - 600.0) * 0.0125)
 
-static func mat(color: Color, rough: float = 0.8) -> StandardMaterial3D:
-	var m := StandardMaterial3D.new()
-	m.albedo_color = color
-	m.roughness = rough
-	m.diffuse_mode = BaseMaterial3D.DIFFUSE_TOON
-	m.specular_mode = BaseMaterial3D.SPECULAR_TOON
+## Toon surface that turns into its phase-2 color as the AI wipe passes over it.
+static func mat(color: Color, rough: float = 0.8, ai: Color = Color(0, 0, 0, 0)) -> ShaderMaterial:
+	var m := ShaderMaterial.new()
+	m.shader = ROOM_SHADER
+	if ai.a == 0.0:
+		ai = color.lerp(AI_LIGHT, 0.82 if color.get_luminance() > 0.08 else 0.3)
+	m.set_shader_parameter("night_color", color)
+	m.set_shader_parameter("ai_color", ai)
+	m.set_shader_parameter("roughness", rough)
 	return m
 
 static func glow_mat(color: Color, energy: float, tex: Texture2D = null) -> StandardMaterial3D:
@@ -107,6 +112,58 @@ static func sky_texture() -> ImageTexture:
 		img.set_pixel(rng.randi_range(0, w - 1), rng.randi_range(0, h / 3), Color(0.85, 0.9, 1.0))
 	return ImageTexture.create_from_image(img)
 
+static func day_sky_texture() -> ImageTexture:
+	var w := 64
+	var h := 40
+	var img := Image.create(w, h, false, Image.FORMAT_RGBA8)
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 11
+	for y in h:
+		var c := Color("bfe3ff").lerp(Color("eef8ff"), float(y) / h)
+		for x in w:
+			img.set_pixel(x, y, c)
+	var x := 0
+	while x < w:
+		var bw := rng.randi_range(4, 9)
+		var bh := rng.randi_range(8, 20)
+		for yy in range(h - bh, h):
+			for xx in range(x, mini(x + bw, w)):
+				var glass := (yy % 3 == 1) and (xx % 2 == 0)
+				img.set_pixel(xx, yy, Color("9fc4e6") if glass else Color("7f9fc4"))
+		x += bw + rng.randi_range(0, 2)
+	return ImageTexture.create_from_image(img)
+
+## Phase-2 lab screen: the system's </> sigil, red on white.
+static func sigil_texture() -> ImageTexture:
+	var w := 96
+	var h := 46
+	var img := Image.create(w, h, false, Image.FORMAT_RGBA8)
+	img.fill(Color("f2f6fb"))
+	var red := Color("ff2a55")
+	var c := Vector2(48, 23)
+	for y in h:
+		for x in w:
+			var d := (Vector2(x, y) - c) * Vector2(1.0, 1.9)
+			var r := d.length()
+			if absf(r - 40.0) < 1.2 or absf(r - 34.0) < 0.7:
+				img.set_pixel(x, y, red)
+	for i in 9:
+		img.set_pixel(36 - i, 23 - i, red)
+		img.set_pixel(36 - i, 23 + i, red)
+		img.set_pixel(60 + i, 23 - i, red)
+		img.set_pixel(60 + i, 23 + i, red)
+		img.set_pixel(36 - i, 24 - i, red)
+		img.set_pixel(36 - i, 24 + i, red)
+		img.set_pixel(60 + i, 24 - i, red)
+		img.set_pixel(60 + i, 24 + i, red)
+	for i in 22:
+		img.set_pixel(52 - i / 3, 12 + i, red)
+		img.set_pixel(53 - i / 3, 12 + i, red)
+	for y in range(4, 42, 4):
+		for x in [3, 4, 5, 6, 89, 90, 91, 92]:
+			img.set_pixel(x, y, Color("8fd8ff"))
+	return ImageTexture.create_from_image(img)
+
 static func build(view: SubViewport) -> Dictionary:
 	var root := Node3D.new()
 	root.name = "Classroom"
@@ -173,6 +230,7 @@ static func _floor(root: Node3D, refs: Dictionary) -> void:
 	floor_mesh.mesh = plane
 	var floor_mat := ShaderMaterial.new()
 	floor_mat.shader = FLOOR_SHADER
+	floor_mat.set_shader_parameter("sigil_center", px(960, 600))
 	floor_mesh.material_override = floor_mat
 	floor_mesh.position = px(960, 600)
 	root.add_child(floor_mesh)
@@ -220,6 +278,9 @@ static func _back_wall(root: Node3D, refs: Dictionary) -> void:
 	q.size = Vector2(20.0, 5.0)
 	sky.mesh = q
 	sky.material_override = glow_mat(Color.WHITE, 0.8, sky_texture())
+	refs["sky"] = sky
+	refs["sky_night"] = sky.material_override.emission_texture
+	refs["sky_day"] = day_sky_texture()
 	sky.position = Vector3(0, 1.8, z - 2.5)
 	sky.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	root.add_child(sky)
@@ -228,6 +289,8 @@ static func _back_wall(root: Node3D, refs: Dictionary) -> void:
 	box(root, Vector3(3.3, 1.7, 0.08), Vector3(0, 1.55, z + 0.03), mat(BEZEL, 0.4))
 	var screen := box(root, Vector3(3.05, 1.48, 0.02), Vector3(0, 1.55, z + 0.08), glow_mat(SCREEN, 1.15, tex), false)
 	refs["big_screen"] = screen
+	refs["screen_night"] = tex
+	refs["screen_ai"] = sigil_texture()
 	var spot := SpotLight3D.new()
 	spot.light_color = Color("6fe0ff")
 	spot.light_energy = 6.0
@@ -337,13 +400,31 @@ static func animate(refs: Dictionary, _arena: Node, time: float, _delta: float) 
 	big.visible = boot < 0.0 or boot > 1.4 or (boot > 1.3 and fmod(boot * 30.0, 1.0) > 0.5)
 	var power := 1.0 if boot < 0.0 else smoothstep(0.55, 1.6, boot)
 	keep *= 0.35 + 0.65 * power
+	# "ai" is the phase-2 reveal: daylight, a white room and the system's sigil on screen.
+	var ai := float(refs.get("ai", 0.0))
+	var day := ai > 0.5
+	var sky: MeshInstance3D = refs["sky"]
+	var sky_mat: StandardMaterial3D = sky.material_override
+	sky_mat.emission_texture = refs["sky_day"] if day else refs["sky_night"]
+	sky_mat.emission_energy_multiplier = 1.0 if day else 0.8
+	var big_mat: StandardMaterial3D = big.material_override
+	big_mat.emission_texture = refs["screen_ai"] if day else refs["screen_night"]
+	big_mat.emission_energy_multiplier = 1.0 if day else 1.15
+	var floor_mat: ShaderMaterial = refs["floor_mat"]
+	floor_mat.set_shader_parameter("time_s", time)
 	var screen_light: SpotLight3D = refs["big_screen_light"]
-	screen_light.light_energy = (6.0 + sin(time * 3.1) * 0.3 + (1.0 if fmod(time, 4.7) < 0.06 else 0.0)) * (0.25 + 0.75 * keep) * (1.0 if big.visible else 0.0)
+	screen_light.light_color = Color("6fe0ff").lerp(Color("ff6f8e"), ai)
+	screen_light.light_energy = (6.0 + sin(time * 3.1) * 0.3 + (1.0 if fmod(time, 4.7) < 0.06 else 0.0)) * (0.25 + 0.75 * keep) * (1.0 if big.visible else 0.0) * lerpf(1.0, 0.3, ai)
 	var env: Environment = refs["env"]
-	env.ambient_light_energy = 0.34 * (0.45 + 0.55 * keep)
+	env.ambient_light_color = Color("1c2547").lerp(Color("b9cbe8"), ai)
+	env.ambient_light_energy = lerpf(0.34, 0.95, ai) * (0.45 + 0.55 * keep)
+	env.volumetric_fog_density = lerpf(0.006, 0.0012, ai)
+	env.volumetric_fog_albedo = Color("5d6a96").lerp(Color("dfe8ff"), ai)
+	env.background_color = Color("05060d").lerp(Color("cfdcf0"), ai)
 	var moon: DirectionalLight3D = refs["moon"]
-	moon.light_energy = 2.4 * (0.5 + 0.5 * keep)
+	moon.light_color = MOON.lerp(Color("fff6ee"), ai)
+	moon.light_energy = lerpf(2.4, 2.0, ai) * (0.5 + 0.5 * keep)
 	for l: OmniLight3D in refs["monitor_lights"]:
-		l.light_energy = 1.1 * (0.35 + 0.65 * keep) * power
+		l.light_energy = 1.1 * (0.35 + 0.65 * keep) * power * (1.0 - 0.6 * ai)
 	for l: OmniLight3D in refs.get("lamps", []):
-		l.light_energy = 2.2 * (0.5 + 0.5 * keep)
+		l.light_energy = 2.2 * (0.5 + 0.5 * keep) * (1.0 - ai)

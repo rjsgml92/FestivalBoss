@@ -45,6 +45,8 @@ var time := 0.0
 var shake := 0.0
 var camera_home := Transform3D.IDENTITY
 var fx: Node
+## Camera override set by the effects director: (center x, center y, ortho size); z 0 = off.
+var cine := Vector3.ZERO
 
 static func to_3d(p: Vector2, height: float = 0.0) -> Vector3:
 	return Vector3((p.x - CENTER.x) * S, height, (p.y - CENTER.y) * S * DEPTH)
@@ -233,7 +235,14 @@ func _process(delta: float) -> void:
 	if arena.intro_left > 0.0:
 		intro_age = arena.INTRO_DURATION - arena.intro_left
 	room["boot"] = intro_age
+	room["ai"] = _ai_reveal()
+	RenderingServer.global_shader_parameter_set("ai_wipe", room["ai"])
+	if arena.boss.state == BossController.State.TRANSITION or room["ai"] <= 0.0:
+		RenderingServer.global_shader_parameter_set("ai_origin", to_3d(arena.boss.position, 0.0))
 	Classroom.animate(room, arena, time, delta)
+	var ai: float = room["ai"]
+	grade.set_shader_parameter("vignette", lerpf(0.42, 0.22, ai))
+	grade.set_shader_parameter("shadow_tone", Vector3(0.05, 0.07, 0.16).lerp(Vector3(0.12, 0.16, 0.26), ai))
 	shake = move_toward(shake, 0.0, delta * 2.6)
 	var t := camera_home
 	var size := WORLD_SIZE.y * S
@@ -242,11 +251,24 @@ func _process(delta: float) -> void:
 		size = shot.z
 		var center := Vector2(shot.x, shot.y) - WORLD_SIZE * 0.5
 		t.origin += t.basis.x * center.x * S - t.basis.y * center.y * S
+	elif cine.z > 0.0:
+		size = cine.z
+		var center := Vector2(cine.x, cine.y) - WORLD_SIZE * 0.5
+		t.origin += t.basis.x * center.x * S - t.basis.y * center.y * S
 	camera.size = size
 	if shake > 0.0:
 		var wobble := Vector3(sin(time * 71.0), cos(time * 63.0), 0.0) * shake * 0.09 * size / (WORLD_SIZE.y * S)
 		t.origin += t.basis * wobble
 	camera.transform = t
+
+## How far the white AI room has replaced the night lab, on the same clock as the 2D room.
+func _ai_reveal() -> float:
+	var boss: BossController = arena.boss
+	if boss.phase != 2:
+		return 0.0
+	if boss.state == BossController.State.TRANSITION:
+		return smoothstep(arena.DOMAIN_PULSE, 5.26, boss.TRANSITION_TIME - boss.state_timer)
+	return 1.0
 
 ## Opening camera: (screen center x, y in world pixels, orthographic size in meters).
 func _intro_shot(age: float) -> Vector3:

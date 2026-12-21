@@ -42,6 +42,9 @@ var player_white := 0.0
 var boss_white := 0.0
 var beam_was_active := false
 var intro_seen := -1.0
+var domain_seen := -1.0
+var core_light: OmniLight3D
+var ring_lights: Array[OmniLight3D] = []
 
 func setup(owner_stage: Node, view: SubViewport) -> void:
 	stage = owner_stage
@@ -81,6 +84,19 @@ func setup(owner_stage: Node, view: SubViewport) -> void:
 	wall_hit.one_shot = false
 	wall_hit.explosiveness = 0.0
 	motes = _mote_emitter()
+	core_light = OmniLight3D.new()
+	core_light.light_color = Color(1.0, 0.1, 0.3)
+	core_light.visible = false
+	core_light.shadow_enabled = true
+	root.add_child(core_light)
+	for i in 10:
+		var r := OmniLight3D.new()
+		r.light_color = Color(1.0, 0.25, 0.4)
+		r.omni_range = 2.4
+		r.visible = false
+		root.add_child(r)
+		ring_lights.append(r)
+	_prewarm()
 	boss.state_changed.connect(_on_boss_state)
 	boss.attack_sound.connect(_on_attack_cue)
 	boss.cut_started.connect(_on_cut)
@@ -89,6 +105,16 @@ func setup(owner_stage: Node, view: SubViewport) -> void:
 	boss.fix_applied.connect(_on_fix)
 	player.damaged.connect(_on_player_damaged)
 	player.parry_succeeded.connect(_on_parry)
+
+## Fire every emitter once out of sight so particle shaders compile during loading,
+## not on the first hit.
+func _prewarm() -> void:
+	var hidden := Vector3(0, -20, 0)
+	for p in sparks + heavy + smokes + [wall_hit, motes]:
+		p.position = hidden
+		p.restart()
+	wall_hit.emitting = false
+	motes.emitting = false
 
 ## A 3D point that is drawn at screen point `q` and stands above the floor row `ground_y`.
 func at(q: Vector2, ground_y: float) -> Vector3:
@@ -351,6 +377,7 @@ func _process(delta: float) -> void:
 			if slot.life <= 0.0:
 				l.visible = false
 	_intro_beats()
+	var domain_dim := _domain(delta)
 	var lens := boss.current_pattern != null and boss.current_pattern.pattern_id == &"glasses_beam"
 	var charging := lens and boss.state == BossController.State.TELEGRAPH
 	var firing := lens and boss.state == BossController.State.ACTIVE
@@ -359,9 +386,10 @@ func _process(delta: float) -> void:
 	eye_light.visible = charge > 0.0
 	eye_light.position = eyes + Vector3(0, -0.4, 0.5)
 	eye_light.light_energy = (0.5 + charge * charge * 4.0) * (1.0 + 0.25 * sin(stage.time * 40.0)) if charging else 5.0
-	motes.emitting = charging and charge < 0.92
-	motes.position = eyes
-	var target_dim := 0.55 if charging or firing else 0.0
+	if domain_seen < 0.0:
+		motes.emitting = charging and charge < 0.92
+		motes.position = eyes
+	var target_dim := maxf(0.55 if charging or firing else 0.0, domain_dim)
 	dim = move_toward(dim, target_dim, delta * (3.0 if target_dim > dim else 1.2))
 	boss_red = move_toward(boss_red, charge, delta * 6.0)
 	var origin := boss.get_glasses_pos()
@@ -397,6 +425,82 @@ func _process(delta: float) -> void:
 	stage.room["dim"] = dim
 	_tint(boss, Color(1, 1, 1).lerp(Color(1.25, 0.55, 0.6), boss_red * 0.7), Color("ff3050").lerp(Color("8ff0ff"), 1.0 - boss_red), boss_white)
 	_tint(player, Color(0.86, 0.9, 1.0).lerp(Color(1.4, 0.45, 0.5), player_red), Color("ff4060") if boss_red > 0.4 else Color("a8c4ff"), player_white)
+
+## Phase-2 domain expansion, on the boss TRANSITION clock (arena DOMAIN_PULSE = 3.94):
+## knock-down, lines, blackout while red energy gathers and the camera pushes in, then the
+## shockwave rolls out with a flash while the room turns into the white AI room.
+## Returns how dark the room should be.
+func _domain(delta: float) -> float:
+	var pulse: float = arena.DOMAIN_PULSE
+	if boss.state != BossController.State.TRANSITION:
+		if domain_seen >= 0.0:
+			domain_seen = -1.0
+			core_light.visible = false
+			for r in ring_lights:
+				r.visible = false
+			stage.cine = Vector3.ZERO
+			var pm: ParticleProcessMaterial = motes.process_material
+			pm.emission_sphere_radius = 1.3
+		return 0.0
+	var t := boss.TRANSITION_TIME - boss.state_timer
+	var body := at(boss.get_body_center(), boss.position.y)
+	var head := boss.position + Vector2(0, -100)
+	if domain_seen < 0.0 and t < 0.5:
+		flash = maxf(flash, 0.3)
+		aberration = maxf(aberration, 1.2)
+		kick(1.0)
+		burst(body, WHITE, true)
+		burst(body, MINT, true)
+		light(body, WHITE, 10.0, 6.0, 0.5)
+		domain_seen = 0.0
+	if domain_seen < 0.82 and t >= 0.82:
+		kick(0.5)
+		for i in 3:
+			puff(stage.to_3d(boss.position + Vector2(-66 + i * 40, 0), 0.1), 0.7)
+	var gather := smoothstep(2.52, 3.87, t) * (1.0 - smoothstep(pulse, pulse + 0.1, t))
+	core_light.visible = gather > 0.0
+	core_light.position = body + Vector3(0, 0.1, 0.5)
+	core_light.light_energy = gather * gather * 14.0 * (1.0 + 0.2 * sin(stage.time * 30.0))
+	core_light.omni_range = 2.0 + gather * 5.0
+	var pm: ParticleProcessMaterial = motes.process_material
+	pm.emission_sphere_radius = 3.2
+	motes.position = body
+	motes.emitting = t > 2.55 and t < pulse - 0.1
+	boss_red = maxf(boss_red, gather)
+	danger = maxf(danger, gather * 0.6)
+	if t < pulse:
+		# Push in on the teacher while the energy gathers.
+		var push := smoothstep(2.52, pulse, t)
+		push = push * push
+		var full := Vector3(960, 540, 10.8)
+		stage.cine = full.lerp(Vector3(head.x, head.y + 40.0, 6.4), push) if push > 0.0 else Vector3.ZERO
+	else:
+		# Snap back wide with an overshoot as the wave leaves.
+		var u := t - pulse
+		var settle := smoothstep(0.0, 0.55, u)
+		stage.cine = Vector3(960, 540, 10.8 * (1.0 + 0.09 * (1.0 - settle))) if settle < 1.0 else Vector3.ZERO
+	if domain_seen < pulse and t >= pulse:
+		flash = maxf(flash, 0.65)
+		aberration = maxf(aberration, 1.8)
+		danger = 1.0
+		kick(1.5)
+		burst(body, RED, true)
+		burst(body, WHITE, true)
+		light(body, WHITE, 16.0, 9.0, 0.6)
+	var wave := t - pulse
+	for i in ring_lights.size():
+		var r := ring_lights[i]
+		r.visible = wave > 0.0 and wave < 1.3
+		if r.visible:
+			var dir := Vector2.from_angle(i * TAU / ring_lights.size() + 0.3)
+			var reach: float = wave * arena.DOMAIN_SPEED
+			var q: Vector2 = boss.position + dir * Vector2(1.0, 0.66) * reach
+			r.position = stage.to_3d(q, 0.4)
+			r.light_energy = 6.0 * (1.0 - smoothstep(0.1, 1.3, wave))
+	domain_seen = t
+	if t < 2.4:
+		return 0.0
+	return 0.9 * smoothstep(2.4, 3.0, t) * (1.0 - smoothstep(pulse, pulse + 0.25, t))
 
 ## One-shot beats of the opening: the glasses catch the light, then the title slams in.
 func _intro_beats() -> void:

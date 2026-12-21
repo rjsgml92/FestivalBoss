@@ -419,3 +419,14 @@ toggle_audio={
 
 textures/canvas_textures/default_texture_filter=0
 renderer/rendering_method="forward_plus"
+
+[shader_globals]
+
+ai_wipe={
+"type": "float",
+"value": 0.0
+}
+ai_origin={
+"type": "vec3",
+"value": Vector3(0, 0, 0)
+}
