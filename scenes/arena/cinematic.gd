@@ -1,0 +1,133 @@
+extends RefCounted
+## Replace the portrait paths here when the new art is available.
+const TEACHER := preload("res://assets/sprites/instructor_portrait.png")
+const DOMAIN_TEACHER := TEACHER
+const STUDENT := preload("res://assets/sprites/duelist.png")
+const FONT := preload("res://assets/fonts/Galmuri11-Bold.ttf")
+const INK := Color("100d21")
+const RED := Color("ff365b")
+const CREAM := Color("fff2dc")
+const MINT := Color("60ffe3")
+
+static func line_text(c: CanvasItem, at: Vector2, words: String, size: int, color: Color) -> void:
+	c.draw_string_outline(FONT,at,words,HORIZONTAL_ALIGNMENT_LEFT,-1,size,10,INK)
+	c.draw_string(FONT,at,words,HORIZONTAL_ALIGNMENT_LEFT,-1,size,color)
+
+static func bars(c: CanvasItem, strength: float, now: float, tone: Color) -> void:
+	for i in 37:
+		var row := fposmod(i*69.0 + 15.0 * floor(now*24.0),1080.0)
+		var x := fposmod(i*383.0 + now*(450 + i*64),2120.0)-190.0
+		var width := 45.0 + (i*127)%299
+		c.draw_rect(Rect2(x,row,width,3+(i%4)*3),Color(tone,strength*(0.22+(i%3)*0.21)))
+
+static func portrait_panel(c: CanvasItem, portrait: Texture2D, progress: float, now: float, title: String, subtitle: String, dual: bool) -> void:
+	var visible := smoothstep(0,0.18,progress)*(1.0-smoothstep(0.80,1.0,progress))
+	var slide := (1.0-visible)*1020
+	c.draw_rect(Rect2(0,0,1920,1080),Color(INK,visible*0.82))
+	var panel := PackedVector2Array([Vector2(747+slide,196),Vector2(1920+slide,96),Vector2(1920+slide,926),Vector2(479+slide,974)])
+	c.draw_colored_polygon(panel,Color("48152f"))
+	c.draw_polyline(panel,RED,10)
+	for i in 23:
+		var y := 216.0+i*29.0
+		var shift := fposmod(i*147.0+now*1130,480)
+		c.draw_line(Vector2(952-shift+slide,y),Vector2(1950+slide,y-63),Color(RED,visible*(0.13+0.14*(i%3))),4+(i%3)*5)
+	var portrait_box := Rect2(1022+slide,48,878,878)
+	c.draw_texture_rect(portrait,Rect2(portrait_box.position+Vector2(16,4),portrait_box.size),false,Color(RED,visible*0.67))
+	c.draw_texture_rect(portrait,portrait_box,false,Color(Color.WHITE,visible))
+	if dual:
+		var student_box := Rect2(90-slide,355,470,470)
+		c.draw_texture_rect_region(STUDENT,student_box,Rect2(0,0,48,48),Color(Color.WHITE,visible))
+	bars(c,visible*(0.23+0.20*pow(absf(sin(now*24)),12)),now,CREAM)
+	if visible > 0.48:
+		line_text(c,Vector2(155,261) if dual else Vector2(138,458),subtitle,32,MINT if dual else RED)
+		line_text(c,Vector2(142,345) if dual else Vector2(131,563),title,62 if dual else 86,CREAM)
+
+static func intro(c: CanvasItem, age: float, duration: float) -> void:
+	portrait_panel(c,TEACHER,age/duration,age,"정보실의 절대자","FESTIVAL BOSS   /   CHALLENGE",true)
+
+static func domain(c: CanvasItem, elapsed: float, pulse: float, _body: Vector2) -> void:
+	if elapsed > 0.98 and elapsed < 3.23:
+		var alpha := smoothstep(0.98,1.18,elapsed)*(1.0-smoothstep(3.02,3.23,elapsed))
+		c.draw_rect(Rect2(340,735,1240,160),Color(INK,alpha*0.93))
+		c.draw_rect(Rect2(340,735,7,160),Color(RED,alpha))
+		line_text(c,Vector2(392,786),"정보실의 절대자",27,Color(RED,alpha))
+		var words := "으윽… 제법이구나." if elapsed < 2.08 else "그럼, 지금부터는 실전이다."
+		line_text(c,Vector2(390,856),words,45,Color(CREAM,alpha))
+	elif elapsed >= 3.25 and elapsed < pulse+0.78:
+		var alpha := smoothstep(3.25,3.62,elapsed)*(1.0-smoothstep(pulse+0.33,pulse+0.78,elapsed))
+		var x := 1920.0-824.0*alpha
+		c.draw_colored_polygon(PackedVector2Array([Vector2(x+120,115),Vector2(x+824,115),Vector2(x+824,280),Vector2(x,280)]),Color(INK,alpha*0.94))
+		c.draw_line(Vector2(x,279),Vector2(1920,279),Color(RED,alpha),7)
+		var size := DOMAIN_TEACHER.get_size()
+		var src := Rect2(size*Vector2(0.27,0.26),size*Vector2(0.49,0.23))
+		c.draw_texture_rect_region(DOMAIN_TEACHER,Rect2(x+416,119,367,156),src,Color(Color.WHITE,alpha))
+		if alpha>0.5:
+			line_text(c,Vector2(x+123,174),"SYSTEM OVERRIDE",25,Color(RED,alpha))
+			line_text(c,Vector2(x+93,240),"영역 전개",63,Color(CREAM,alpha))
+
+static func domain_world(c: CanvasItem, origin: Vector2, elapsed: float, pulse: float, speed: float) -> void:
+	var plane := Vector2(1.0,0.66)
+	var core := origin + Vector2(0,-87)
+	if elapsed < 0.98:
+		var land := elapsed-0.80
+		if land>0:
+			var life := clampf(land/0.18,0,1)
+			for n in 12:
+				var angle := n*TAU/12
+				var dir := Vector2.from_angle(angle)
+				var at := origin+Vector2(-66,0)+dir*plane*(24+life*71)
+				BladeFX.shard(c,at,dir,16*(1-life),4,Color("eaa896",1-life))
+		return
+	if elapsed < pulse:
+		var charge := smoothstep(2.63,3.83,elapsed)
+		if charge<=0: return
+		c.draw_circle(core,39+30*charge,Color(RED,0.12*charge),28)
+		c.draw_circle(core,15+16*charge,Color("ff146b",0.66*charge),20)
+		for i in 42:
+			var phase := fposmod(elapsed*(0.89+(i%3)*0.11)+float((i*31)%77)/77.0,1.0)
+			var angle := i*2.39996+phase*0.89
+			var dir := Vector2.from_angle(angle)
+			var radius := 24+690*(1.0-phase)*(1.0-phase)
+			var at := core+dir*plane*radius
+			var alpha := charge*sin(PI*phase)
+			var width := float(3+i%4)
+			c.draw_rect(Rect2(at,Vector2(14+i%3*9,width)),Color(RED if i%3==0 else Color("ff929c"),alpha*0.65))
+			BladeFX.shard(c,at,dir,12+34*phase,width,Color(CREAM if i%5==0 else RED,alpha))
+		for i in 5:
+			var f := fposmod(elapsed*0.95+i/5.0,1.0)
+			var radius := lerpf(243,41,f)
+			var a := elapsed*2.2+i*1.37
+			var points := PackedVector2Array()
+			for j in 17:
+				points.append(core+Vector2.from_angle(a+j*0.105)*plane*radius)
+			c.draw_polyline(points,Color(RED,charge*(1.0-f)*0.67),11)
+			c.draw_polyline(points,Color(CREAM,charge*(1.0-f)*0.79),3)
+		BladeFX.glint(c,core,Vector2.RIGHT,18+33*charge,RED,charge)
+		return
+	var u := elapsed-pulse
+	var power := 1.0-smoothstep(0.12,1.30,u)
+	if power<=0: return
+	var radius := maxf(19.0,u*speed)
+	# The leading ellipse uses the same speed and floor projection as the player push.
+	for i in 5:
+		var wide := PackedVector2Array()
+		var narrow := PackedVector2Array()
+		var r := maxf(9.0,radius-i*24.0)
+		for n in 97:
+			var a := n*TAU/96
+			var ray := Vector2.from_angle(a)
+			wide.append(origin+ray*plane*r)
+			narrow.append(origin+ray*plane*(r-18.0+sin(a*17-u*10)*11.0*power))
+		c.draw_polyline(wide,Color("581732",power*0.48),28-i*4)
+		c.draw_polyline(narrow,Color(RED,power*(0.73-i*0.12)),11-i)
+		c.draw_polyline(wide,Color(CREAM if i<2 else Color("ff7f98"),power*(0.94-i*0.12)),6-i)
+	for i in 69:
+		var dir := Vector2.from_angle(i*2.39996)
+		var end := origin + dir*plane*(radius*(0.52+(i%25)*0.018))
+		var length := (27+(i*51)%92)*power
+		BladeFX.shard(c,end,dir,length,4+(i%3)*2,Color(RED if i%3 else CREAM,power*0.85))
+		if i%3==0:
+			c.draw_rect(Rect2(end,Vector2(8,5)),Color(INK,power))
+	if u<0.37:
+		var flare := (1.0-u/0.37)
+		BladeFX.glint(c,core,Vector2.UP,98*flare+20,RED,flare)

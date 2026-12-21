@@ -9,6 +9,9 @@ enum State {
 	DEFEATED,
 }
 
+signal dash_started
+signal dash_ready
+signal healed(amount: int, previous_hp: int)
 signal hp_changed(current_hp: int, max_hp: int)
 signal damaged(amount: int, action_id: int)
 signal defeated()
@@ -31,10 +34,16 @@ const PARRY_WINDOW_DURATION: float = 0.095
 const PARRY_COOLDOWN: float = 0.58
 const PARRY_RADIUS: float = 42.0
 const PARRY_GRACE_DURATION: float = 0.04
+const PARRY_MOVE_SPEED := MOVE_SPEED * 0.45
 
 const HURTBOX_RADIUS: float = 27.0
-const ARENA_MIN := Vector2(78.0, 102.0)
-const ARENA_MAX := Vector2(1842.0, 990.0)
+const ARENA_MIN := Vector2(158.0, 244.0)
+const ARENA_MAX := Vector2(1762.0, 960.0)
+const SLASH_DURATION := 0.16
+const SHEET := preload("res://assets/sprites/duelist.png")
+var anim_time := 0.0
+var cinematic_lean := 0.0
+var obstacle: CharacterBody2D
 
 var state: int = State.MOVE
 var hp: int = MAX_HP
@@ -55,17 +64,22 @@ const KNOCKBACK_DECAY: float = 6.5
 var slash_timer: float = 0.0
 var slash_dir: Vector2 = Vector2.UP
 var next_attack_action_id: int = 1000
+var wait_for_release := false
+# The recorder can supply a virtual cursor without taking over the desktop mouse.
+var read_cursor: Callable = get_global_mouse_position
 var hit_action_ids: Dictionary = {}
 var afterimages: Array[Dictionary] = []
 
 func _ready() -> void:
 	motion_mode = CharacterBody2D.MOTION_MODE_FLOATING
-	reset_for_round(Vector2(960.0, 774.0))
+	reset_for_round(global_position)
 
 func reset_for_round(spawn_pos: Vector2) -> void:
 	global_position = spawn_pos
 	velocity = Vector2.ZERO
 	state = State.MOVE
+	anim_time = 0
+	cinematic_lean = 0.0
 	hp = MAX_HP
 	facing = Vector2.UP
 	dash_dir = Vector2.UP
@@ -80,6 +94,7 @@ func reset_for_round(spawn_pos: Vector2) -> void:
 	knockback_velocity = Vector2.ZERO
 	slash_timer = 0.0
 	next_attack_action_id = 1000
+	wait_for_release = Input.is_action_pressed("attack") or Input.is_action_just_pressed("attack")
 	hit_action_ids.clear()
 	afterimages.clear()
 	hp_changed.emit(hp, MAX_HP)
@@ -91,7 +106,10 @@ func set_controls_enabled(enabled: bool) -> void:
 		velocity = Vector2.ZERO
 
 func _physics_process(delta: float) -> void:
+	var was_charging := dash_cooldown_timer > 0.0
 	dash_cooldown_timer = maxf(0.0, dash_cooldown_timer - delta)
+	if was_charging and dash_cooldown_timer <= 0.0 and controls_enabled and state != State.DEFEATED:
+		dash_ready.emit()
 	attack_cooldown_timer = maxf(0.0, attack_cooldown_timer - delta)
 	parry_cooldown_timer = maxf(0.0, parry_cooldown_timer - delta)
 	parry_grace_timer = maxf(0.0, parry_grace_timer - delta)
@@ -105,7 +123,18 @@ func _physics_process(delta: float) -> void:
 		queue_redraw()
 		return
 
+	anim_time += delta
+	if not Input.is_action_pressed("attack") and not Input.is_action_just_pressed("attack"):
+		wait_for_release = false
 	var move_input := _get_move_input()
+	if state == State.DASH and state_timer <= 0.0:
+		state = State.MOVE
+	# Defensive input takes precedence while holding the attack button.
+	if state == State.ATTACK and (
+			(Input.is_action_just_pressed("dodge") and dash_cooldown_timer <= 0.0)
+			or (Input.is_action_just_pressed("parry") and can_start_parry())):
+		slash_timer = 0.0
+		state = State.MOVE
 	if move_input != Vector2.ZERO and state == State.MOVE:
 		facing = move_input
 
@@ -113,20 +142,14 @@ func _physics_process(delta: float) -> void:
 		State.MOVE:
 			if Input.is_action_just_pressed("dodge") and dash_cooldown_timer <= 0.0:
 				_start_dash(move_input)
-			elif Input.is_action_just_pressed("parry") and parry_cooldown_timer <= 0.0:
+			elif Input.is_action_just_pressed("parry") and can_start_parry():
 				_start_parry()
-			elif Input.is_action_just_pressed("attack") and attack_cooldown_timer <= 0.0:
+			elif not wait_for_release and attack_cooldown_timer <= 0.0 and (
+					Input.is_action_just_pressed("attack") or Input.is_action_pressed("attack")):
 				_start_attack()
 			else:
 				velocity = move_input * MOVE_SPEED
 				global_position += velocity * delta
-		State.DASH:
-			state_timer -= delta
-			velocity = dash_dir * DASH_SPEED
-			global_position += velocity * delta
-			afterimages.append({"pos": global_position, "alpha": 0.72})
-			if state_timer <= 0.0:
-				state = State.MOVE
 		State.ATTACK:
 			state_timer -= delta
 			velocity = move_input * (MOVE_SPEED * 0.55)
@@ -135,19 +158,40 @@ func _physics_process(delta: float) -> void:
 				state = State.MOVE
 		State.PARRY:
 			state_timer -= delta
-			velocity = move_input * (MOVE_SPEED * 0.45)
+			velocity = move_input * PARRY_MOVE_SPEED
 			global_position += velocity * delta
 			if state_timer <= 0.0:
 				state = State.MOVE
 
+	# Move on the input tick. Stay invulnerable through the last moving tick as well.
+	if state == State.DASH:
+		state_timer -= delta
+		velocity = dash_dir * DASH_SPEED
+		global_position += velocity * delta
 	if knockback_velocity.length_squared() > 4.0:
 		global_position += knockback_velocity * delta
 		knockback_velocity = knockback_velocity.move_toward(Vector2.ZERO, knockback_velocity.length() * KNOCKBACK_DECAY * delta)
 	else:
 		knockback_velocity = Vector2.ZERO
 
-	global_position = global_position.clamp(ARENA_MIN, ARENA_MAX)
+	global_position = constrained_feet(global_position, state == State.DASH and state_timer > 0.0)
+	if state == State.DASH:
+		afterimages.append({"pos": global_position, "alpha": 0.72})
 	queue_redraw()
+
+func constrained_feet(feet: Vector2, crossing: bool = false) -> Vector2:
+	# A charging teacher is an attack, not a wall pushing the player out of its own path.
+	if obstacle is BossController and obstacle.charging():
+		crossing = true
+	if obstacle and not crossing:
+		var separation := feet - obstacle.global_position
+		if separation.length_squared() < 94.0 * 94.0:
+			var normal := separation.normalized() if separation.length_squared() > 0.01 else dash_dir
+			feet = obstacle.global_position + 94.0 * normal
+	return feet.clamp(ARENA_MIN, ARENA_MAX)
+
+func parry_step(delta: float) -> Vector2:
+	return _get_move_input() * PARRY_MOVE_SPEED * delta
 
 func _get_move_input() -> Vector2:
 	var dir := Input.get_vector("move_left", "move_right", "move_up", "move_down")
@@ -156,29 +200,34 @@ func _get_move_input() -> Vector2:
 	return dir
 
 func _start_dash(move_input: Vector2) -> void:
+	slash_timer = 0.0
 	state = State.DASH
 	state_timer = DASH_DURATION
 	dash_cooldown_timer = DASH_COOLDOWN
 	dash_dir = move_input if move_input != Vector2.ZERO else facing
 	facing = dash_dir
+	dash_started.emit()
 
 func _start_attack() -> void:
 	state = State.ATTACK
+	velocity = Vector2.ZERO
 	state_timer = ATTACK_STATE_DURATION
 	attack_cooldown_timer = ATTACK_COOLDOWN
-	var to_mouse := get_global_mouse_position() - get_body_center()
+	var to_mouse: Vector2 = read_cursor.call() - get_body_center()
 	slash_dir = to_mouse.normalized() if to_mouse.length_squared() > 16.0 else facing
 	facing = slash_dir
-	slash_timer = 0.13
+	slash_timer = SLASH_DURATION
 	var action_id := next_attack_action_id
 	next_attack_action_id += 1
 	attack_swing.emit(action_id, get_body_center(), slash_dir, ATTACK_RANGE, ATTACK_HALF_ANGLE_RAD, ATTACK_DAMAGE)
 
 func _start_parry() -> void:
+	slash_timer = 0.0
 	state = State.PARRY
+	velocity = Vector2.ZERO
 	state_timer = PARRY_WINDOW_DURATION
 	parry_cooldown_timer = PARRY_COOLDOWN
-	var to_mouse := get_global_mouse_position() - get_body_center()
+	var to_mouse: Vector2 = read_cursor.call() - get_body_center()
 	if to_mouse.length_squared() > 16.0:
 		facing = to_mouse.normalized()
 
@@ -186,7 +235,7 @@ func trigger_test_attack(aim_direction: Vector2) -> int:
 	var dir := aim_direction.normalized() if aim_direction.length_squared() > 0.0 else Vector2.UP
 	slash_dir = dir
 	facing = dir
-	slash_timer = 0.13
+	slash_timer = SLASH_DURATION
 	var action_id := next_attack_action_id
 	next_attack_action_id += 1
 	attack_swing.emit(action_id, get_body_center(), slash_dir, ATTACK_RANGE, ATTACK_HALF_ANGLE_RAD, ATTACK_DAMAGE)
@@ -200,6 +249,9 @@ func trigger_test_parry() -> void:
 
 func is_invulnerable() -> bool:
 	return state == State.DASH
+
+func can_start_parry() -> bool:
+	return controls_enabled and state in [State.MOVE, State.ATTACK] and parry_cooldown_timer <= 0.0
 
 func is_parrying() -> bool:
 	return (state == State.PARRY and state_timer > 0.0) or parry_grace_timer > 0.0
@@ -233,10 +285,22 @@ func apply_knockback(impulse: Vector2) -> void:
 		return
 	knockback_velocity = impulse
 
+func restore(amount: int) -> int:
+	if state == State.DEFEATED or hp >= MAX_HP or amount <= 0:
+		return 0
+	var gained := mini(MAX_HP - hp, amount)
+	hp += gained
+	hp_changed.emit(hp, MAX_HP)
+	healed.emit(gained, hp-gained)
+	return gained
+
+func was_hit_by(action_id: int) -> bool:
+	return action_id >= 0 and hit_action_ids.has(action_id)
+
 func apply_damage(amount: int, action_id: int) -> bool:
 	if state == State.DEFEATED or amount <= 0:
 		return false
-	if action_id >= 0 and hit_action_ids.has(action_id):
+	if was_hit_by(action_id):
 		return false
 	if is_invulnerable():
 		return false
@@ -260,53 +324,48 @@ func _update_afterimages(delta: float) -> void:
 			afterimages.remove_at(i)
 
 func _draw() -> void:
-	# Dash afterimages
-	for ghost in afterimages:
-		var offset: Vector2 = ghost["pos"] - global_position
-		var a: float = ghost["alpha"]
-		draw_circle(offset + Vector2(0.0, -24.0), 24.0, Color(0.75, 0.98, 1.0, a * 0.55))
-
-	# Shadow at feet origin (0, 0)
-	draw_set_transform(Vector2.ZERO, 0.0, Vector2(1.0, 0.55))
-	draw_circle(Vector2.ZERO, 27.0, Color(0.04, 0.07, 0.14, 0.65))
-	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
-
-	# Basic attack slash arc
+	var row := 1 if absf(facing.x) > 0.6 else (2 if facing.y < 0 else 0)
+	var frame := int(anim_time * 2.4) % 2
+	if velocity.length_squared() > 1:
+		frame = 2 + int(anim_time * 10.0) % 2
+	match state:
+		State.ATTACK: frame = 4
+		State.DASH: frame = 5
+		State.PARRY: frame = 6
 	if slash_timer > 0.0:
-		var t := slash_timer / 0.13
-		var center := Vector2(0.0, -24.0)
-		var base_angle := slash_dir.angle()
-		var pts := PackedVector2Array()
-		pts.append(center)
-		var steps := 16
-		for i in range(steps + 1):
-			var frac := float(i) / float(steps)
-			var ang := base_angle - ATTACK_HALF_ANGLE_RAD + (ATTACK_HALF_ANGLE_RAD * 2.0 * frac)
-			pts.append(center + Vector2.from_angle(ang) * ATTACK_RANGE)
-		draw_colored_polygon(pts, Color(0.45, 0.98, 0.90, 0.28 * t))
-		draw_arc(center, ATTACK_RANGE, base_angle - ATTACK_HALF_ANGLE_RAD, base_angle + ATTACK_HALF_ANGLE_RAD, 20, Color(0.85, 1.0, 0.98, 0.92 * t), 8.0)
-
-	# Parry shield ring
-	if is_parrying():
-		var ring_center := Vector2(0.0, -24.0)
-		draw_circle(ring_center, PARRY_RADIUS, Color(1.0, 0.88, 0.35, 0.18))
-		draw_arc(ring_center, PARRY_RADIUS, 0.0, TAU, 36, Color(1.0, 0.92, 0.42, 0.95), 6.0)
-	elif parry_flash_timer > 0.0:
-		var ratio := parry_flash_timer / 0.26
-		draw_arc(Vector2(0.0, -24.0), PARRY_RADIUS + (1.0 - ratio) * 54.0, 0.0, TAU, 36, Color(0.45, 1.0, 0.85, ratio), 7.0)
-
-	# Character body (1920x1080 crisp 3/4 silhouette)
-	var body_color := Color("62f7db")
-	if state == State.DEFEATED:
-		body_color = Color("5a677d")
-	elif hurt_flash_timer > 0.0:
-		body_color = Color("ff5d73")
-	elif state == State.DASH:
-		body_color = Color.WHITE
-	elif state == State.PARRY:
-		body_color = Color("ffe670")
-
-	draw_rect(Rect2(-18, -45, 36, 42), body_color)
-	draw_rect(Rect2(-15, -60, 30, 21), Color("e6f4ff") if hurt_flash_timer <= 0.0 else Color("ff9fb0"))
-	var look := facing.normalized() * 9.0
-	draw_rect(Rect2(look.x - 6.0, -54.0 + look.y * 0.5, 12.0, 6.0), Color("101729"))
+		frame = [4,8,9][posmod(next_attack_action_id-1001,3)]
+	if absf(cinematic_lean)>0.04:
+		frame = 7
+	if hurt_flash_timer > 0.0 or state == State.DEFEATED:
+		frame = 7
+	var flip := -1.0 if facing.x < -0.10 else 1.0
+	var source := Rect2(frame*48, row*48, 48,48)
+	if not afterimages.is_empty():
+		var tail: Vector2 = afterimages[0].pos - global_position
+		BladeFX.jet(self,Vector2(0,-44),dash_dir,tail.length(),false)
+	draw_set_transform(Vector2.ZERO, 0, Vector2(1,0.44))
+	draw_circle(Vector2.ZERO, 46, Color("0c1539a8"))
+	draw_arc(Vector2.ZERO, 42, 0, TAU, 28, Color("48fce4"), 5)
+	draw_set_transform(Vector2.ZERO)
+	var overhead := slash_timer>0 and slash_dir.y < -0.62
+	if overhead:
+		BladeFX.draw_student(self,flip)
+	var attack_lean := cinematic_lean*0.22
+	var follow := Vector2.ZERO
+	if slash_timer > 0.0:
+		var u := 1.0-slash_timer/SLASH_DURATION
+		attack_lean = flip*slash_dir.x*0.14*sin(PI*(0.24+u*0.76))
+		var variant := posmod(next_attack_action_id-1001,3)
+		var reach := 16.0 if variant == 2 else 8.0
+		follow = slash_dir*reach*sin(PI*(0.25+u*0.75))
+		if variant == 1:
+			attack_lean *= -1.0
+		elif variant == 2:
+			follow.y += 7.0*sin(PI*u)
+	draw_set_transform(follow,attack_lean,Vector2(flip,1))
+	draw_texture_rect_region(SHEET, Rect2(-72,-132,144,144), source,
+			Color("ff7570") if hurt_flash_timer > 0 else Color.WHITE)
+	draw_set_transform(Vector2.ZERO)
+	if not overhead:
+		BladeFX.draw_student(self,flip)
+	draw_rect(Rect2(-6,-6,12,12), Color.WHITE)
