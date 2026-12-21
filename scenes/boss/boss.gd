@@ -17,6 +17,7 @@ signal state_changed(new_state: int, pattern_name: String, hint_text: String)
 signal damaged(amount: int, action_id: int)
 signal stunned(duration: float)
 signal code_parried(world_pos: Vector2)
+signal reflected_hit
 signal damage_player_requested(amount: int, action_id: int, source_pattern: StringName)
 signal defeated()
 
@@ -24,7 +25,7 @@ signal phase_changed(number: int)
 signal fix_applied(from: Vector2, amount: int)
 
 const BOSS_DISPLAY_NAME: String = "정보실의 절대자"
-const MAX_HP: int = 7360
+const MAX_HP: int = 6400
 const PHASE_THRESHOLD := MAX_HP / 2
 const TRANSITION_TIME := 5.55
 const SHEET := preload("res://assets/sprites/instructor.png")
@@ -715,6 +716,7 @@ func _update_code_projectiles(delta: float) -> void:
 			proj["vel"] = vel
 			if pos.distance_to(get_body_center()) <= HURTBOX_RADIUS + CODE_RADIUS:
 				if phase == 2:
+					reflected_hit.emit()
 					apply_damage(REFLECT_DAMAGE,-1)
 					if state == State.DEFEATED:
 						return

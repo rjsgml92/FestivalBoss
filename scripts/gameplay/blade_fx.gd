@@ -121,15 +121,20 @@ static func draw_student(c: PlayerController,flip: float) -> void:
 	var length := 92.0
 	var active := c.slash_timer>0.0
 	if active:
-		var side := 1 if c.next_attack_action_id%2 == 1 else -1
+		var variant := posmod(c.next_attack_action_id-1001,3)
+		var side := -1 if variant == 1 else 1
 		var u := 1.0-c.slash_timer/c.SLASH_DURATION
 		var from := c.slash_dir.angle()-side*c.ATTACK_HALF_ANGLE_RAD
 		var turn := 0.43 + 0.57*smoothstep(0.0,0.71,u)
+		if variant == 2:
+			turn = 0.48 + 0.52*smoothstep(0.0,0.58,u)
 		var angle := from+2*c.ATTACK_HALF_ANGLE_RAD*side*turn
 		axis = Vector2.from_angle(angle)
 		sweep(c,point,from,angle,c.ATTACK_RANGE,u)
 		# The hand crosses the body, then the blade follows through beyond the wrist.
 		hand = Vector2(0,-36)+Vector2(axis.x*49,axis.y*30)
+		if variant == 2:
+			hand += c.slash_dir*(11.0*sin(PI*smoothstep(0,1,u)))
 		length = lerpf(hand.distance_to(point+axis*(c.ATTACK_RANGE-12)),120.0,smoothstep(0.57,1.0,u))
 		axis = hand.direction_to(point+axis*(c.ATTACK_RANGE-10))
 	elif c.state == PlayerController.State.DASH:
@@ -217,6 +222,10 @@ static func teacher_arm(c: CanvasItem,body: Vector2,rush: RedShift,live: bool,t:
 static func laser(c: CanvasItem,o: Vector2,v: Vector2,len: float,r: float,t: float) -> void:
 	var side := v.orthogonal()
 	var end := o+v*len
+	var swell := 0.5 + 0.5*sin(t*TAU*6)
+	for i in 5:
+		var w := r*(5.4-i*0.46)+12*swell
+		c.draw_line(o+v*32,end,Color("ff3150",(0.035+0.022*swell)),w)
 	for i in 4:
 		c.draw_line(o,end,Color(FIRE,0.068),r*(4.2-0.53*i))
 	c.draw_line(o+v*29,end,Color("671131"),2*r)

@@ -39,6 +39,9 @@ static func floor_marks(c: CanvasItem, b: BossController) -> void:
 	match b.current_pattern.pattern_id:
 		&"red_shift":
 			_rush_floor(c,b.rush,t,live)
+			if live and b.rush.age < RedShift.RUN:
+				var foot := b.rush.at(b.rush.age)
+				BladeFX.jet(c,foot,b.rush.direction,minf(b.rush.age*840,170),true)
 		&"red_compile":
 			_compile_lanes(c,b,t,live)
 		&"glasses_beam":
@@ -85,7 +88,12 @@ static func floor_marks(c: CanvasItem, b: BossController) -> void:
 					for rect in zone.rects:
 						_tile(c,rect,ratio,active_pass)
 		&"mic_shockwave":
-			_ring(c, b.get_body_center(), b.MIC_AOE_RADIUS, t, live)
+			var center := b.get_body_center()
+			_ring(c,center,b.MIC_AOE_RADIUS,t,live)
+			if live:
+				var radius := b.MIC_AOE_RADIUS*smoothstep(0,0.92,t)
+				for i in 3:
+					c.draw_arc(center,maxf(7,radius-i*17),0,TAU,48,Color(AMBER if i==0 else RED,(1.0-t)*0.68),8-i*2)
 		&"matrix_cross":
 			for lane in b.cross_lanes:
 				c.draw_rect(lane,Color("ed124c9c") if live else Color(0.92,0.05,0.16,0.15+0.2*t))
@@ -108,6 +116,14 @@ static func floor_marks(c: CanvasItem, b: BossController) -> void:
 			for point in b.drop_points:
 				_ring(c,point,b.current_pattern.radius,t,live)
 			_falling_blocks(c,b,t,live)
+			if live:
+				for point: Vector2 in b.drop_points:
+					for i in 8:
+						var axis := Vector2.from_angle(i*TAU/8.0)
+						var start := point+axis*(15.0+t*34.0)
+						var turn := start+axis.rotated(0.22*sin(i))*35.0
+						var end := turn+axis*(12.0+t*16.0)
+						c.draw_polyline(PackedVector2Array([start,turn,end]),Color("5a2b41",(1.0-t)*0.72),5)
 
 static func _falling_blocks(c: CanvasItem, b: BossController, t: float, live: bool) -> void:
 	for point in b.drop_points:
@@ -176,7 +192,12 @@ static func upper(c: CanvasItem,b: BossController) -> void:
 			if live:
 				var dir := Vector2.from_angle(b.beam_current_angle)
 				BladeFX.laser(c,origin,dir,b.BEAM_LENGTH,b.BEAM_HALF_WIDTH,t)
-			BladeFX.glint(c,origin+Vector2(22,0),Vector2.RIGHT,19 if live else 11+13*t,RED)
+			var power := 1.0 if live else smoothstep(0.10,0.95,t)
+			for i in 5:
+				c.draw_circle(origin+Vector2(0,8),64-i*8,Color(RED,power*0.043),22)
+			for side: int in [-1,1]:
+				var lens := origin+Vector2(side*16,0)
+				BladeFX.glint(c,lens,Vector2.RIGHT,12+8*power,RED,0.42+0.44*power)
 		&"code_transmission":
 			for proj in b.code_projectiles:
 				var pos: Vector2 = proj.pos
@@ -242,6 +263,7 @@ static func _rush_cut(c: CanvasItem, rush: RedShift, t: float, live: bool, body:
 	BladeFX.teacher_arm(c,body,rush,live,t)
 
 static func _compile_lanes(c: CanvasItem, b: BossController, t: float, live: bool) -> void:
+	monitor_warning(c,t,live)
 	var dir := b.compile_dir
 	var length := b.COMPILE_SPEED * b.current_pattern.active_duration
 	var r := b.current_pattern.radius
@@ -331,3 +353,45 @@ static func fix_burst(c: CanvasItem, source: Vector2, target: Vector2, t: float)
 			spark(c,p,28*power,Color(WHITE,power))
 		else:
 			diamond(c,p,20*power+1,Color(INK,power),Color(color,power))
+
+static func beam_residue(c: CanvasItem, layers: Array[Dictionary]) -> void:
+	for trace in layers:
+		var source: Vector2 = trace.from
+		var axis: Vector2 = trace.direction
+		var life: float = trace.life / 0.80
+		var tint := Color("533346") if life<0.77 else Color("8e3c50")
+		c.draw_line(source+axis*48,source+axis*1500,Color(tint,life*0.35),22)
+		for i in 13:
+			var p := source+axis*(87+i*106)
+			var edge := axis.orthogonal()*sin(i*197+axis.x*41)*12.0
+			c.draw_line(p+edge,p-edge+axis*(28+(i%4)*10),Color(tint,life*0.54),4)
+		if trace.life<0.48 and trace.life>0.10:
+			for i in 3:
+				var p := source+axis*(195+i*330)-Vector2(0,(0.48-trace.life)*97)
+				c.draw_circle(p,9+(0.48-trace.life)*13,Color("78677b",life*0.11),10)
+
+static func room_permission(c: CanvasItem,time: float) -> void:
+	var elapsed := 1.45-time
+	for i in 8:
+		var intensity := smoothstep(i*0.052,i*0.052+0.12,elapsed) * smoothstep(0.0,0.40,time)
+		var x := 50.0 if i%2==0 else 1865.0
+		var p := Vector2(x,278+int(i/2)*171)
+		c.draw_circle(p,84,Color(MINT,0.12*intensity),20)
+		c.draw_circle(p,50,Color(MINT,0.24*intensity),20)
+		c.draw_rect(Rect2(p-Vector2(26,14),Vector2(52,28)),Color(MINT,intensity))
+
+static func authority_packets(c: CanvasItem,boss: BossController) -> void:
+	for packet in boss.code_projectiles:
+		var pos: Vector2 = packet.pos
+		var tint := MINT if packet.reflected else GOLD
+		var angle := boss.anim_time*8.0
+		for i in 4:
+			var d := Vector2.from_angle(angle+i*PI*0.5)
+			c.draw_line(pos+d*42,pos+d*56,Color(tint,0.81),4)
+static func monitor_warning(c: CanvasItem,t: float,live: bool) -> void:
+	for i in 8:
+		var light := smoothstep(i*0.095,i*0.095+0.22,t) if not live else 1.0-0.54*t
+		var x := 51.0 if i%2==0 else 1865.0
+		var p := Vector2(x,278+int(i/2)*171)
+		c.draw_circle(p,72,Color(RED,0.10*light),20)
+		c.draw_rect(Rect2(p-Vector2(25,12),Vector2(50,24)),Color(RED,0.54*light))

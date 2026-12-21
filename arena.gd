@@ -17,6 +17,12 @@ const BOSS_SPAWN := Vector2(960.0, 344.0)
 const SWINGS := [&"swing",&"swing_2",&"swing_3"]
 const STRIKES := [&"strike",&"strike_2",&"strike_3"]
 const CUES := {
+	&"dash_step": preload("res://assets/audio/dash_step.wav"),
+	&"dash_ready": preload("res://assets/audio/dash_ready.wav"),
+	&"player_impact": preload("res://assets/audio/player_impact.wav"),
+	&"lens_charge": preload("res://assets/audio/lens_charge.wav"),
+	&"lens_blast": preload("res://assets/audio/lens_blast.wav"),
+	&"permission_ok": preload("res://assets/audio/permission_ok.wav"),
 	&"intro": preload("res://assets/audio/signal_intro.wav"),
 	&"swing_2": preload("res://assets/audio/swing_2.wav"),
 	&"swing_3": preload("res://assets/audio/swing_3.wav"),
@@ -62,6 +68,14 @@ const FIX_HEAL := 25
 @onready var hud: Node2D = $HUD/Interface
 
 var impact_rings: Array[Dictionary] = []
+var beam_traces: Array[Dictionary] = []
+var trace_sample := 0.0
+var authority_left := 0.0
+var authority_armed := false
+var authority_used := false
+var authority_offered := false
+var fix_seen := false
+var fix_prompt := false
 var cue_players: Dictionary = {}
 var music_duck_remaining := 0.0
 var parries := 0
@@ -98,7 +112,11 @@ func _ready() -> void:
 	upper_hazards.draw_callback = _draw_upper_hazards
 	boss.set_target_player(player)
 	player.obstacle = boss
+	player.dash_started.connect(func(): _play_cue(&"dash_step"))
+	player.dash_ready.connect(_on_dash_ready)
 	player.damaged.connect(_on_player_damaged)
+	player.healed.connect(_on_player_hp_feedback)
+	boss.reflected_hit.connect(_on_reflected_hit)
 	player.defeated.connect(func(): session.finish_defeat("체력 소진"))
 	player.attack_swing.connect(_on_player_attack_swing)
 	player.parry_succeeded.connect(_on_player_parry_succeeded)
@@ -138,6 +156,16 @@ func reset_round(ready_only: bool = false) -> void:
 	aim_hint = ""
 	aim_hint_time = 0.0
 	impact_rings.clear()
+	beam_traces.clear()
+	trace_sample = 0.0
+	authority_left = 0.0
+	authority_armed = false
+	authority_used = false
+	authority_offered = false
+	night_material.set_shader_parameter("beam_charge",0.0)
+	night_material.set_shader_parameter("beam_light",0.0)
+	fix_seen = false
+	fix_prompt = false
 	music_duck_remaining = 0.0
 	music_blend = 0.0
 	music_envelope = MUSIC_SILENT_DB
@@ -186,6 +214,9 @@ func toggle_mute() -> void:
 	hud.queue_redraw()
 
 func _cue_level(cue: StringName) -> float:
+	if cue == &"dash_ready": return -13.0
+	if cue == &"dash_step": return -9.0
+	if cue == &"lens_blast" or cue == &"player_impact": return -4.0
 	if cue in SWINGS: return -9.5
 	if cue in STRIKES: return -12.5
 	return -7.0
@@ -260,6 +291,7 @@ func _physics_process(delta: float) -> void:
 			boss.set_active_enabled(true)
 		_redraw()
 		return
+	_update_attack_feedback(delta)
 	if boss.state == BossController.State.TRANSITION:
 		_update_domain()
 	elif domain_frozen:
@@ -278,6 +310,29 @@ func _physics_process(delta: float) -> void:
 		if impact_rings[i].t >= 1.0:
 			impact_rings.remove_at(i)
 	_redraw()
+
+func _update_attack_feedback(delta: float) -> void:
+	authority_left = maxf(0,authority_left-delta)
+	for i in range(beam_traces.size()-1,-1,-1):
+		beam_traces[i].life -= delta
+		if beam_traces[i].life <= 0:
+			beam_traces.remove_at(i)
+	var lens := boss.current_pattern != null and boss.current_pattern.pattern_id == &"glasses_beam"
+	var firing := lens and boss.state == BossController.State.ACTIVE
+	var charge := boss.get_state_progress() if lens and boss.state == BossController.State.TELEGRAPH else 0.0
+	night_material.set_shader_parameter("beam_charge",1.0 if firing else charge)
+	night_material.set_shader_parameter("beam_light",0.74 + 0.22*sin(boss.anim_time*28.0) if firing else 0.0)
+	if firing or charge > 0.0:
+		night_material.set_shader_parameter("beam_origin",boss.get_glasses_pos()/BACKDROP_SIZE)
+		night_material.set_shader_parameter("beam_axis",Vector2.from_angle(boss.beam_current_angle))
+	if firing:
+		trace_sample -= delta
+		if trace_sample <= 0:
+			trace_sample = 0.055
+			var direction := Vector2.from_angle(boss.beam_current_angle)
+			beam_traces.append({"from":boss.get_glasses_pos()+Vector2(0,55), "direction":direction, "life":0.80})
+	else:
+		trace_sample = 0.0
 
 func _redraw() -> void:
 	floor_hazards.queue_redraw()
@@ -321,9 +376,9 @@ func _on_boss_damage_player_requested(amount: int, action_id: int, source_patter
 
 func _on_player_parry_succeeded(world_pos: Vector2) -> void:
 	parries += 1
-	var gain := player.restore(PARRY_HEAL)
+	player.restore(PARRY_HEAL)
 	_play_cue(&"parry")
-	_spawn_ring(world_pos, SignalFX.GOLD, 137, "반사! +%d" % gain if gain > 0 else "반사!")
+	_spawn_ring(world_pos, SignalFX.GOLD, 137, "반사!")
 	impact_rings.back()["contact"] = world_pos + player.facing*player.PARRY_RADIUS
 	impact_rings.back()["normal"] = player.facing
 	impact_rings.back()["guard"] = true
@@ -339,7 +394,26 @@ func _on_packet_contact(pos: Vector2) -> void:
 
 func _on_player_damaged(_amount: int, _action_id: int) -> void:
 	hits += 1
-	_play_cue(&"hit")
+	_play_cue(&"player_impact")
+
+func _on_dash_ready() -> void:
+	if not session.is_playing() or paused: return
+	hud.dash_flash = 0.23
+	_play_cue(&"dash_ready")
+
+func _on_player_hp_feedback(gain: int, previous_hp: int) -> void:
+	if gain <= 0 or not session.is_playing(): return
+	hud.heal_flash = 0.48
+	hud.heal_from = previous_hp
+	_spawn_ring(player.get_body_center(),SignalFX.MINT,86,"+%d HP" % gain)
+	impact_rings.back()["heal"] = true
+
+func _on_reflected_hit() -> void:
+	if authority_armed and not authority_used:
+		authority_used = true
+		authority_armed = false
+		authority_left = 1.45
+		_play_cue(&"permission_ok")
 
 func _unlock_player() -> void:
 	player.wait_for_release = Input.is_action_pressed("attack")
@@ -387,15 +461,17 @@ func _on_fix_applied(from: Vector2, amount: int) -> void:
 	burst_left = BURST_DURATION
 	impact_rings.clear()
 	if session.is_playing():
-		var gain := player.restore(FIX_HEAL)
-		if gain > 0:
-			_spawn_ring(from, SignalFX.MINT, 113, "+%d HP" % gain)
+		player.restore(FIX_HEAL)
 	_play_cue(&"burst")
 
 func _on_boss_state_changed(new_state: int, _pattern_name: String, _hint_text: String) -> void:
 	var id := boss.current_pattern.pattern_id if boss.current_pattern else &""
 	if new_state == BossController.State.TELEGRAPH:
+		authority_armed = boss.phase == 2 and id == &"code_transmission" and not authority_offered
+		if authority_armed:
+			authority_offered = true
 		match id:
+			&"glasses_beam": _play_cue(&"lens_charge")
 			&"red_shift": _play_cue(&"lock_on")
 			&"data_drop": _play_cue(&"fall")
 			&"mic_shockwave": _play_cue(&"pulse")
@@ -403,13 +479,16 @@ func _on_boss_state_changed(new_state: int, _pattern_name: String, _hint_text: S
 			&"code_transmission": _play_cue(&"packet")
 			_: _play_cue(&"warning")
 	elif new_state == BossController.State.FIX:
+		fix_prompt = not fix_seen
+		fix_seen = true
 		_play_cue(&"fix")
 	elif new_state == BossController.State.ACTIVE and id == &"red_shift":
 		_play_cue(&"rush")
 	elif new_state == BossController.State.ACTIVE and id == &"red_compile":
 		_play_cue(&"compile")
 	elif new_state == BossController.State.ACTIVE and id == &"glasses_beam":
-		_play_cue(&"beam")
+		_play_cue(&"lens_blast")
+		music_duck_remaining = maxf(music_duck_remaining,0.28)
 	elif new_state == BossController.State.ACTIVE and id == &"error_zone":
 		_play_cue(&"warning")
 	elif new_state == BossController.State.STUNNED:
@@ -461,6 +540,9 @@ func _update_music(delta: float) -> void:
 func _draw_floor_hazards(canvas: CanvasItem) -> void:
 	if session.is_playing():
 		SignalFX.floor_marks(canvas, boss)
+		SignalFX.beam_residue(canvas,beam_traces)
+		if authority_left > 0:
+			SignalFX.room_permission(canvas,authority_left)
 
 func _draw_upper_hazards(canvas: CanvasItem) -> void:
 	if not session.is_playing():
@@ -470,6 +552,8 @@ func _draw_upper_hazards(canvas: CanvasItem) -> void:
 	if boss.state == BossController.State.TRANSITION:
 		Cinematic.domain_world(canvas,boss.position,boss.TRANSITION_TIME-boss.state_timer,DOMAIN_PULSE,DOMAIN_SPEED)
 	SignalFX.upper(canvas, boss)
+	if authority_armed and not boss.code_projectiles.is_empty():
+		SignalFX.authority_packets(canvas,boss)
 	if boss.covers_player():
 		var foot := player.global_position
 		canvas.draw_arc(foot, 19, 0, TAU, 12, Color("12112a"), 11)
@@ -490,6 +574,8 @@ func _draw_upper_hazards(canvas: CanvasItem) -> void:
 				canvas.draw_rect(Rect2(pos,Vector2(10,10)), col)
 		if ring.caption != "":
 			var at: Vector2 = ring.pos + Vector2(-169 if ring.pos.x > 1650 else 61,-58-t*72)
+			if ring.has("heal"):
+				at = ring.pos + Vector2(-55,-102-t*65)
 			if ring.has("guard"):
 				at = ring.pos + Vector2(-246 if ring.pos.x>1580 else 98,-114-t*60)
 			at.y = maxf(at.y,124.0)

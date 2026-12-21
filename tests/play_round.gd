@@ -132,7 +132,7 @@ func play() -> void:
 				&"red_compile":
 					goal = boss.compile_starts[1] + boss.compile_dir*256 + boss.compile_dir.orthogonal()*114 + Vector2(0,24)
 		if boss.state == BossController.State.FIX:
-			if skip_last and missed < 0 and game.session.remaining_time <= 30.0:
+			if skip_last and missed < 0 and boss.phase == 2 and boss.hp <= 1500:
 				missed = boss.current_action_id
 				print("Missed FIX at ",game.session.get_elapsed_time()," collected so far=",game.fixes)
 			if missed != boss.current_action_id:

@@ -9,6 +9,9 @@ enum State {
 	DEFEATED,
 }
 
+signal dash_started
+signal dash_ready
+signal healed(amount: int, previous_hp: int)
 signal hp_changed(current_hp: int, max_hp: int)
 signal damaged(amount: int, action_id: int)
 signal defeated()
@@ -103,7 +106,10 @@ func set_controls_enabled(enabled: bool) -> void:
 		velocity = Vector2.ZERO
 
 func _physics_process(delta: float) -> void:
+	var was_charging := dash_cooldown_timer > 0.0
 	dash_cooldown_timer = maxf(0.0, dash_cooldown_timer - delta)
+	if was_charging and dash_cooldown_timer <= 0.0 and controls_enabled and state != State.DEFEATED:
+		dash_ready.emit()
 	attack_cooldown_timer = maxf(0.0, attack_cooldown_timer - delta)
 	parry_cooldown_timer = maxf(0.0, parry_cooldown_timer - delta)
 	parry_grace_timer = maxf(0.0, parry_grace_timer - delta)
@@ -200,6 +206,7 @@ func _start_dash(move_input: Vector2) -> void:
 	dash_cooldown_timer = DASH_COOLDOWN
 	dash_dir = move_input if move_input != Vector2.ZERO else facing
 	facing = dash_dir
+	dash_started.emit()
 
 func _start_attack() -> void:
 	state = State.ATTACK
@@ -284,6 +291,7 @@ func restore(amount: int) -> int:
 	var gained := mini(MAX_HP - hp, amount)
 	hp += gained
 	hp_changed.emit(hp, MAX_HP)
+	healed.emit(gained, hp-gained)
 	return gained
 
 func was_hit_by(action_id: int) -> bool:
@@ -347,7 +355,13 @@ func _draw() -> void:
 	if slash_timer > 0.0:
 		var u := 1.0-slash_timer/SLASH_DURATION
 		attack_lean = flip*slash_dir.x*0.14*sin(PI*(0.24+u*0.76))
-		follow = slash_dir*8*sin(PI*(0.25+u*0.75))
+		var variant := posmod(next_attack_action_id-1001,3)
+		var reach := 16.0 if variant == 2 else 8.0
+		follow = slash_dir*reach*sin(PI*(0.25+u*0.75))
+		if variant == 1:
+			attack_lean *= -1.0
+		elif variant == 2:
+			follow.y += 7.0*sin(PI*u)
 	draw_set_transform(follow,attack_lean,Vector2(flip,1))
 	draw_texture_rect_region(SHEET, Rect2(-72,-132,144,144), source,
 			Color("ff7570") if hurt_flash_timer > 0 else Color.WHITE)

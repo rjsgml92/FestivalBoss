@@ -34,6 +34,10 @@ var elapsed := 0.0
 var hp_lag := 1.0
 var hp_ratio := 1.0
 var life := 100
+var heal_flash := 0.0
+var heal_from := 0
+var dash_flash := 0.0
+var result_elapsed := 0.0
 var seconds := 180
 
 func bind(arena: Node) -> void:
@@ -50,10 +54,17 @@ func bind(arena: Node) -> void:
 func reset_round() -> void:
 	menu.reset()
 	hp_lag = 1.0
+	heal_flash = 0.0
+	dash_flash = 0.0
+	result_elapsed = 0.0
 	elapsed = 0.0
 
 func advance(delta: float) -> void:
 	elapsed += delta
+	heal_flash = maxf(0,heal_flash-delta)
+	dash_flash = maxf(0,dash_flash-delta)
+	if session.state == GameSession.State.VICTORY:
+		result_elapsed += delta
 	hp_lag = move_toward(hp_lag, hp_ratio, 0.075 * delta)
 	queue_redraw()
 
@@ -134,13 +145,16 @@ func _combat() -> void:
 	_txt(137,50,boss.BOSS_DISPLAY_NAME,36,PALE)
 	_box(426,16,126,46,Color("52213c") if boss.phase == 1 else RUBY)
 	_txt(489,46,"PHASE 0%d" % boss.phase,24,PALE,true)
-	_box(579,24,798,30,TRACK)
+	_box(574,19,808,40,Color("a4a9bd"))
+	_box(579,24,798,30,Color("242439"))
 	_box(579,24,roundf(hp_lag*798),30,GOLD)
 	_box(579,24,roundf(hp_ratio*798),30,RUBY)
 	_box(579,24,roundf(hp_ratio*798),9,ROSE)
 	for i in range(1,10):
 		_box(579+roundf(i*79.8),24,4,30,NIGHT)
-	_box(975,18,6,42,PALE if boss.phase == 1 else TRACK)
+	_box(975,17,6,44,PALE if boss.phase == 1 else Color("c4b8cc"))
+	if boss.phase == 1:
+		_txt(979,76,"2페이즈",19,PALE,true)
 	_txt(1491,49,"%d / %d" % [boss.hp,boss.MAX_HP],30,PALE,true)
 	_box(1626,16,3,46,TRACK)
 	_txt(1770,56,"%02d:%02d" % [seconds/60,seconds%60],48,ROSE if seconds<=30 else PALE,true)
@@ -152,14 +166,27 @@ func _combat() -> void:
 	var life_color := MINT if life>35 else ROSE
 	_box(122,1041,235,17,TRACK)
 	_box(122,1041,roundf(2.35*life),17,life_color)
+	if heal_flash>0:
+		_box(122+2.35*heal_from,1041,2.35*(life-heal_from),17,Color(PALE,heal_flash/0.48))
 	for i in range(1,4):
 		_box(121+i*59,1041,4,17,NIGHT)
 	_meter(410, "SPACE  대시", player.get_dash_ready_ratio(), MINT)
+	if dash_flash>0:
+		_box(410,1044,183,12,Color(PALE,dash_flash/0.23))
 	_meter(648, "우클릭  패링", player.get_parry_ready_ratio(), GOLD, player.can_start_parry())
 	_meter(886, "좌클릭  공격", 1.0-player.attack_cooldown_timer/player.ATTACK_COOLDOWN, PALE)
 	_box(1100,1004,3,57,TRACK)
 	_instruction()
 	_player_hint()
+	if game.fix_prompt and boss.state == BossController.State.FIX:
+		var at := boss.fix_position
+		var label_x := clampf(at.x,180,1740)
+		_box(label_x-154,at.y-139,308,51,NIGHT)
+		_txt(label_x,at.y-104,"밟아서 반격",33,MINT,true)
+	if game.authority_left > 0.0:
+		_box(685,105,550,67,NIGHT)
+		_box(685,166,550,6,MINT)
+		_txt(960,151,"ACCESS GRANTED",39,MINT,true)
 	if game.muted:
 		_box(1861,15,50,48,PLUM)
 		_txt(1886,47,"M",24,ROSE,true)
@@ -252,6 +279,19 @@ func _results() -> void:
 		var cause: String = game.last_hit if seconds > 0 else "제한 시간 03:00"
 		detail = "%s     /     남은 보스 체력  %d" % [cause,boss.hp]
 	_txt(960,648,detail,39,tone,true)
+	if win:
+		var grade := "이번 시험은 여기까지. 잘했다."
+		if game.authority_used:
+			grade = "내 코드를 나한테 돌려줄 줄은 몰랐는데."
+		elif game.fixes > 0:
+			grade = "거기서 오류를 찾아냈구나. 잘했다."
+		var portrait_y := 675.0+10.0*(1.0-smoothstep(0,0.28,result_elapsed))
+		_box(515,portrait_y-7,56,56,PLUM)
+		draw_texture_rect_region(PORTRAIT,Rect2(518,portrait_y-4,50,50),Rect2(304,121,407,407))
+		var glint := sin(PI*clampf((result_elapsed-0.16)/0.29,0,1))
+		if glint>0.06:
+			draw_line(Vector2(555,portrait_y+15),Vector2(562,portrait_y+9),Color(PALE,glint),3)
+		_txt(594,710,grade,31,PALE)
 	if not win:
 		var tip: String = PATTERNS.get(game.last_pattern, ["","가까이서 보스 조준 + 좌클릭 유지"])[1]
 		if seconds == 0:

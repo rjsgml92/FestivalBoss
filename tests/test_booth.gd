@@ -48,6 +48,7 @@ func run() -> void:
 	test_rewards()
 	test_reflection()
 	test_blade()
+	test_feedback()
 	game.queue_free()
 	await process_frame
 	print("Booth and shift checks ", checks, ", failed ", failed)
@@ -265,3 +266,33 @@ func test_blade() -> void:
 	check(player.slash_timer == 0, "dash clears slash during follow-through")
 	game.reset_round()
 	check(game.impact_rings.is_empty() and player.slash_timer == 0 and game.strikes == 0, "fresh FX after restart")
+
+func test_feedback() -> void:
+	game.reset_round()
+	check(not game.fix_seen and game.hud.heal_flash==0.0, "reset clears feedback")
+	player.apply_damage(8,9901)
+	player.restore(25)
+	check(game.hud.heal_from==92 and game.hud.heal_flash>0.0, "feedback tracks actual capped heal")
+	game.hud.heal_flash = 0.0
+	player.restore(25)
+	check(game.hud.heal_flash==0.0, "no feedback at full health")
+	player.trigger_test_dash(Vector2.RIGHT)
+	for tick in 29:
+		player._physics_process(DT)
+	check(game.hud.dash_flash>0.0 and player.dash_cooldown_timer==0.0, "dash ready fires on cooldown completion")
+	game.hud.dash_flash=0.0
+	player._physics_process(DT)
+	check(game.hud.dash_flash==0.0, "dash ready does not repeat")
+	boss.phase=2
+	boss.force_pattern_for_test(&"code_transmission")
+	check(game.authority_armed and game.authority_offered, "first gold volley offers permission")
+	game._on_reflected_hit()
+	check(game.authority_used and game.authority_left>0.0, "first reflected hit turns on monitors")
+	boss.force_pattern_for_test(&"code_transmission")
+	check(not game.authority_armed, "later gold volley normal")
+	boss.force_pattern_for_test(&"glasses_beam")
+	boss._activate_current_pattern()
+	game._update_attack_feedback(DT)
+	check(not game.beam_traces.is_empty(), "beam leaves non-damaging residue")
+	game.reset_round()
+	check(game.beam_traces.is_empty() and not game.authority_used, "retry clears scars and permission")
