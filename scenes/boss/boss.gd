@@ -931,6 +931,10 @@ func _update_compile() -> void:
 					return
 	if state_timer > 0.0:
 		return
+	open_fix()
+
+## The opening after the compile attack; after the last question it brings on the beam clash.
+func open_fix() -> void:
 	_clear_hazards()
 	# Keep the key within reach, clear of the boss, and away from the player's current feet.
 	var feet := target_player.global_position

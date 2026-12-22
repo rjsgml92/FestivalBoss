@@ -467,7 +467,7 @@ func _dev_key(event: InputEvent) -> bool:
 		_: return false
 	return true
 
-## One huge blow, stopping at every stage: domain expansion, AI room, last question, kill.
+## One huge blow, stopping at every stage: domain expansion, AI room, last question, beam clash, kill.
 func dev_next() -> void:
 	if not session.is_playing() or prologue_left > 0.0 or intro_left > 0.0:
 		return
@@ -479,6 +479,11 @@ func dev_next() -> void:
 	elif boss.last_stand < 0:
 		boss.hp = mini(boss.hp, boss.LAST_STAND_HP + 1)
 		boss.apply_damage(100, -1)
+	elif clash_age < 0.0 and boss.armored:
+		boss.last_stand = boss.LAST_STAND.size()
+		boss.last_stand_due = false
+		boss.hp = 1
+		boss.open_fix()
 	else:
 		dev_finish()
 
@@ -494,7 +499,10 @@ func dev_finish() -> void:
 	boss.last_stand = boss.LAST_STAND.size()
 	boss.last_stand_due = false
 	boss.armored = false
-	boss.apply_damage(boss.MAX_HP, -1)
+	if clash_age >= 0.0:
+		_end_clash(true)
+	else:
+		boss.apply_damage(boss.MAX_HP, -1)
 
 func toggle_screen() -> void:
 	var mode := DisplayServer.window_get_mode()
