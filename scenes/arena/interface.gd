@@ -17,6 +17,10 @@ const START_BUTTON := Rect2(108,682,633,104)
 const RETRY_BUTTON := Rect2(620,723,680,95)
 const PATTERNS := {
 	&"red_shift": ["코드 절단", "옆으로 피한 뒤 원 밖으로"],
+	&"combo_slash": ["연속 참격", "좌우 베기 후 찌르기 회피"],
+	&"shadow_step": ["배후 습격", "등 뒤 출현 즉시 이탈"],
+	&"afterimage_rend": ["잔상 폭파", "붉은 잔상 선에서 벗어나기"],
+	&"leap_slam": ["도약 강타", "착지 원과 십자 검파 사이로"],
 	&"glasses_beam": ["안경 빔", "빔을 가로질러 대시"],
 	&"code_transmission": ["코드 전송", "금색이 닿을 때 우클릭"],
 	&"red_compile": ["오류 컴파일", "빨간 선 옆으로 이동"],

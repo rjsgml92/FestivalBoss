@@ -1,0 +1,15 @@
+[gd_resource type="Resource" script_class="BossPatternData" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://resources/patterns/boss_pattern_data.gd" id="1"]
+
+[resource]
+script = ExtResource("1")
+pattern_id = &"leap_slam"
+display_name = "도약 강타"
+counterplay_hint = "착지 원과 십자 검파 사이로 이동"
+damage = 30
+telegraph_duration = 0.58
+active_duration = 0.98
+recover_duration = 1.00
+phase = 2
+radius = 235.0

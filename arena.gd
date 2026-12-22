@@ -590,6 +590,9 @@ func _on_boss_state_changed(new_state: int, _pattern_name: String, _hint_text: S
 		match id:
 			&"glasses_beam": _play_cue(&"boss_lens_prime")
 			&"red_shift": _play_cue(&"lock_on")
+			&"combo_slash", &"afterimage_rend": _play_cue(&"lock_on")
+			&"shadow_step": _play_cue(&"pulse")
+			&"leap_slam": _play_cue(&"fall")
 			&"data_drop": _play_cue(&"fall")
 			&"mic_shockwave": _play_cue(&"pulse")
 			&"red_compile": _play_cue(&"typing")

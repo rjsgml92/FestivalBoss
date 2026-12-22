@@ -30,11 +30,22 @@ const PHASE_THRESHOLD := MAX_HP / 2
 const TRANSITION_TIME := 5.55
 const SHEET := preload("res://assets/sprites/instructor.png")
 const RUSH := preload("res://resources/patterns/red_shift.tres")
+const COMBO_SLASH := preload("res://resources/patterns/combo_slash.tres")
+const SHADOW_STEP := preload("res://resources/patterns/shadow_step.tres")
+const AFTERIMAGE_REND := preload("res://resources/patterns/afterimage_rend.tres")
+const LEAP_SLAM := preload("res://resources/patterns/leap_slam.tres")
 var rush: RedShift
+var melee: Phase2Melee
+var leap_cross_toggle := 0
 signal cut_started
+signal melee_impact(world_pos: Vector2, kind: StringName)
 signal attack_sound(cue: StringName)
 const PHASE_TWO := [
 	RUSH,
+	COMBO_SLASH,
+	SHADOW_STEP,
+	AFTERIMAGE_REND,
+	LEAP_SLAM,
 	# 기존 2페이즈 패턴 (추후 살릴 패턴 확정 시 주석 해제)
 	# preload("res://resources/patterns/matrix_cross.tres"),
 	# preload("res://resources/patterns/code_transmission.tres"),
@@ -217,6 +228,7 @@ func reset_for_round(spawn_pos: Vector2) -> void:
 	hurt_flash_timer = 0.0
 	hit_action_ids.clear()
 	beam_sweep_dir = 1
+	leap_cross_toggle = 0
 	close_range_time = 0.0
 	last_was_mic_wave = false
 	mic_knockback_applied = false
@@ -229,6 +241,7 @@ func reset_for_round(spawn_pos: Vector2) -> void:
 
 func _clear_hazards() -> void:
 	rush = null
+	melee = null
 	compile_starts.clear()
 	red_packets.clear()
 	compile_announced = 0
@@ -353,11 +366,20 @@ func _start_pattern(chosen: BossPatternData) -> void:
 	_clear_hazards()
 	last_was_mic_wave = false
 	current_pattern = chosen
-	current_action_id += 1
+	current_action_id += 4
 
 	match current_pattern.pattern_id:
 		&"red_shift":
 			rush = RedShift.new(global_position, target_player.global_position, current_pattern.radius)
+		&"combo_slash":
+			melee = Phase2Melee.make_combo(global_position, target_player.global_position, current_pattern.radius)
+		&"shadow_step":
+			melee = Phase2Melee.make_shadow(global_position, target_player.global_position, target_player.facing, current_pattern.radius)
+		&"afterimage_rend":
+			melee = Phase2Melee.make_rend(global_position, target_player.global_position, current_pattern.radius)
+		&"leap_slam":
+			melee = Phase2Melee.make_leap(global_position, target_player.global_position, current_pattern.radius, (leap_cross_toggle % 2) == 1)
+			leap_cross_toggle += 1
 		&"glasses_beam":
 			_setup_glasses_beam_telegraph()
 		&"code_transmission":
@@ -482,6 +504,9 @@ func _spawn_one_error_zone_at_player() -> void:
 
 func _update_telegraph() -> void:
 	if current_pattern == null:
+		return
+	if melee != null and target_player != null:
+		melee.step_telegraph(get_state_progress(), target_player.global_position, target_player.facing)
 		return
 	if current_pattern.pattern_id == &"code_transmission" and state_timer > 0.16 and target_player != null:
 		var delta_vec := target_player.get_body_center() - get_glasses_pos()
@@ -621,6 +646,20 @@ func _update_active_pattern(delta: float) -> void:
 				cut_started.emit()
 			if rush.touches(target_player.global_position, previous):
 				damage_player_requested.emit(current_pattern.damage, current_action_id, &"red_shift")
+		&"combo_slash", &"shadow_step", &"afterimage_rend", &"leap_slam":
+			if state_timer <= 0.000001 or melee == null:
+				melee = null
+				_enter_recover()
+				return
+			var res := melee.advance_active(state_duration - state_timer, global_position, target_player.global_position)
+			global_position = res["boss_pos"]
+			var cue: StringName = res["cue"]
+			if cue != &"":
+				attack_sound.emit(cue)
+			if bool(res["cut_fx"]):
+				melee_impact.emit(melee.finish if melee.kind in [&"shadow_step", &"leap_slam", &"afterimage_rend"] else global_position, melee.kind)
+			if bool(res["hit"]):
+				damage_player_requested.emit(current_pattern.damage, current_action_id + int(res["action_offset"]), current_pattern.pattern_id)
 		&"red_compile":
 			_update_compile()
 		&"matrix_cross", &"data_drop":
@@ -928,7 +967,10 @@ func charging() -> bool:
 	return rush != null and state == State.ACTIVE and rush.age < RedShift.RUN
 
 func _draw() -> void:
-	draw_set_transform(Vector2.ZERO, 0.0, Vector2(1.0, 0.4))
+	var air_y := melee.visual_air_height if melee != null and state in [State.TELEGRAPH, State.ACTIVE] else 0.0
+	var vis_alpha := melee.visual_alpha if melee != null and state in [State.TELEGRAPH, State.ACTIVE] else 1.0
+	var shadow_scale := clampf(1.0 - air_y / 700.0, 0.35, 1.0)
+	draw_set_transform(Vector2.ZERO, 0.0, Vector2(shadow_scale, 0.4 * shadow_scale))
 	draw_circle(Vector2.ZERO, 71, Color("0a0c276e"))
 	draw_set_transform(Vector2.ZERO)
 	if state == State.TRANSITION:
@@ -965,7 +1007,8 @@ func _draw() -> void:
 	var tint := Color("ff9d94") if hurt_flash_timer > 0 else Color.WHITE
 	if covers_player():
 		tint.a = 0.38
-	if phase == 2 and not rush and state not in [State.STUNNED, State.DEFEATED]:
+	tint.a *= vis_alpha
+	if phase == 2 and not rush and not melee and state not in [State.STUNNED, State.DEFEATED]:
 		for k in 7:
 			var theta := k * TAU / 7.0 + anim_time * 0.7
 			var pos := Vector2(cos(theta) * 104, -94 + sin(theta) * 54)
@@ -1003,6 +1046,8 @@ func _draw() -> void:
 		draw_rect(Rect2(-12,-94,27,16),Color("ffe6d9"))
 		draw_line(Vector2(-11,-86),Vector2(9,-86),Color("9d4053"),4)
 	else:
+		if air_y > 0.5:
+			draw_set_transform(Vector2(0.0, -air_y))
 		draw_texture_rect_region(SHEET, Rect2(-96,-180,192,192), Rect2(frame*64,0,64,64), tint)
 	draw_set_transform(Vector2.ZERO)
 	if state == State.STUNNED:

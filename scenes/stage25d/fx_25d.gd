@@ -102,6 +102,7 @@ func setup(owner_stage: Node, view: SubViewport) -> void:
 	boss.state_changed.connect(_on_boss_state)
 	boss.attack_sound.connect(_on_attack_cue)
 	boss.cut_started.connect(_on_cut)
+	boss.melee_impact.connect(_on_melee_impact)
 	boss.damaged.connect(_on_boss_damaged)
 	boss.reflected_hit.connect(_on_reflected)
 	boss.fix_applied.connect(_on_fix)
@@ -327,6 +328,15 @@ func _on_cut() -> void:
 	burst(stage.to_3d(p, 0.35), HOT, true, Vector3.UP, 140.0)
 	for i in 4:
 		puff(stage.to_3d(p + Vector2.from_angle(i * TAU / 4.0) * 110.0, 0.1), 0.55)
+
+func _on_melee_impact(world_pos: Vector2, kind: StringName) -> void:
+	kick(0.75 if kind in [&"leap_slam", &"afterimage_rend"] else 0.48)
+	flash = maxf(flash, 0.16 if kind in [&"leap_slam", &"afterimage_rend"] else 0.08)
+	light(stage.to_3d(world_pos, 0.55), Color(1, 0.22, 0.34), 8.5, 6.0, 0.32)
+	burst(stage.to_3d(world_pos, 0.35), HOT, true, Vector3.UP, 130.0)
+	if kind == &"leap_slam":
+		for i in 4:
+			puff(stage.to_3d(world_pos + Vector2.from_angle(i * TAU / 4.0) * 120.0, 0.1), 0.65)
 
 func _on_boss_damaged(amount: int, _id: int) -> void:
 	var contact := boss.get_body_center().move_toward(player.get_body_center(), 48.0)

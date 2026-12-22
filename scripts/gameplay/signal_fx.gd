@@ -42,6 +42,9 @@ static func floor_marks(c: CanvasItem, b: BossController) -> void:
 			if live and b.rush.age < RedShift.RUN:
 				var foot := b.rush.at(b.rush.age)
 				BladeFX.jet(c,foot,b.rush.direction,minf(b.rush.age*840,170),true)
+		&"combo_slash", &"shadow_step", &"afterimage_rend", &"leap_slam":
+			if b.melee != null:
+				_melee_floor(c, b.melee, t, live)
 		&"red_compile":
 			_compile_lanes(c,b,t,live)
 		&"glasses_beam":
@@ -186,6 +189,9 @@ static func upper(c: CanvasItem,b: BossController) -> void:
 	match b.current_pattern.pattern_id:
 		&"red_shift":
 			_rush_cut(c,b.rush,t,live,b.get_body_center())
+		&"combo_slash", &"shadow_step", &"afterimage_rend", &"leap_slam":
+			if b.melee != null:
+				_melee_upper(c, b.melee, t, live, b.get_body_center())
 		&"red_compile":
 			_compile_packets(c,b,t,live)
 		&"glasses_beam":
@@ -267,6 +273,141 @@ static func _rush_cut(c: CanvasItem, rush: RedShift, t: float, live: bool, body:
 			c.draw_rect(Rect2(pos-Vector2(6,6),Vector2(12,12)),RED)
 		BladeFX.glint(c,center+Vector2(18,0),Vector2.RIGHT,12+12*t,RED)
 	BladeFX.teacher_arm(c,body,rush,live,t)
+
+static func _melee_floor(c: CanvasItem, m: Phase2Melee, t: float, live: bool) -> void:
+	match m.kind:
+		&"combo_slash":
+			if not live:
+				var arc := Phase2Melee.arc_polygon(m.origin, m.facing, m.radius, Phase2Melee.COMBO_SLASH_HALF_ARC)
+				c.draw_colored_polygon(arc, Color("f5265232"))
+				c.draw_polyline(arc, INK, 7)
+				c.draw_polyline(arc, RED, 3)
+				var inner := Phase2Melee.arc_polygon(m.origin, m.facing, m.radius * lerpf(0.2, 1.0, t), Phase2Melee.COMBO_SLASH_HALF_ARC)
+				c.draw_polyline(inner, Color("ff623fbb"), 5)
+			elif m.stage == 1 or m.stage == 2:
+				var local_t := m.age if m.stage == 1 else m.age - Phase2Melee.COMBO_BEAT_2
+				var active_now := local_t <= 0.16
+				var arc := Phase2Melee.arc_polygon(m.origin, m.facing, m.radius, Phase2Melee.COMBO_SLASH_HALF_ARC)
+				c.draw_colored_polygon(arc, Color("ee174a60") if active_now else Color("f5265224"))
+				c.draw_polyline(arc, INK, 7)
+				c.draw_polyline(arc, WHITE if active_now else RED, 3)
+			else:
+				var tip := m.origin + m.facing * Phase2Melee.COMBO_THRUST_LEN
+				var side := m.facing.orthogonal() * Phase2Melee.COMBO_THRUST_HALF_W
+				var active_now := m.stage == 4 and (m.age - Phase2Melee.COMBO_BEAT_3_STRIKE) <= 0.22
+				c.draw_line(m.origin, tip, Color("ee174a75") if active_now else Color("f5265234"), Phase2Melee.COMBO_THRUST_HALF_W * 2.0)
+				for s in [-1, 1]:
+					c.draw_line(m.origin + side * s, tip + side * s, INK, 9)
+					c.draw_line(m.origin + side * s, tip + side * s, WHITE if active_now else RED, 4)
+				if active_now:
+					c.draw_line(m.origin, tip, WHITE, 12)
+		&"shadow_step":
+			if not live:
+				for i in 8:
+					var ang := i * TAU / 8.0 + t * 4.0
+					var p := m.start + Vector2.from_angle(ang) * lerpf(24.0, 120.0, t)
+					BladeFX.shard(c, p, Vector2.from_angle(ang), 24.0 * (1.0 - t * 0.5), 5.0, Color(RED, 0.85))
+				c.draw_arc(m.finish, 68.0 * (1.0 - t * 0.4), 0, TAU, 24, Color(RED, 0.5 + 0.4 * t), 5)
+			else:
+				var hit := m.age >= Phase2Melee.SHADOW_SLASH_TIME and m.age <= Phase2Melee.SHADOW_SLASH_TIME + 0.20
+				var arc := Phase2Melee.arc_polygon(m.finish, m.facing, m.radius, Phase2Melee.SHADOW_HALF_ARC)
+				c.draw_colored_polygon(arc, Color("ee174a68") if hit else Color("f5265230"))
+				c.draw_polyline(arc, INK, 7)
+				c.draw_polyline(arc, WHITE if hit else RED, 4)
+				if not hit and m.age < Phase2Melee.SHADOW_SLASH_TIME:
+					var fill_r := m.radius * clampf(m.age / Phase2Melee.SHADOW_SLASH_TIME, 0.0, 1.0)
+					c.draw_polyline(Phase2Melee.arc_polygon(m.finish, m.facing, fill_r, Phase2Melee.SHADOW_HALF_ARC), AMBER, 5)
+		&"afterimage_rend":
+			var side := m.facing.orthogonal()
+			if not live:
+				var hw := Phase2Melee.REND_DIRECT_HALF_W
+				c.draw_line(m.start, m.finish, Color("f5265238"), hw * 2.0)
+				for s in [-1, 1]:
+					c.draw_line(m.start + side * hw * s, m.finish + side * hw * s, INK, 9)
+					c.draw_line(m.start + side * hw * s, m.finish + side * hw * s, AMBER, 4)
+			elif m.stage == 1:
+				var hw := Phase2Melee.REND_DIRECT_HALF_W
+				c.draw_line(m.start, m.origin, Color("ff1f4a88"), hw * 2.0)
+				c.draw_line(m.start, m.origin, WHITE, 10)
+				BladeFX.jet(c, m.origin, m.facing, minf(m.age * 900.0, 190.0), true)
+			elif m.stage == 2:
+				var charge := clampf((m.age - Phase2Melee.REND_DASH_TIME) / (Phase2Melee.REND_DETONATE_TIME - Phase2Melee.REND_DASH_TIME), 0.0, 1.0)
+				var hw := Phase2Melee.REND_BLAST_HALF_W
+				c.draw_line(m.start, m.finish, Color("f5265236"), hw * 2.0)
+				c.draw_line(m.start, m.finish, Color("ff5c77aa"), lerpf(16.0, hw * 1.9, charge))
+				for s in [-1, 1]:
+					c.draw_line(m.start + side * hw * s, m.finish + side * hw * s, INK, 9)
+					c.draw_line(m.start + side * hw * s, m.finish + side * hw * s, AMBER if charge < 0.75 else WHITE, 4)
+				for i in 7:
+					var p := m.start.lerp(m.finish, float(i + 1) / 8.0)
+					BladeFX.glint(c, p, side, 16.0 + 18.0 * charge, RED, 0.85)
+			else:
+				var blast_t := clampf((m.age - Phase2Melee.REND_DETONATE_TIME) / 0.34, 0.0, 1.0)
+				var power := 1.0 - blast_t
+				var hw := Phase2Melee.REND_BLAST_HALF_W
+				c.draw_line(m.start, m.finish, Color(1.0, 0.14, 0.30, 0.78 * power), hw * 2.0)
+				c.draw_line(m.start, m.finish, Color(1.0, 0.94, 0.85, 0.95 * power), hw * 0.55)
+				for i in 9:
+					var p := m.start.lerp(m.finish, float(i) / 8.0)
+					var cross_dir := side.rotated(0.35 if i % 2 == 0 else -0.35)
+					BladeFX.shard(c, p, cross_dir, hw * 1.15, 11.0 * power, Color(WHITE, power))
+		&"leap_slam":
+			var dirs := m.get_cross_dirs()
+			var landing_prog := t * 0.6 if not live else clampf(0.6 + 0.4 * (m.age / Phase2Melee.LEAP_LAND_TIME), 0.6, 1.0)
+			var slammed := live and m.age >= Phase2Melee.LEAP_LAND_TIME
+			var slam_hot := slammed and m.age <= Phase2Melee.LEAP_LAND_TIME + 0.18
+			var wave_hot := live and m.age >= Phase2Melee.LEAP_WAVE_TIME and m.age <= Phase2Melee.LEAP_WAVE_END
+			# Landing circle
+			c.draw_circle(m.finish, m.radius, Color("ee174a75") if slam_hot else Color("f526522e"))
+			c.draw_arc(m.finish, m.radius, 0, TAU, 48, INK, 8)
+			c.draw_arc(m.finish, m.radius, 0, TAU, 48, WHITE if slam_hot else RED, 4)
+			if not slammed:
+				c.draw_arc(m.finish, m.radius * landing_prog, 0, TAU, 40, AMBER, 5)
+			# 4-way cross shockwave corridors
+			var wave_reach := Phase2Melee.LEAP_WAVE_LEN
+			if wave_hot:
+				wave_reach = Phase2Melee.LEAP_WAVE_LEN * smoothstep(Phase2Melee.LEAP_WAVE_TIME, Phase2Melee.LEAP_WAVE_TIME + 0.24, m.age)
+			for dir in dirs:
+				var end_pt := m.finish + dir * (wave_reach if wave_hot else Phase2Melee.LEAP_WAVE_LEN)
+				var side := dir.orthogonal() * Phase2Melee.LEAP_WAVE_HALF_W
+				c.draw_line(m.finish, end_pt, Color("ee174a72") if wave_hot else Color("f5265222"), Phase2Melee.LEAP_WAVE_HALF_W * 2.0)
+				for s in [-1, 1]:
+					c.draw_line(m.finish + side * s, end_pt + side * s, INK, 7)
+					c.draw_line(m.finish + side * s, end_pt + side * s, WHITE if wave_hot else RED, 3)
+				if wave_hot:
+					c.draw_line(m.finish, end_pt, WHITE, 12)
+					BladeFX.glint(c, end_pt, dir, 30.0, RED, 0.95)
+
+static func _melee_upper(c: CanvasItem, m: Phase2Melee, _t: float, live: bool, body: Vector2) -> void:
+	if not live:
+		return
+	match m.kind:
+		&"combo_slash":
+			if m.stage == 1 and m.age <= 0.22:
+				var u := clampf(m.age / 0.22, 0.0, 1.0)
+				var a := m.facing.angle() - Phase2Melee.COMBO_SLASH_HALF_ARC
+				var b := m.facing.angle() + Phase2Melee.COMBO_SLASH_HALF_ARC
+				BladeFX.sweep(c, m.origin, a, lerpf(a, b, smoothstep(0.0, 0.8, u)), m.radius, u, true)
+			elif m.stage == 2 and (m.age - Phase2Melee.COMBO_BEAT_2) <= 0.22:
+				var u := clampf((m.age - Phase2Melee.COMBO_BEAT_2) / 0.22, 0.0, 1.0)
+				var a := m.facing.angle() + Phase2Melee.COMBO_SLASH_HALF_ARC
+				var b := m.facing.angle() - Phase2Melee.COMBO_SLASH_HALF_ARC
+				BladeFX.sweep(c, m.origin, a, lerpf(a, b, smoothstep(0.0, 0.8, u)), m.radius, u, true)
+			elif m.stage == 4 and (m.age - Phase2Melee.COMBO_BEAT_3_STRIKE) <= 0.24:
+				var u := clampf((m.age - Phase2Melee.COMBO_BEAT_3_STRIKE) / 0.24, 0.0, 1.0)
+				var tip := body + m.facing * lerpf(160.0, Phase2Melee.COMBO_THRUST_LEN, smoothstep(0.0, 0.45, u))
+				BladeFX.red_blade(c, body, tip, true)
+				BladeFX.jet(c, tip, m.facing, 220.0 * (1.0 - u), true)
+		&"shadow_step":
+			if m.stage == 2 and (m.age - Phase2Melee.SHADOW_SLASH_TIME) <= 0.24:
+				var u := clampf((m.age - Phase2Melee.SHADOW_SLASH_TIME) / 0.24, 0.0, 1.0)
+				var a := m.facing.angle() - Phase2Melee.SHADOW_HALF_ARC
+				var b := m.facing.angle() + Phase2Melee.SHADOW_HALF_ARC
+				BladeFX.sweep(c, m.finish, a, lerpf(a, b, smoothstep(0.0, 0.75, u)), m.radius, u, true)
+		&"leap_slam":
+			if m.age >= Phase2Melee.LEAP_LAND_TIME and m.age <= Phase2Melee.LEAP_LAND_TIME + 0.26:
+				var u := clampf((m.age - Phase2Melee.LEAP_LAND_TIME) / 0.26, 0.0, 1.0)
+				c.draw_arc(m.finish, lerpf(40.0, m.radius * 1.15, u), 0, TAU, 48, Color(WHITE, 1.0 - u), 12.0 * (1.0 - u))
 
 static func _compile_lanes(c: CanvasItem, b: BossController, t: float, live: bool) -> void:
 	monitor_warning(c,t,live)
