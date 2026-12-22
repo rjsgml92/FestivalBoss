@@ -300,7 +300,7 @@ static func _compile_packets(c: CanvasItem, b: BossController, t: float, live: b
 		c.draw_rect(block,RED)
 		c.draw_rect(block.grow(-5),Color("9c0b31"))
 		c.draw_string(FONT,p+Vector2(-30,11),PACKET_TEXT[packet.label],HORIZONTAL_ALIGNMENT_LEFT,-1,30,WHITE)
-		diamond(c,p+b.compile_dir*39,8,INK,AMBER)
+		diamond(c,p+b.compile_dir*39,11,INK,GOLD)
 
 static func _fix_key(c: CanvasItem,p: Vector2,r: float,t: float) -> void:
 	var dark := Color("092533")

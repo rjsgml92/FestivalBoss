@@ -57,6 +57,8 @@ var cinematic_pose := -1
 var cross_lanes: Array[Rect2] = []
 var drop_points: Array[Vector2] = []
 var volley_parried := false
+## What the last counter was worth, for the number on screen.
+var counter_damage := 0
 const COMPILE_SPEED := 1180.0
 const COMPILE_GAP := 225.0
 const COMPILE_DELAY := 0.18
@@ -87,6 +89,9 @@ const CODE_SPEED: float = 1150.0
 const CODE_REFLECT_SPEED: float = 1750.0
 const CODE_RADIUS: float = 28.0
 const REFLECT_DAMAGE := 140
+## Attacks a right click can turn back; the gold sign over the teacher marks them.
+const PARRYABLE: Array[StringName] = [&"code_transmission", &"red_shift", &"mic_shockwave", &"red_compile"]
+const HEAVY_PARRY_DAMAGE := 80
 const REFLECT_DAMAGE_NIGHT := 120
 ## The first gold volleys of a round fly slower until one is returned (booth modes only).
 const LESSON_SPEED := 805.0
@@ -106,7 +111,7 @@ const AI_BEAM_SPAN := deg_to_rad(140.0)
 const AI_BEAM_HALF_WIDTH := 40.0
 ## The beam sweeps, recharges (long enough for a second dash), and sweeps back.
 const AI_BEAM_SWEEP := 0.5
-const AI_BEAM_GAP := 0.3
+const AI_BEAM_GAP := 0.5 # long enough to get the dash back near the turning side
 const AI_CODE_COUNT := 11
 const AI_CODE_STEP := deg_to_rad(10.0)
 const AI_CODE_SPEED := 1450.0
@@ -198,6 +203,9 @@ var damage_scale := 1.0
 var first_look := 1.0
 ## Longer warnings in the AI room for the easier booth modes.
 var ai_ease := 1.0
+## Shorter warnings in the night lab and shorter rests after attacks, for the wild mode.
+var night_ease := 1.0
+var rest_ease := 1.0
 var parry_lesson := false
 var seen_patterns: Dictionary = {}
 ## Stretch of the warning being shown now (1 once the pattern has been seen).
@@ -545,7 +553,7 @@ func _look() -> void:
 	seen_patterns[id] = true
 
 func telegraph_time() -> float:
-	var tempo := 1.0
+	var tempo := night_ease
 	if phase == 2:
 		tempo = AI_TELL_BY_PATTERN.get(current_pattern.pattern_id, AI_TELL) * ai_ease
 	return current_pattern.telegraph_duration * look_scale * tempo
@@ -710,8 +718,78 @@ func _get_code_fan_directions() -> Array[Vector2]:
 		dirs.append(Vector2.from_angle(base_angle + angle_offset))
 	return dirs
 
+func parryable() -> bool:
+	return current_pattern != null and state in [State.TELEGRAPH, State.ACTIVE] and PARRYABLE.has(current_pattern.pattern_id)
+
+## The student meets a big attack with the blade up: it breaks, the teacher reels.
+func _countered(at: Vector2) -> bool:
+	if target_player == null or not target_player.can_block_heavy():
+		return false
+	counter_damage = HEAVY_PARRY_DAMAGE
+	lesson_done = true
+	var opens_fix := current_pattern.pattern_id == &"red_compile"
+	target_player.on_parry_success()
+	code_parried.emit(at)
+	attack_sound.emit(&"boss_reflect_arrival")
+	apply_damage(HEAVY_PARRY_DAMAGE, -1)
+	if state in [State.DEFEATED, State.TRANSITION]:
+		return true
+	if opens_fix:
+		open_fix()
+	else:
+		_enter_stunned()
+	return true
+
+## Seconds until a big attack reaches the student where they stand now.
+func _heavy_contact_time() -> float:
+	var wait := state_timer if state == State.TELEGRAPH else 0.0
+	var age := state_duration - state_timer if state == State.ACTIVE else 0.0
+	var foot := target_player.global_position
+	match current_pattern.pattern_id:
+		&"mic_shockwave":
+			if state == State.TELEGRAPH and foot.distance_to(get_body_center()) <= mic_radius():
+				return wait
+		&"red_shift":
+			if rush == null or rush.age >= RedShift.CUT:
+				return INF
+			# Run the charge ahead: its body may arrive before the blade does.
+			var tick := 1.0 / Engine.physics_ticks_per_second
+			var pace := tick * (AI_RUSH_TEMPO if phase == 2 else 1.0)
+			var now := rush.age
+			var due := INF
+			var previous := rush.at(now)
+			for frame in range(1, 40):
+				rush.age = now + pace * frame
+				if rush.touches(foot, previous):
+					due = wait + tick * frame
+					break
+				if rush.age >= RedShift.CUT:
+					break
+				previous = rush.at(rush.age)
+			rush.age = now
+			return due
+		&"red_compile":
+			var reach := current_pattern.radius + target_player.get_parry_radius()
+			var best := INF
+			for start: Vector2 in compile_starts:
+				var gap := target_player.get_body_center() - start
+				var side := absf(gap.dot(compile_dir.orthogonal()))
+				if side >= reach:
+					continue
+				var along := gap.dot(compile_dir) - sqrt(reach * reach - side * side)
+				for wave in compile_waves():
+					var due := maxf(0.0, along) / compile_speed() + wave * compile_delay() - age
+					if due > 0.0:
+						best = minf(best, wait + due)
+			return best
+	return INF
+
 func parry_contact_time() -> float:
-	if not current_pattern or current_pattern.pattern_id != &"code_transmission" or volley_parried:
+	if not parryable():
+		return INF
+	if current_pattern.pattern_id != &"code_transmission":
+		return _heavy_contact_time()
+	if volley_parried:
 		return INF
 	var tick := 1.0 / Engine.physics_ticks_per_second
 	var horizon := ceili(0.36 / tick)
@@ -845,6 +923,8 @@ func _update_active_pattern(delta: float) -> void:
 			if old < RedShift.CUT and rush.age >= RedShift.CUT:
 				cut_started.emit()
 			if rush.touches(target_player.global_position, previous):
+				if _countered(target_player.get_body_center().move_toward(get_body_center(), 46.0)):
+					return
 				damage_player_requested.emit(current_pattern.damage, current_action_id, &"red_shift")
 		&"red_compile":
 			_update_compile()
@@ -925,6 +1005,8 @@ func _update_compile() -> void:
 		for lane in compile_starts.size():
 			var pos := compile_starts[lane] + compile_dir * compile_speed() * age
 			red_packets.append({"pos": pos, "label": (wave + lane) % 3})
+			if pos.distance_to(victim) <= current_pattern.radius + target_player.get_parry_radius() and _countered(pos):
+				return
 			if pos.distance_to(victim) <= current_pattern.radius + target_player.get_hurtbox_radius():
 				damage_player_requested.emit(current_pattern.damage, current_action_id, &"red_compile")
 				if not active_enabled:
@@ -1000,6 +1082,7 @@ func _enter_recover() -> void:
 	var rec := current_pattern.recover_duration if current_pattern != null else 0.50
 	if phase == 2:
 		rec *= AI_RECOVER
+	rec *= rest_ease
 	if armored:
 		rec = LAST_STAND_REST
 	var title := current_pattern.display_name if current_pattern != null else "회복"
@@ -1040,6 +1123,7 @@ func _update_code_projectiles(delta: float) -> void:
 			proj["vel"] = vel
 			if pos.distance_to(get_body_center()) <= HURTBOX_RADIUS + CODE_RADIUS:
 				attack_sound.emit(&"boss_reflect_arrival")
+				counter_damage = reflect_damage()
 				if phase == 2:
 					reflected_hit.emit()
 				apply_damage(reflect_damage(),-1)
@@ -1123,6 +1207,8 @@ func _check_mic_shockwave_hit() -> void:
 		return
 	var boss_center := get_body_center()
 	if target_player.global_position.distance_to(boss_center) <= mic_radius():
+		if _countered(target_player.get_body_center().move_toward(boss_center, 46.0)):
+			return
 		# Push first: the hit itself starts the invulnerable grace.
 		if not mic_knockback_applied and not target_player.is_invulnerable():
 			mic_knockback_applied = true

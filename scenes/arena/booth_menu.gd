@@ -248,7 +248,7 @@ func _help() -> void:
 		hud._txt(x+190,y+53,lessons[i][1],33,hud.PALE)
 		hud._txt(x+190,y+98,lessons[i][2],27,hud.MUTED)
 	hud._txt(315,835,"패링  +%d HP      FIX  +%d HP  ·  최대 %d 피해" % [game.PARRY_HEAL,game.FIX_HEAL,game.boss.dealt(game.boss.FIX_DAMAGE)],30,hud.MINT)
-	hud._txt(315,880,"금색 탄은 우클릭 패링으로 되돌릴 수 있다",27,hud.MUTED)
+	hud._txt(315,880,"머리 옆에 금색 마름모가 뜬 공격은 우클릭으로 받아친다",27,hud.MUTED)
 
 func _options() -> void:
 	var full := DisplayServer.window_get_mode() == DisplayServer.WINDOW_MODE_FULLSCREEN

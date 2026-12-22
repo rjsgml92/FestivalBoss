@@ -70,7 +70,7 @@ func run() -> void:
 	await scene_changed
 	game = current_scene
 	game.pause_on_focus_loss = false
-	game.set_mode(2)
+	game.set_mode(3 if OS.get_cmdline_user_args().has("--wild") else 2)
 	if OS.get_cmdline_user_args().has("--calm"):
 		game.hud.menu.calm = true
 		game.refresh_comfort()
@@ -103,6 +103,14 @@ func run() -> void:
 			player.restore(100)
 			game.boss.force_pattern_for_test(p)
 			await watch("AI room " + p, 2.4)
+	# Counters back to back, faster than the teacher ever attacks.
+	for p in [&"red_shift", &"mic_shockwave", &"red_compile"]:
+		player.stand_up()
+		player.state = PlayerController.State.MOVE
+		player.restore(100)
+		player.position = game.boss.position + Vector2(0, 220)
+		game.boss.force_pattern_for_test(p)
+		await watch("turned back: " + p, 2.4, func(): if game.boss.parry_contact_time() <= 0.09 and player.can_start_parry(): player.trigger_test_parry())
 	game.boss.apply_damage(game.boss.MAX_HP, 90002)
 	await watch("kill, dawn, stamp", 18.0)
 	await clash()

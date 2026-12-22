@@ -234,11 +234,16 @@ func light(pos: Vector3, color: Color, energy: float, reach: float, life: float)
 	var l: OmniLight3D = best.light
 	l.position = pos
 	l.light_color = color
-	l.omni_range = reach
+	# Wild mode: wider and longer rather than much brighter, so lit rooms do not strobe.
+	var more: float = 1.25 if arena.wild() else 1.0
+	l.omni_range = reach * more
 	l.visible = true
-	best.life = life
-	best.max = life
-	best.energy = energy
+	best.life = life * more
+	best.max = life * more
+	# The white room is lit already: full gold would hide both fighters at every parry.
+	if boss.phase == 2 and color == GOLD:
+		energy *= 0.4
+	best.energy = energy * more
 
 func burst(pos: Vector3, color: Color, big: bool = false, up: Vector3 = Vector3.UP, spread: float = 180.0) -> void:
 	var list := heavy if big else sparks
@@ -256,6 +261,9 @@ func burst(pos: Vector3, color: Color, big: bool = false, up: Vector3 = Vector3.
 	pm.spread = spread
 	pm.color = color
 	p.restart()
+	# Wild mode: small sparks bring a big shower with them.
+	if not big and arena.wild():
+		burst(pos, color.lerp(HOT, 0.35), true, up, spread)
 
 func puff(pos: Vector3, count_scale: float = 1.0) -> void:
 	var p := smokes[smoke_i % smokes.size()]
@@ -265,7 +273,7 @@ func puff(pos: Vector3, count_scale: float = 1.0) -> void:
 	p.restart()
 
 func kick(amount: float) -> void:
-	stage.kick(amount * (0.5 if calm else 1.0))
+	stage.kick(amount * (1.35 if arena.wild() else 1.0) * (0.5 if calm else 1.0))
 
 ## Every full-screen flash goes through here. At most FLASH_BUDGET start within any second
 ## (WCAG 2.3.1); the last one is kept for the big moments. Returns whether it was shown.
@@ -547,7 +555,10 @@ func _process(delta: float) -> void:
 			var q := origin + dir * t
 			b.position = stage.to_3d(q + Vector2(0, 30), 0.5)
 			b.light_energy = 2.6 * (0.95 + ripple * sin(stage.time * 47.0 + i * 1.7))
-	stage.sky_plane.visible = clashing or not boss.drop_points.is_empty() or (finale_seen > 0.0 and finale_seen < Finale.SHATTER)
+	if arena.wild():
+		# The clash is bright enough; stronger contrast there would add to the flashing.
+		stage.grade.set_shader_parameter("wild", 0.0 if clashing else 1.0)
+	stage.sky_plane.visible = arena.wild() or clashing or not boss.drop_points.is_empty() or (finale_seen > 0.0 and finale_seen < Finale.SHATTER)
 	# In the AI room the floor keeps bursting where the beam has just passed.
 	ember_clock -= delta
 	if firing and boss.phase == 2 and ember_clock <= 0.0:

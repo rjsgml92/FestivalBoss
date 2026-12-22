@@ -45,6 +45,8 @@ func _process(_delta: float) -> bool:
 	resume()
 	developer()
 	clash()
+	wild()
+	heavy_parry()
 	last_question()
 	story()
 	flashes()
@@ -128,6 +130,7 @@ func modes() -> void:
 	game._unhandled_input(f2)
 	check(game.mode == 2, "nor while it is paused")
 	game.reset_round(true)
+	game._unhandled_input(f2)
 	game._unhandled_input(f2)
 	check(game.dev_mode, "after the hardest comes developer mode")
 	game._unhandled_input(f2)
@@ -309,6 +312,8 @@ func developer() -> void:
 	game.reset_round(true)
 	game.set_mode(2)
 	dev_key(KEY_F2)
+	check(game.wild() and not game.dev_mode, "after the challenge: wild mode")
+	dev_key(KEY_F2)
 	check(game.dev_mode and game.mode == game.FESTIVAL, "F2 after the hardest: developer mode")
 	dev_key(KEY_F2)
 	check(not game.dev_mode and game.mode == 0, "F2 again: back to the first difficulty")
@@ -378,6 +383,70 @@ func last_question() -> void:
 	step(2)
 	check(game.session.state == GameSession.State.VICTORY, "the FIX ends it")
 	check(game.grade() in ["S", "A", "B", "C"], "graded")
+
+func wild() -> void:
+	game.set_mode(3)
+	game.reset_round()
+	check(game.wild() and boss.dealt(120) == 100, "wild mode: a tougher teacher")
+	player.position = boss.position + Vector2(0, 150)
+	for i in 9:
+		player.trigger_test_attack(Vector2.UP)
+	check(game.rage.combo == 9 and game.rage.rank() == 1 and not game.rage.bolts.is_empty(), "hits count up and light the first rank")
+	boss.apply_damage(9999, 61)
+	while boss.state == BossController.State.TRANSITION:
+		step(1)
+	# Every attack's extra effects, twice, without growing past their limits.
+	for i in 2:
+		for id in [&"matrix_cross", &"red_shift", &"data_drop", &"glasses_beam", &"error_zone", &"red_compile", &"mic_shockwave", &"code_transmission"]:
+			boss.force_pattern_for_test(id)
+			for k in 130:
+				player.hp = 100
+				step(1)
+	check(game.rage.bits.size() <= 150 and game.rage.bolts.size() <= 26 and game.rage.pillars.size() <= 30, "effects stay bounded")
+	player.stand_up()
+	player.rise_grace = 0.0
+	player.state = PlayerController.State.MOVE
+	player.hp = 100
+	game.rage.combo = 5
+	game._on_boss_damage_player_requested(10, 7001, &"matrix_cross")
+	check(player.hp == 88 and game.rage.combo == 0, "a hit costs 20% more and breaks the count")
+	game.set_mode(game.FESTIVAL)
+	game.reset_round()
+	player.position = boss.position + Vector2(0, 150)
+	player.trigger_test_attack(Vector2.UP)
+	check(game.rage.combo == 0 and game.rage.bolts.is_empty() and boss.rest_ease == 1.0 and boss.night_ease == 1.0, "other modes keep none of it")
+
+## Every parryable attack, both rooms: pressed when the ring turns white, a little early, or not at all.
+func heavy_parry() -> void:
+	for room in [1, 2]:
+		for id in [&"mic_shockwave", &"red_compile"] if room == 1 else [&"red_shift", &"mic_shockwave", &"red_compile"]:
+			for early in [0.0, 0.05, -1.0]:
+				game.reset_round()
+				if room == 2:
+					boss.resume_ai_room()
+				player.rise_grace = 0.0
+				player.position = boss.position + Vector2(0, 230)
+				var before := boss.hp
+				boss.force_pattern_for_test(id)
+				check(boss.parryable(), "%s carries the gold sign" % id)
+				var pressed := false
+				var ticks := 0
+				while boss.hp == before and player.hp == 100 and ticks < 200:
+					if early >= 0.0 and not pressed and boss.parry_contact_time() <= player.PARRY_WINDOW_DURATION + early:
+						pressed = true
+						player.trigger_test_parry()
+					step(1)
+					ticks += 1
+				if early >= 0.0:
+					check(player.hp == 100 and boss.hp == before - boss.HEAVY_PARRY_DAMAGE and game.parries == 1, "%s turned back in room %d, early %.2f" % [id, room, early])
+					check(boss.state == (BossController.State.FIX if id == &"red_compile" else BossController.State.STUNNED), "and it opens the teacher up")
+					step(60)
+					check(player.hp == 100 or boss.current_pattern.pattern_id != id, "nothing left of it lands")
+				else:
+					check(player.hp < 100 and boss.hp == before, "%s still hurts without a press" % id)
+	for id in [&"glasses_beam", &"matrix_cross", &"data_drop", &"error_zone"]:
+		boss.force_pattern_for_test(id)
+		check(not boss.parryable() and boss.parry_contact_time() == INF, "%s cannot be parried" % id)
 
 func demo() -> void:
 	game.reset_round(true)

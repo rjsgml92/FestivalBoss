@@ -343,6 +343,9 @@ func _process(delta: float) -> void:
 		white = 0.85
 	grade.set_shader_parameter("cut", white)
 
+func set_wild(on: bool) -> void:
+	grade.set_shader_parameter("wild", 1.0 if on else 0.0)
+
 ## The nearest scale at which one texel covers a whole number of window pixels (at least 2),
 ## so the picture stays crisp in a maximized window, at 720p and at 1080p alike.
 func whole_scale(scale_wanted: float) -> float:

@@ -50,6 +50,11 @@ func steer() -> void:
 					if ahead < 0.5 and ahead > -0.13:
 						goal = player.position - SignalFX.sweep_direction(ray, boss.beam_start_angle, boss.beam_end_angle) * 390.0
 						dodge = true
+			&"red_shift", &"red_compile":
+				# Stand and turn it back: the best part of the show.
+				flee = true
+				goal = player.position
+				parry = boss.parry_contact_time() <= player.PARRY_WINDOW_DURATION and player.can_start_parry()
 			_:
 				flee = true
 				if planned != boss.current_action_id or ticks % 6 == 0:

@@ -1,6 +1,6 @@
 extends SceneTree
 ## Booth PC check (docs/boss-plan-round3.md 2, item 11). Run windowed with sound:
-##   godot --path . --script tools/booth_check.gd --windowed
+##   godot --path . --script tools/booth_check.gd --windowed   (add "-- --wild" for the heaviest mode)
 ## Frame rate of every attack at 1920x1080, ten restarts, memory, and the loudest output.
 var game: Node
 var peak := -80.0
@@ -29,6 +29,8 @@ func run() -> void:
 	await scene_changed
 	game = current_scene
 	game.pause_on_focus_loss = false
+	if OS.get_cmdline_user_args().has("--wild"):
+		game.set_mode(3)
 	root.mode = Window.MODE_WINDOWED
 	root.size = Vector2i(1920, 1080)
 	print("renderer=%s gpu=%s cpu=%s screen=%.0f Hz audio=%s" % [RenderingServer.get_current_rendering_method(), RenderingServer.get_video_adapter_name(), OS.get_processor_name(), DisplayServer.screen_get_refresh_rate(), AudioServer.get_driver_name()])

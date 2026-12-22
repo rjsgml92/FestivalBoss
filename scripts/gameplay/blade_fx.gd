@@ -9,7 +9,7 @@ const SUN := Color("ffdf71")
 const FIRE := Color("ff163c")
 
 static func shard(c: CanvasItem,p: Vector2,axis: Vector2,length: float,width: float,tone: Color) -> void:
-	if length < 0.2 or width < 0.1: return
+	if length < 1.0 or width < 0.4: return # under a pixel: invisible, and too thin to triangulate
 	var v := axis*length
 	var d := axis.orthogonal()*width
 	c.draw_colored_polygon(PackedVector2Array([p-v,p+d,p+v,p-d]),tone)

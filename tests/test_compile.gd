@@ -53,9 +53,8 @@ func run() -> void:
 	verify(boss.compile_starts==starts,"no retarget")
 	verify((boss.red_packets[1].pos-packet).is_equal_approx(Vector2.DOWN*4*boss.COMPILE_SPEED/60.0),"straight flight")
 	player.position.x -= 100.0
-	player.trigger_test_parry()
 	step(65)
-	verify(player.hp==70 and game.hits==1 and game.parries==0,"red volley grants only one hit and cannot reflect")
+	verify(player.hp==70 and game.hits==1 and game.parries==0,"red volley grants only one hit")
 	step(170)
 	verify(game.fixes==0 and boss.hp==boss.MAX_HP and boss.fix_position==Vector2.ZERO,"key expires without damage")
 	spawn_key()

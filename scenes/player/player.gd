@@ -29,7 +29,7 @@ const MAX_HP: int = 100
 const MOVE_SPEED: float = 660.0
 const DASH_SPEED: float = 2100.0
 const DASH_DURATION: float = 0.14
-const DASH_COOLDOWN: float = 0.48
+const DASH_COOLDOWN: float = 0.70
 
 const ATTACK_DAMAGE: int = 20
 const ATTACK_RANGE: float = 225.0
@@ -39,6 +39,8 @@ const ATTACK_COOLDOWN: float = 0.20
 
 const PARRY_WINDOW_DURATION: float = 0.095
 const PARRY_COOLDOWN: float = 0.58
+## The big swings (blade, roar, red packets) also accept a press this early.
+const HEAVY_PARRY_EARLY := 0.17
 const PARRY_RADIUS: float = 42.0
 const PARRY_GRACE_DURATION: float = 0.04
 const PARRY_MOVE_SPEED := MOVE_SPEED * 0.45
@@ -111,6 +113,10 @@ var wait_for_release := false
 var read_cursor: Callable = get_global_mouse_position
 var hit_action_ids: Dictionary = {}
 var afterimages: Array[Dictionary] = []
+var since_parry := 99.0
+## The cel drawn last, for the wild mode's colored ghosts.
+var sheet_cel := Rect2()
+var sheet_flip := 1.0
 
 func _ready() -> void:
 	motion_mode = CharacterBody2D.MOTION_MODE_FLOATING
@@ -182,6 +188,7 @@ func _step(delta: float) -> void:
 	attack_cooldown_timer = maxf(0.0, attack_cooldown_timer - delta)
 	parry_cooldown_timer = maxf(0.0, parry_cooldown_timer - delta)
 	parry_grace_timer = maxf(0.0, parry_grace_timer - delta)
+	since_parry += delta
 	hurt_flash_timer = maxf(0.0, hurt_flash_timer - delta)
 	parry_flash_timer = maxf(0.0, parry_flash_timer - delta)
 	slash_timer = maxf(0.0, slash_timer - delta)
@@ -390,6 +397,7 @@ func _start_parry() -> void:
 	state = State.PARRY
 	velocity = Vector2.ZERO
 	state_timer = PARRY_WINDOW_DURATION
+	since_parry = 0.0
 	parry_cooldown_timer = PARRY_COOLDOWN
 	var to_mouse: Vector2 = read_cursor.call() - get_body_center()
 	if to_mouse.length_squared() > 16.0:
@@ -424,7 +432,11 @@ func can_start_parry() -> bool:
 func is_parrying() -> bool:
 	return (state == State.PARRY and state_timer > 0.0) or parry_grace_timer > 0.0
 
+func can_block_heavy() -> bool:
+	return is_parrying() or (since_parry <= HEAVY_PARRY_EARLY and state == State.MOVE)
+
 func on_parry_success() -> void:
+	since_parry = 99.0
 	parry_cooldown_timer = 0.0
 	parry_grace_timer = PARRY_GRACE_DURATION
 	parry_flash_timer = 0.26
@@ -619,6 +631,8 @@ func _draw() -> void:
 			tone.a = 0.35
 	draw_set_transform(follow + Vector2(0, -lift),attack_lean,Vector2(flip,1))
 	draw_texture_rect_region(SHEET, Rect2(-72,-132,144,144), source, tone)
+	sheet_cel = source
+	sheet_flip = flip
 	draw_set_transform(Vector2.ZERO)
 	if not overhead:
 		BladeFX.draw_student(self,flip)

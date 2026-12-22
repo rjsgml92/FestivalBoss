@@ -296,7 +296,7 @@ func test_feedback() -> void:
 	player.restore(25)
 	check(game.hud.heal_flash==0.0, "no feedback at full health")
 	player.trigger_test_dash(Vector2.RIGHT)
-	for tick in 29+game.FREEZE_HURT:
+	for tick in 42+game.FREEZE_HURT:
 		player._physics_process(DT)
 	check(game.hud.dash_flash>0.0 and player.dash_cooldown_timer==0.0, "dash ready fires on cooldown completion")
 	game.hud.dash_flash=0.0

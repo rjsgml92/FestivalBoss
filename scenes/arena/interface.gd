@@ -16,12 +16,12 @@ const MUTED := Color("abb7d9")
 const START_BUTTON := Rect2(108,682,633,104)
 const RETRY_BUTTON := Rect2(620,723,680,95)
 const PATTERNS := {
-	&"red_shift": ["코드 절단", "옆으로 피한 뒤 부채꼴 탈출"],
+	&"red_shift": ["코드 절단", "옆으로 피하거나 우클릭"],
 	&"glasses_beam": ["안경 빔", "빔을 가로질러 대시"],
 	&"code_transmission": ["코드 전송", "금색이 닿을 때 우클릭"],
-	&"red_compile": ["오류 컴파일", "빨간 선 옆으로 이동"],
+	&"red_compile": ["오류 컴파일", "선 옆으로 피하거나 우클릭"],
 	&"error_zone": ["오류 구역", "발밑의 네모에서 탈출"],
-	&"mic_shockwave": ["마이크 음파", "보스와 거리 벌리기"],
+	&"mic_shockwave": ["마이크 음파", "멀어지거나 우클릭 패링"],
 	&"matrix_cross": ["교차 삭제", "대각선으로 탈출"],
 	&"data_drop": ["데이터 낙하", "원 밖으로 이동"],
 }
@@ -122,6 +122,8 @@ func _draw_screen() -> void:
 	elif game.clash_age >= 0.0:
 		Clash.screen(self,game.clash_age,game.clash_push,game.clash_broke,game.clash_pressed,Clash.LIMIT+Clash.RUN-game.clash_age)
 	else:
+		if game.intro_left <= 0.0 and boss.state != BossController.State.TRANSITION:
+			game.rage.screen(self)
 		_combat()
 		if game.burst_left > 0:
 			_burst_label()
@@ -131,6 +133,22 @@ func _draw_screen() -> void:
 			game.Cinematic.intro(self,game.INTRO_DURATION-game.intro_left,game.INTRO_DURATION)
 		elif boss.state == BossController.State.TRANSITION:
 			game.Cinematic.domain(self,boss.TRANSITION_TIME-boss.state_timer,game.DOMAIN_PULSE,boss.position)
+
+## Wild mode on the title: flames up the right side and a slanted brand across the corner.
+func _wild_title() -> void:
+	for i in 60:
+		var v := fposmod(elapsed*(0.35+0.4*RageFX._hash(i,1))+RageFX._hash(i,2),1.0)
+		var x := 960.0+960.0*RageFX._hash(i,3)
+		var size := sin(PI*v)*(0.7+0.9*RageFX._hash(i,4))
+		var p := Vector2(x,1000.0-620.0*v*RageFX._hash(i,5))
+		for layer: Array in [[1.0,Color("6d0a24"),0.55],[0.66,RUBY,0.7],[0.34,Color("ffb04a"),0.9]]:
+			BladeFX.shard(self,p,Vector2(0.08,-1).normalized(),110.0*size*float(layer[0]),32.0*size*float(layer[0]),Color(layer[1],layer[2]))
+	draw_set_transform(Vector2(1580,860),-0.10,Vector2.ONE)
+	_box(-300,-92,600,150,Color(NIGHT,0.95))
+	_box(-300,-92,600,8,GOLD)
+	_box(-300,50,600,8,GOLD)
+	_txt(0,18,"폭주 모드",96,GOLD,true)
+	draw_set_transform(Vector2.ZERO)
 
 func _demo_banner() -> void:
 	var glow := 0.75 + 0.25*sin(elapsed*3.0)
@@ -167,6 +185,8 @@ func _title() -> void:
 	_txt(100,537,"절대자",204,ROSE)
 	_txt(110,624,"3분 안에 보스의 체력을 0으로!",36,PALE)
 	menu.title_actions()
+	if game.wild():
+		_wild_title()
 	if not game.ranking.is_empty():
 		var top: float = game.ranking[0]
 		_txt(110,676,"오늘 %d명 통과   ·   최고 기록 %02d:%04.1f" % [game.ranking.size(), int(top) / 60, fmod(top, 60.0)],30,GOLD)
@@ -289,7 +309,20 @@ func _heal_popup() -> void:
 	draw_string(FONT, pos, msg, HORIZONTAL_ALIGNMENT_LEFT, -1, size, Color(MINT.lerp(PALE, 0.5 * (1.0 - smoothstep(0.0, 0.12, u))), alpha))
 	_txt(pos.x + w + 8, pos.y - 4, "HP", 26, Color(PALE, alpha))
 
+## The parry sign: a gold diamond by the teacher's head while the attack can be turned back.
+## Drawn on the HUD because the back wall hides the upper effect layer up there.
+func _parry_sign() -> void:
+	if not boss.parryable() or boss.volley_parried:
+		return
+	var p := _screen(boss.position) + Vector2(112, -168 + roundf(5.0 * sin(elapsed * 6.0)))
+	p.y = maxf(p.y, 136.0)
+	BladeFX.shard(self, p, Vector2.UP, 44, 30, NIGHT)
+	BladeFX.shard(self, p, Vector2.UP, 35, 23, GOLD)
+	BladeFX.shard(self, p, Vector2.UP, 20, 12, NIGHT)
+	BladeFX.shard(self, p, Vector2.UP, 13, 7, PALE)
+
 func _player_hint() -> void:
+	_parry_sign()
 	var pos := _screen(player.get_body_center())
 	var eta := boss.parry_contact_time()
 	if eta <= 0.36 and player.can_start_parry() and not player.is_parrying():
@@ -298,7 +331,7 @@ func _player_hint() -> void:
 		draw_arc(pos, radius, 0, TAU, 24, NIGHT, 11)
 		draw_arc(pos, radius, 0, TAU, 24, GOLD if eta > player.PARRY_WINDOW_DURATION else PALE, 5)
 		var now := eta <= player.PARRY_WINDOW_DURATION
-		if boss.teaching_parry():
+		if boss.teaching_parry() and boss.current_pattern.pattern_id == &"code_transmission":
 			# The slow first volley: the same ring, much louder.
 			draw_arc(pos, radius + 9.0, 0, TAU, 24, Color(PALE if now else GOLD, 0.55), 7)
 			_tag(pos, "우클릭!" if now else "원이 하얘지면 우클릭", GOLD, 60 if now else 40)
@@ -348,9 +381,9 @@ func _instruction() -> void:
 		var id := boss.current_pattern.pattern_id
 		title = pattern_name(id)
 		hint = PATTERNS.get(id, ["",boss.current_pattern.counterplay_hint])[1]
-		color = GOLD if id == &"code_transmission" else ROSE
+		color = GOLD if boss.PARRYABLE.has(id) else ROSE
 		if id == &"red_shift" and boss.rush:
-			hint = "옆으로 대시" if boss.rush.age < RedShift.RUN else "부채꼴 밖으로 이동"
+			hint = "옆으로 대시 또는 우클릭" if boss.rush.age < RedShift.RUN else "부채꼴 밖 또는 우클릭"
 		elif boss.phase == 2 and id == &"glasses_beam":
 			if boss.state == BossController.State.ACTIVE and not boss.beam_lit:
 				hint = "곧 반대 방향으로 돌아옵니다"
@@ -392,12 +425,14 @@ func _mode_label(right: float, baseline: float) -> void:
 		var wide := FONT.get_string_size(keys,HORIZONTAL_ALIGNMENT_LEFT,-1,20).x
 		_box(right-wide-16,baseline+14,wide+24,31,Color(NIGHT,0.85))
 		_txt(right-wide-4,baseline+36,keys,20,GOLD)
-	var msg := "%s 모드" % ("개발자" if game.dev_mode else game.MODES[game.mode].name)
+	var msg := "%s 모드" % game.MODES[game.mode].name
+	if game.dev_mode:
+		msg = "개발자 모드" + ("  ·  폭주" if game.wild() else "")
 	if not session.is_playing():
 		msg += "  F2"
 	var w := FONT.get_string_size(msg,HORIZONTAL_ALIGNMENT_LEFT,-1,20).x
 	_box(right-w-16,baseline-22,w+24,31,Color(NIGHT,0.8))
-	_txt(right-w-4,baseline,msg,20,MUTED)
+	_txt(right-w-4,baseline,msg,20,ROSE if game.wild() else MUTED)
 
 ## How much of the bar on screen was cut. It matches what the player just saw, and in the
 ## first phase it gives no hint that there is more to come.

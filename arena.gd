@@ -115,6 +115,8 @@ const MODES := [
 	{"name": "연습", "taken": 0.6, "health": 0.8, "help": true, "ease": 1.25},
 	{"name": "축제", "taken": 0.7, "health": 1.0, "help": true, "ease": 1.12},
 	{"name": "도전", "taken": 1.0, "health": 1.0, "help": false, "ease": 1.0},
+	# Harder and drenched in effects (scripts/gameplay/rage_fx.gd).
+	{"name": "폭주", "taken": 1.2, "health": 1.2, "help": false, "ease": 0.9, "night": 0.85, "rest": 0.75, "wild": true},
 ]
 const FESTIVAL := 1
 const FIRST_LOOK := 1.4
@@ -209,6 +211,7 @@ const DEMO_IDLE := 25.0
 const DEMO_NIGHT := 22.0
 const DEMO_AI := 26.0
 var demo: Autopilot = null
+var rage: RageFX
 var demo_time := 0.0
 var idle_time := 0.0
 var dev_mode := false
@@ -254,6 +257,7 @@ func _ready() -> void:
 	upper_hazards.draw_callback = _draw_upper_hazards
 	boss.set_target_player(player)
 	player.obstacle = boss
+	rage = RageFX.new(self)
 	player.dash_started.connect(func(): _play_cue(&"dash_step"))
 	player.dash_ready.connect(_on_dash_ready)
 	player.damaged.connect(_on_player_damaged)
@@ -310,6 +314,7 @@ func reset_round(ready_only: bool = false) -> void:
 	clash_broke = 0.0
 	barks_said.clear()
 	dodges = 0
+	rage.reset()
 	continues = 0
 	dev_used = dev_safe
 	dodge_action = -1
@@ -521,6 +526,9 @@ func cycle_mode() -> void:
 	else:
 		set_mode(mode + 1)
 
+func wild() -> bool:
+	return MODES[mode].has("wild")
+
 func set_mode(value: int) -> void:
 	mode = clampi(value, 0, MODES.size() - 1)
 	_apply_mode()
@@ -534,6 +542,10 @@ func _apply_mode() -> void:
 	boss.first_look = FIRST_LOOK if rules.help else 1.0
 	boss.parry_lesson = rules.help
 	boss.ai_ease = rules.ease
+	boss.night_ease = rules.get("night", 1.0)
+	boss.rest_ease = rules.get("rest", 1.0)
+	if stage:
+		stage.set_wild(wild())
 
 ## "섬광 줄이기": weaker flashes and shake, no white frames, no blinking.
 func refresh_comfort() -> void:
@@ -630,6 +642,7 @@ func _physics_process(delta: float) -> void:
 	if paused:
 		return
 	hud.advance(delta)
+	rage.step(delta)
 	if demo != null:
 		_update_demo(delta)
 	elif hud.menu.persistent and session.state == GameSession.State.READY and hud.menu.page == BoothMenu.Page.HOME and not start_requested:
@@ -980,6 +993,8 @@ func _on_player_attack_swing(action_id: int, origin: Vector2, direction: Vector2
 	if heavy:
 		damage = roundi(damage * THIRD_DAMAGE)
 	var landed := boss.check_player_melee_hit(action_id, origin, direction, attack_range, half_angle_rad, damage)
+	if wild():
+		rage.swing(origin, direction, variant, landed)
 	if not session.is_playing():
 		return
 	if landed:
@@ -1164,8 +1179,8 @@ func _on_boss_state_changed(new_state: int, _pattern_name: String, _hint_text: S
 	elif new_state == BossController.State.RECOVER and id == &"glasses_beam":
 		_play_cue(&"boss_lens_release")
 	elif new_state == BossController.State.STUNNED:
-		var counter := id == &"code_transmission"
-		_spawn_ring(boss.get_body_center(), SignalFX.GOLD, 145, "반사 -%d" % boss.dealt(boss.reflect_damage()) if counter else "반격!")
+		var counter := boss.PARRYABLE.has(id) and id != &"red_compile"
+		_spawn_ring(boss.get_body_center(), SignalFX.GOLD, 145, "반사 -%d" % boss.dealt(boss.counter_damage) if counter else "반격!")
 
 func _on_session_state_changed(new_state: int, _reason: String) -> void:
 	if new_state == GameSession.State.PLAYING:
@@ -1355,6 +1370,7 @@ func _final_rush() -> void:
 
 func _draw_floor_hazards(canvas: CanvasItem) -> void:
 	if session.is_playing():
+		rage.floor_layer(canvas)
 		SignalFX.beam_residue(canvas,beam_traces)
 		if cross_trace_left > 0.0 and boss.cross_lanes.is_empty():
 			CrossFX.residue(canvas,cross_trace,cross_trace_left)
@@ -1379,6 +1395,8 @@ func _draw_upper_hazards(canvas: CanvasItem) -> void:
 		return
 	if boss.state == BossController.State.TRANSITION:
 		Cinematic.domain_world(canvas,boss.position,boss.TRANSITION_TIME-boss.state_timer,DOMAIN_PULSE,DOMAIN_SPEED)
+	if boss.state != BossController.State.TRANSITION:
+		rage.upper_layer(canvas)
 	SignalFX.upper(canvas, boss)
 	if boss.state == BossController.State.ACTIVE and not boss.cross_lanes.is_empty():
 		CrossFX.curtain(canvas,boss.cross_lanes,boss.get_state_progress())
