@@ -131,8 +131,8 @@ func handle(event: InputEvent) -> void:
 		return
 	if game.ending_left > 0.0:
 		# Once the stamp is down, Enter or a click goes on to the results.
-		if game.ending_stamped() and (event.is_action_pressed("restart") or event.is_action_pressed("attack")):
-			game.ending_left = 0.0
+		if event.is_action_pressed("restart") or event.is_action_pressed("attack"):
+			game.advance_ending()
 			hud.queue_redraw()
 		return
 	if event is InputEventMouseMotion:

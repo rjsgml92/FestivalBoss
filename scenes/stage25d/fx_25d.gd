@@ -51,6 +51,7 @@ var beam_was_active := false
 var intro_seen := -1.0
 var domain_seen := -1.0
 var core_light: OmniLight3D
+var finale_seen := -1.0
 var ember_clock := 0.0
 var ring_lights: Array[OmniLight3D] = []
 
@@ -291,6 +292,19 @@ func final_blow() -> void:
 	light(pos, WHITE, 14.0, 9.0, 0.9)
 	boss_white = 1.0
 
+## The last question: the room goes red around the teacher.
+func last_stand() -> void:
+	screen_flash(0.3)
+	kick(1.2)
+	danger = 1.0
+	boss_red = 1.0
+	var pos := at(boss.get_body_center(), boss.position.y)
+	burst(pos, RED, true)
+	burst(pos, WHITE, true)
+	light(pos, RED, 14.0, 9.0, 1.2)
+	for i in 5:
+		puff(stage.to_3d(boss.position + Vector2.from_angle(i * TAU / 5.0) * 90.0, 0.1), 0.7)
+
 func _on_boss_state(new_state: int, _name: String, _hint: String) -> void:
 	var id := boss.current_pattern.pattern_id if boss.current_pattern else &""
 	if id == &"glasses_beam":
@@ -469,6 +483,7 @@ func _process(delta: float) -> void:
 	# Fast shimmer stays within 5% (3 Hz and up is where flicker becomes a hazard).
 	ripple = 0.0 if calm else 0.05
 	_intro_beats()
+	_finale_beats()
 	var domain_dim := _domain(delta)
 	var lens := boss.current_pattern != null and boss.current_pattern.pattern_id == &"glasses_beam"
 	var charging := lens and boss.state == BossController.State.TELEGRAPH
@@ -488,6 +503,12 @@ func _process(delta: float) -> void:
 	# The room goes dark under the crossing beams, so they are the brightest thing in it.
 	var crossing := not boss.cross_lanes.is_empty()
 	var target_dim := maxf(0.55 if charging or firing else (0.6 if crossing or not boss.drop_points.is_empty() else 0.0), domain_dim)
+	if boss.armored:
+		target_dim = maxf(target_dim, 0.45)
+		danger = maxf(danger, 0.45)
+		boss_red = maxf(boss_red, 0.6)
+	if finale_seen >= 0.0 and finale_seen < Finale.SHATTER:
+		target_dim = 0.8
 	dim = move_toward(dim, target_dim, delta * (3.0 if target_dim > dim else 1.2))
 	boss_red = move_toward(boss_red, charge, delta * 6.0)
 	var origin := boss.get_glasses_pos()
@@ -501,7 +522,7 @@ func _process(delta: float) -> void:
 			var q := origin + dir * t
 			b.position = stage.to_3d(q + Vector2(0, 30), 0.5)
 			b.light_energy = 2.6 * (0.95 + ripple * sin(stage.time * 47.0 + i * 1.7))
-	stage.sky_plane.visible = not boss.drop_points.is_empty()
+	stage.sky_plane.visible = not boss.drop_points.is_empty() or (finale_seen > 0.0 and finale_seen < Finale.SHATTER)
 	# In the AI room the floor keeps bursting where the beam has just passed.
 	ember_clock -= delta
 	if firing and boss.phase == 2 and ember_clock <= 0.0:
@@ -606,6 +627,41 @@ func _domain(delta: float) -> float:
 	if t < 2.4:
 		return 0.0
 	return 0.9 * smoothstep(2.4, 3.0, t) * (1.0 - smoothstep(pulse, pulse + 0.25, t))
+
+## The last blow on the ending clock: the frozen close-up, the cut, the room coming apart.
+func _finale_beats() -> void:
+	if arena.session.state != GameSession.State.VICTORY:
+		if finale_seen >= 0.0:
+			finale_seen = -1.0
+			stage.cine = Vector3.ZERO
+		return
+	var age: float = arena.ending_age
+	var body := at(boss.get_body_center(), boss.position.y)
+	var gap: float = arena.player.position.distance_to(boss.position)
+	var mid: Vector2 = arena.player.position.lerp(boss.position, 0.55)
+	if age >= Finale.STAMP - 0.3 or arena.ending_left <= 0.0:
+		stage.cine = Vector3.ZERO
+	elif age >= Finale.SHATTER and age < Finale.HOME:
+		# Wide while the room breaks, so the change is seen.
+		stage.cine = Vector3(boss.position.x, boss.position.y + 60.0, 4.0 / 3.0)
+	else:
+		stage.cine = Vector3(mid.x, mid.y - 60.0, 2.0 if gap < 420.0 else 4.0 / 3.0)
+	if finale_seen <= Finale.ASK and age > Finale.ASK:
+		screen_flash(0.35)
+		kick(0.8)
+		burst(body, WHITE, true)
+		light(body, MINT, 9.0, 7.0, 0.5)
+		boss_white = 1.0
+	if finale_seen < Finale.SHATTER and age >= Finale.SHATTER:
+		screen_flash(0.5, 3)
+		kick(1.6)
+		boss_white = 1.0
+		light(body, WHITE, 14.0, 9.0, 1.0)
+		for i in 4:
+			var q := boss.position + Vector2.from_angle(i * TAU / 4.0 + 0.6) * Vector2(170, 110)
+			burst(stage.to_3d(q, 0.2), [WHITE, MINT, RED, HOT][i], true, Vector3.UP, 80.0)
+			puff(stage.to_3d(q, 0.1), 0.8)
+	finale_seen = maxf(age, 0.0)
 
 ## One-shot beats of the opening: the glasses catch the light, then the title slams in.
 func _intro_beats() -> void:

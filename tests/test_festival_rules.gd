@@ -41,6 +41,8 @@ func _process(_delta: float) -> bool:
 	first_looks()
 	lesson()
 	endings()
+	last_question()
+	story()
 	flashes()
 	buses()
 	play_log()
@@ -198,12 +200,75 @@ func endings() -> void:
 		step(1)
 	boss.apply_damage(boss.PHASE_THRESHOLD, 8)
 	check(game.session.state == GameSession.State.VICTORY and game.hud.cut_percent() == 100, "victory")
-	step(29)
-	check(boss.defeat_age == 0.0, "the kill stops everything for 30 ticks")
-	step(48)
-	check(boss.defeat_age > 0.35 and boss.defeat_age < 0.45, "then 0.8 s at half speed")
-	step(120)
-	check(game.ending_left == 0.0, "results after 3.2 s")
+	var from := player.position
+	step(60)
+	check(is_equal_approx(game.ending_age, Finale.ASK) and boss.defeat_age == 0.0 and player.position == from, "time waits for the last cut")
+	game.advance_ending()
+	step(12)
+	check(boss.position.distance_to(player.position) > 100.0 and player.position != from, "the press cuts through")
+	game.advance_ending()
+	check(not game.ending_stamped(), "the cut itself cannot be skipped")
+	while game.ending_age < Finale.HOME:
+		step(1)
+	check(game.stage._ai_reveal() == 0.0, "the night lab is back")
+	game.advance_ending()
+	step(30)
+	check(game.ending_stamped() and game.ending_left > 0.0 and boss.cinematic_pose == 0, "skipping the lines still lands the stamp")
+	game.advance_ending()
+	check(game.ending_left == 0.0, "then the results")
+	game.reset_round()
+	check(player.cinematic_pose == -1 and boss.cinematic_pose == -1, "poses reset")
+	boss.apply_damage(9999, 21)
+	while boss.state == BossController.State.TRANSITION:
+		step(1)
+	boss.apply_damage(9999, 22)
+	var ticks := 0
+	while game.ending_left > 0.0 and ticks < 1200:
+		step(1)
+		ticks += 1
+	check(ticks > 900 and ticks < 1000, "nobody pressing: the ending still finishes")
+
+func last_question() -> void:
+	game.reset_round()
+	boss.apply_damage(9999, 31)
+	while boss.state == BossController.State.TRANSITION:
+		step(1)
+	boss.hp = 430
+	boss.apply_damage(100, 32)
+	check(boss.hp == boss.LAST_STAND_HP and boss.armored, "the bar holds at the last question")
+	step(12)
+	var clock: float = game.session.remaining_time
+	check(boss.last_stand == 0 and game.bark == Story.BARKS[&"last_stand"], "it is announced")
+	var order: Array[StringName] = []
+	var ticks := 0
+	while boss.state != BossController.State.FIX and ticks < 1500:
+		player.hp = 100
+		boss.apply_damage(60, 1000 + ticks)
+		step(1)
+		ticks += 1
+		if boss.state == BossController.State.TELEGRAPH and (order.is_empty() or order[-1] != boss.current_pattern.pattern_id):
+			order.append(boss.current_pattern.pattern_id)
+	check(order == boss.LAST_STAND, "three attacks back to back")
+	check(boss.hp == 1 and not boss.armored and game.session.is_playing(), "it cannot fall before the opening")
+	check(game.session.remaining_time >= clock - 0.05, "the clock waits")
+	boss.hp = 400
+	player.position = boss.fix_position
+	step(2)
+	check(game.session.state == GameSession.State.VICTORY, "the FIX ends it")
+	check(game.grade() in ["S", "A", "B", "C"], "graded")
+
+func story() -> void:
+	game.reset_round(true)
+	game.start_requested = true
+	step(2)
+	check(game.prologue_left > 0.0 and game.session.remaining_time == 180.0, "the prologue comes first")
+	step(int(Story.PROLOGUE_TIME * 60.0) + 2)
+	check(game.prologue_left == 0.0 and game.intro_left > 0.0, "then the teacher")
+	game.session.finish_defeat()
+	game.ending_left = 0.0
+	game.start_requested = true
+	step(1)
+	check(game.prologue_left == 0.0 and game.intro_left == 0.0, "a retry goes straight to the fight")
 
 func flashes() -> void:
 	var fx: Node = game.stage.fx

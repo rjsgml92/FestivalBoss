@@ -92,9 +92,13 @@ func run() -> void:
 	# Repeated, because where the two stand changes how much of the picture lights up.
 	for round in 5:
 		for p in [&"matrix_cross", &"red_shift", &"data_drop", &"glasses_beam", &"error_zone", &"red_compile", &"mic_shockwave"]:
+			if player.state == PlayerController.State.DEFEATED:
+				game.reset_round()
+				game.boss.phase = 2
+				game.boss.hp = game.boss.PHASE_THRESHOLD
 			player.restore(100)
 			game.boss.force_pattern_for_test(p)
 			await watch("AI room " + p, 2.4)
 	game.boss.apply_damage(game.boss.MAX_HP, 90002)
-	await watch("kill", 3.4)
+	await watch("kill and ending", 9.0)
 	quit(0)

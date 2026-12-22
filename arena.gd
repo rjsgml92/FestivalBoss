@@ -3,6 +3,7 @@ extends Node2D
 const INTRO_DURATION := 6.2
 ## Pressing Enter or clicking during the opening jumps to its last beat.
 const INTRO_SKIP_TO := 0.45
+const SKIP_GUARD := 0.25
 const DOMAIN_PULSE := 3.94
 const DOMAIN_SPEED := 1520.0
 const Cinematic := preload("res://scenes/arena/cinematic.gd")
@@ -71,6 +72,8 @@ const CUES := {
 	&"down_rise": preload("res://assets/audio/down_rise.wav"),
 	&"heal": preload("res://assets/audio/heal.wav"),
 	&"power_down": preload("res://assets/audio/power_down.wav"),
+	&"finisher_cut": preload("res://assets/audio/finisher_cut.wav"),
+	&"domain_shatter": preload("res://assets/audio/domain_shatter.wav"),
 }
 const BACKDROP_SIZE := Vector2(1920.0, 1080.0)
 const MUSIC_LEVEL_DB := -10.0
@@ -98,11 +101,9 @@ const FREEZE_HURT := 4
 const FREEZE_PARRY := 8
 const FREEZE_FIX := 12
 const FREEZE_DOMAIN := 9
-## The kill: a full stop, then every other tick, then the stamp and the results.
-const KILL_STOP := 0.5
-const KILL_SLOW := 0.8
-const WIN_STAMP := 1.7
-const WIN_ENDING := 3.2
+## The kill plays out on finale.gd's clock, then the stamp and the results.
+const WIN_STAMP := Finale.STAMP
+const WIN_ENDING := Finale.END
 const LOSS_STAMP := 0.8
 const LOSS_ENDING := 2.0
 ## Booth difficulty (F2 outside a fight): damage taken, teacher health, and help for newcomers
@@ -114,6 +115,7 @@ const MODES := [
 ]
 const FESTIVAL := 1
 const FIRST_LOOK := 1.4
+const ENDING_THEME := "res://assets/audio/ending_theme.wav"
 const PLAY_LOG := "user://plays.csv"
 const FIX_HEAL := 25
 
@@ -170,7 +172,19 @@ var rush_at := -1.0
 var freeze_ticks := 0
 var ending_left := 0.0
 var ending_age := 0.0
-var ending_ticks := 0
+## Seconds spent waiting for the final press, and the line the last cut runs along.
+var finish_wait := 0.0
+var finish_pressed := false
+var finish_from := Vector2.ZERO
+var finish_to := Vector2.ZERO
+var prologue_left := 0.0
+## Teacher lines during the fight: which were said this round, and the one on screen.
+var barks_said: Dictionary = {}
+var bark := ""
+var bark_left := 0.0
+var ending_music: AudioStreamPlayer
+## Today's winning times, read once when a round ends.
+var ranking: Array[float] = []
 var mode := FESTIVAL
 var pattern_hits: Dictionary = {}
 ## Empty while automated, so tests never write into the booth's record.
@@ -191,6 +205,12 @@ func _ready() -> void:
 		audio.volume_db = _cue_level(cue)
 		add_child(audio)
 		cue_players[cue] = audio
+	ending_music = AudioStreamPlayer.new()
+	ending_music.bus = &"Music"
+	ending_music.volume_db = -6.0
+	if ResourceLoader.exists(ENDING_THEME):
+		ending_music.stream = load(ENDING_THEME)
+	add_child(ending_music)
 	stage = Stage25D.new()
 	stage.name = "Stage25D"
 	add_child(stage)
@@ -217,6 +237,7 @@ func _ready() -> void:
 	boss.defeated.connect(func(): session.finish_victory("정보실 실기 시험 통과"))
 	boss.phase_changed.connect(_on_phase_changed)
 	boss.fix_applied.connect(_on_fix_applied)
+	boss.last_stand_started.connect(_on_last_stand)
 	boss.cut_started.connect(func(): _play_cue(&"boss_rush_slice"))
 	boss.attack_sound.connect(_on_attack_cue)
 	session.state_changed.connect(_on_session_state_changed)
@@ -245,7 +266,12 @@ func reset_round(ready_only: bool = false) -> void:
 	freeze_ticks = 0
 	ending_left = 0.0
 	ending_age = 0.0
-	ending_ticks = 0
+	finish_wait = 0.0
+	finish_pressed = false
+	prologue_left = 0.0
+	barks_said.clear()
+	bark_left = 0.0
+	ending_music.stop()
 	pattern_hits.clear()
 	burst_from = Vector2.ZERO
 	last_hit = ""
@@ -447,13 +473,20 @@ func _physics_process(delta: float) -> void:
 				intro_left = INTRO_DURATION
 				player.set_controls_enabled(false)
 				boss.set_active_enabled(false)
-				_play_cue(&"intro")
+				prologue_left = Story.PROLOGUE_TIME
 			if consumed_click:
 				consume_click()
 		return
+	if prologue_left > 0.0:
+		# The press that started the round must not also skip its opening.
+		var skip := prologue_left < Story.PROLOGUE_TIME - SKIP_GUARD and (Input.is_action_just_pressed("attack") or Input.is_action_just_pressed("restart"))
+		prologue_left = 0.0 if skip else maxf(0.0, prologue_left - delta)
+		if prologue_left <= 0.0:
+			_play_cue(&"intro")
+		return
 	if intro_left > 0.0:
 		var skip_click := Input.is_action_just_pressed("attack")
-		if intro_left > INTRO_SKIP_TO and (skip_click or Input.is_action_just_pressed("restart")):
+		if intro_left > INTRO_SKIP_TO and intro_left < INTRO_DURATION - SKIP_GUARD and (skip_click or Input.is_action_just_pressed("restart")):
 			intro_left = INTRO_SKIP_TO
 			if skip_click:
 				consume_click()
@@ -466,6 +499,7 @@ func _physics_process(delta: float) -> void:
 		_redraw()
 		return
 	_update_attack_feedback(delta)
+	_update_barks(delta)
 	if boss.state == BossController.State.TRANSITION:
 		_update_domain()
 	elif domain_frozen:
@@ -482,7 +516,7 @@ func _physics_process(delta: float) -> void:
 	# The three minutes are for fighting: the clock waits through freezes and the cutscene.
 	if freeze_ticks > 0:
 		freeze_ticks -= 1
-	elif boss.state != BossController.State.TRANSITION:
+	elif boss.state != BossController.State.TRANSITION and not boss.armored:
 		session.step(delta)
 	for i in range(impact_rings.size()-1,-1,-1):
 		impact_rings[i].t += delta * 2.6
@@ -496,16 +530,93 @@ func ending_stamped() -> bool:
 ## Between the last blow and the results: stop, slow motion and the stamp, or the fall and the stamp.
 func _update_ending(delta: float) -> void:
 	var stamped := ending_stamped()
-	ending_age += delta
-	ending_ticks += 1
-	ending_left = maxf(0.0, ending_left - delta)
+	var before := ending_age
 	var won := session.state == GameSession.State.VICTORY
-	if won and (ending_age <= KILL_STOP or (ending_age <= KILL_STOP + KILL_SLOW and ending_ticks % 2 == 0)):
-		boss.hold_ticks = maxi(boss.hold_ticks, 1)
-		player.hold(1)
+	if won and before <= Finale.ASK and before + delta > Finale.ASK and not finish_pressed:
+		# Time stands still until the student lands the last cut, or the moment passes.
+		ending_age = Finale.ASK
+		finish_wait += delta
+		finish_pressed = finish_wait >= Finale.ASK_LIMIT
+	else:
+		ending_age += delta
+	ending_left = maxf(0.0, (WIN_ENDING if won else LOSS_ENDING) - ending_age)
+	if won:
+		_pose_finale(before)
 	if not stamped and ending_stamped():
 		_play_cue(&"clear" if won else &"retry")
 		stage.fx.kick(0.6)
+
+func _pose_finale(before: float) -> void:
+	if ending_age < Finale.SHATTER:
+		boss.hold_ticks = maxi(boss.hold_ticks, 1)
+		player.hold(1)
+	if before <= Finale.ASK and ending_age > Finale.ASK:
+		finish_from = player.position
+		finish_to = Finale.landing(finish_from, boss.position)
+		player.facing = finish_from.direction_to(finish_to)
+		player.cinematic_pose = 9
+		_play_cue(&"finisher_cut")
+	if ending_age > Finale.ASK and before < Finale.SHATTER:
+		player.position = finish_from.lerp(finish_to, clampf((ending_age - Finale.ASK) / Finale.DASH, 0.0, 1.0))
+	if before < Finale.SHATTER and ending_age >= Finale.SHATTER:
+		_play_cue(&"domain_shatter")
+	if before < Finale.SHATTER + 1.0 and ending_age >= Finale.SHATTER + 1.0:
+		player.cinematic_pose = -1
+		player.facing = player.position.direction_to(boss.position)
+		player.queue_redraw()
+		if AudioServer.get_driver_name() != "Dummy" and ending_music.stream and ending_left > 0.0:
+			ending_music.play()
+	if ending_age >= Finale.RISE:
+		# Up again, eyes closed for a moment before the last words.
+		boss.cinematic_pose = 1 if ending_age < Finale.RISE + 0.35 or (ending_age > 8.3 and ending_age < 8.5) else 0
+
+## Enter or a click during the ending: the last cut, then on to the stamp, then the results.
+func advance_ending() -> void:
+	if ending_stamped():
+		ending_left = 0.0
+	elif session.state == GameSession.State.VICTORY:
+		if ending_age >= Finale.ASK and not finish_pressed and finish_wait > 0.1:
+			finish_pressed = true
+		elif ending_age >= Finale.SHATTER + 1.0:
+			var before := ending_age
+			ending_age = WIN_STAMP - 0.35
+			_pose_finale(before)
+	hud.queue_redraw()
+
+func _on_last_stand() -> void:
+	bark_left = 0.0
+	say_bark(&"last_stand")
+	_play_cue(&"override")
+	freeze(FREEZE_DOMAIN)
+	stage.fx.last_stand()
+
+## A line from the teacher, once a round, never while another is still up.
+func say_bark(id: StringName) -> void:
+	if barks_said.has(id) or bark_left > 0.6 or not session.is_playing():
+		return
+	barks_said[id] = true
+	bark = Story.BARKS[id]
+	bark_left = Story.BARK_TIME
+
+func _update_barks(delta: float) -> void:
+	bark_left = maxf(0.0, bark_left - delta)
+	if boss.state == BossController.State.TRANSITION:
+		bark_left = 0.0
+		return
+	if player.hp <= 30:
+		say_bark(&"hurt")
+	if session.remaining_time <= 30.0:
+		say_bark(&"clock")
+	if boss.phase == 2:
+		say_bark(&"override")
+		if boss.hp * 2 <= boss.PHASE_THRESHOLD:
+			say_bark(&"ai_half")
+	elif hud.boss_bar() <= 0.5:
+		say_bark(&"half")
+	if fixes > 0:
+		say_bark(&"fix")
+	if parries > 0:
+		say_bark(&"parry")
 
 ## Opening beats: typing at the lab screen, looking up, then the title card.
 func _pose_intro_boss(age: float) -> void:
@@ -746,18 +857,21 @@ func _on_session_state_changed(new_state: int, _reason: String) -> void:
 	player.set_controls_enabled(false)
 	boss.set_active_enabled(false)
 	_stop_boss_audio()
+	bark_left = 0.0
 	if new_state != GameSession.State.READY:
 		var won := new_state == GameSession.State.VICTORY
 		freeze_ticks = 0
 		ending_age = 0.0
-		ending_ticks = 0
+		finish_wait = 0.0
+		finish_pressed = false
 		ending_left = WIN_ENDING if won else LOSS_ENDING
 		if won:
-			boss.flinch(roundi(KILL_STOP * Engine.physics_ticks_per_second))
+			boss.flinch(roundi(Finale.ASK * Engine.physics_ticks_per_second))
 			player.hold(1)
 			stage.fx.final_blow()
 			_play_cue(&"burst")
 		_log_round()
+		ranking = todays_times()
 	_redraw()
 
 ## One line per finished round, for tuning the difficulty from real plays. No personal data.
@@ -778,6 +892,31 @@ func log_header() -> PackedStringArray:
 	for id: StringName in hud.PATTERNS:
 		row.append("피격: " + hud.pattern_name(id))
 	return row
+
+## Letter for a win, from time and hits taken.
+func grade() -> String:
+	var time := session.get_elapsed_time()
+	if hits <= 1 and time <= 110.0:
+		return "S"
+	if hits <= 3 and time <= 140.0:
+		return "A"
+	return "B" if hits <= 6 else "C"
+
+## Today's winning times in this mode, fastest first, from the booth's own record.
+func todays_times() -> Array[float]:
+	var times: Array[float] = []
+	if log_path == "" or not FileAccess.file_exists(log_path):
+		return times
+	var file := FileAccess.open(log_path, FileAccess.READ)
+	if file == null:
+		return times
+	var today := Time.get_date_string_from_system()
+	while not file.eof_reached():
+		var row := file.get_csv_line()
+		if row.size() > 3 and row[0].begins_with(today) and row[1] == MODES[mode].name and row[2] == "승리":
+			times.append(row[3].to_float())
+	times.sort()
+	return times
 
 func _log_round() -> void:
 	if log_path == "":
@@ -859,7 +998,7 @@ func _update_music(delta: float) -> void:
 		phase_music.play(at)
 		final_music.play(at)
 	phase_music.volume_db = music_envelope
-	var finale := music_envelope if boss.phase == 2 and session.remaining_time <= 30 else MUSIC_SILENT_DB
+	var finale := music_envelope if boss.phase == 2 and (session.remaining_time <= 30 or boss.last_stand >= 0) else MUSIC_SILENT_DB
 	final_music.volume_db = move_toward(final_music.volume_db, finale, 60.0 * delta)
 	if in_domain:
 		rush_at = -1.0
@@ -913,6 +1052,9 @@ func _draw_upper_hazards(canvas: CanvasItem) -> void:
 	if not session.is_playing():
 		if session.state == GameSession.State.VICTORY and burst_left > 0:
 			SignalFX.fix_burst(canvas, burst_from, boss.get_body_center(), 1.0 - burst_left/BURST_DURATION)
+		if session.state == GameSession.State.VICTORY and ending_left > 0.0:
+			var from := finish_from if ending_age > Finale.ASK else player.position
+			Finale.world(canvas, ending_age, finish_wait, from, finish_to, boss.position)
 		return
 	if boss.state == BossController.State.TRANSITION:
 		Cinematic.domain_world(canvas,boss.position,boss.TRANSITION_TIME-boss.state_timer,DOMAIN_PULSE,DOMAIN_SPEED)

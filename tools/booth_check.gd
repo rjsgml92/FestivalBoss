@@ -50,7 +50,7 @@ func run() -> void:
 		game.boss.force_pattern_for_test(p)
 		lowest = minf(lowest, await measure("AI room " + p, 2.0))
 	game.boss.apply_damage(9999, 90002)
-	await measure("kill", 3.4)
+	await measure("kill and ending", 9.0)
 	record.set_recording_active(false)
 	var dir := "res://build/look25d/"
 	DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(dir))

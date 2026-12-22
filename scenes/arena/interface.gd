@@ -109,6 +109,10 @@ func _draw() -> void:
 		menu.pause()
 	elif not session.is_playing() and game.ending_left <= 0.0:
 		_results()
+	elif game.prologue_left > 0.0:
+		game.Cinematic.prologue(self,Story.PROLOGUE_TIME-game.prologue_left)
+	elif session.state == GameSession.State.VICTORY and not game.ending_stamped():
+		Finale.screen(self,game.ending_age,game.finish_wait,_screen(boss.get_body_center()))
 	else:
 		_combat()
 		if game.burst_left > 0:
@@ -169,7 +173,7 @@ func _combat() -> void:
 	_txt(137,50,boss.BOSS_DISPLAY_NAME,36,PALE)
 	var awake := boss.phase == 2 and _refill() > 0.0
 	_box(426,16,126,46,RUBY if awake else Color("52213c"))
-	_txt(489,46,"OVERRIDE" if awake else "실기 시험",24,PALE,true)
+	_txt(489,46,("최종 문제" if boss.last_stand >= 0 else "OVERRIDE") if awake else "실기 시험",24,PALE,true)
 	var bar := boss_bar()
 	_box(574,19,808,40,Color("a4a9bd"))
 	_box(579,24,798,30,Color("242439"))
@@ -179,6 +183,9 @@ func _combat() -> void:
 	if boss.phase == 2 and _refill() < 1.0 and _refill() > 0.0:
 		# The new bar charging up: a white edge running ahead of the fill.
 		_box(579+roundf(bar*798)-10,24,10,30,PALE)
+	if boss.armored:
+		# Held: a gold frame says the bar will not empty yet.
+		draw_rect(Rect2(574,19,808,40),GOLD,false,6)
 	for i in range(1,10):
 		_box(579+roundf(i*79.8),24,4,30,NIGHT)
 	var half := boss.PHASE_THRESHOLD
@@ -215,6 +222,7 @@ func _combat() -> void:
 	_instruction()
 	_player_hint()
 	_heal_popup()
+	_bark()
 	if game.fix_prompt and boss.state == BossController.State.FIX:
 		var at := _screen(boss.fix_position)
 		var label_x := clampf(at.x,180,1740)
@@ -232,6 +240,19 @@ func _combat() -> void:
 ## Screen position of a world point (the 2.5D view shows the fight at a zoom).
 func _screen(p: Vector2) -> Vector2:
 	return game.stage.world_to_screen(p) if game.stage else p
+
+## The teacher talking during the fight: a small strip under the health bar, out of the way.
+func _bark() -> void:
+	if game.bark_left <= 0.0 or game.authority_left > 0.0:
+		return
+	var age: float = Story.BARK_TIME - game.bark_left
+	var a := smoothstep(0.0, 0.1, age) * smoothstep(0.0, 0.25, game.bark_left)
+	var shown: String = game.bark.substr(0, int(age / 0.03) + 1)
+	var w := FONT.get_string_size(game.bark, HORIZONTAL_ALIGNMENT_LEFT, -1, 30).x
+	_box(20, 92, w + 116, 64, Color(NIGHT, 0.92 * a))
+	_box(20, 92, 5, 64, Color(ROSE, a))
+	draw_texture_rect_region(PORTRAIT, Rect2(33, 97, 54, 54), Rect2(304,121,407,407), Color(1, 1, 1, a))
+	_txt(104, 135, shown, 30, Color(PALE, a))
 
 ## Big "+12" over the student's head, popping up and rising, in screen space so it stays crisp.
 func _heal_popup() -> void:
@@ -293,10 +314,14 @@ func _instruction() -> void:
 		hint = "마지막 오류 해결!"
 	elif boss.state == BossController.State.FIX:
 		title = "수정 키"
-		hint = "FIX를 밟아 최대 %d 피해!" % boss.dealt(boss.FIX_DAMAGE)
+		hint = "FIX든 공격이든 마지막 한 방!" if boss.last_stand >= 0 and boss.hp <= boss.LAST_STAND_HP else "FIX를 밟아 최대 %d 피해!" % boss.dealt(boss.FIX_DAMAGE)
 	elif boss.state == BossController.State.TRANSITION:
 		title = "영역 전개"
 		hint = "잠시 후 공격 재개"
+	elif boss.armored and boss.current_pattern == null:
+		title = "최종 문제"
+		hint = "세 번 버티면 끝낼 기회"
+		color = GOLD
 	elif boss.state in [BossController.State.RECOVER,BossController.State.STUNNED]:
 		title = "반격 기회"
 		hint = "가까이서 좌클릭 유지"
@@ -369,9 +394,11 @@ func _progress_bar() -> void:
 
 ## The exam stamp slams down on the frozen fight; the results follow.
 func _ending() -> void:
+	var win := session.state == GameSession.State.VICTORY
+	if not win:
+		game.Cinematic.say(self, game.ending_age, 0.15, 9.0, Story.DEFEAT)
 	if not game.ending_stamped():
 		return
-	var win := session.state == GameSession.State.VICTORY
 	var age: float = game.ending_age - (game.WIN_STAMP if win else game.LOSS_STAMP)
 	var pop := 1.0 + 0.7*(1.0-smoothstep(0.0,0.10,age))
 	var tone := RUBY if win else Color("6f86c9")
@@ -404,6 +431,16 @@ func _results() -> void:
 		_progress_bar()
 	_txt(960,654,detail,39,tone,true)
 	if win:
+		var letter: String = game.grade()
+		var pop := 1.0 + 0.8 * (1.0 - smoothstep(0.0, 0.15, result_elapsed))
+		draw_set_transform(Vector2(1490, 420), -0.1, Vector2(pop, pop))
+		draw_circle(Vector2(0, -42), 92, RUBY)
+		draw_circle(Vector2(0, -42), 80, NIGHT)
+		_txt(0, 10, letter, 130, GOLD, true)
+		draw_set_transform(Vector2.ZERO)
+		var place: int = game.ranking.find(("%.1f" % session.get_elapsed_time()).to_float()) + 1
+		if place > 0:
+			_txt(960, 465, "오늘 %d위  /  %d명 통과" % [place, game.ranking.size()], 28, GOLD, true)
 		var grade := "이번 시험은 여기까지. 잘했다."
 		if game.authority_used:
 			grade = "내 코드를 나한테 돌려줄 줄은 몰랐는데."

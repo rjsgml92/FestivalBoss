@@ -68,7 +68,7 @@ func play() -> void:
 		await tap(&"restart")
 	else:
 		await test_controls()
-	while game.intro_left > 0:
+	while game.prologue_left > 0 or game.intro_left > 0:
 		await tick()
 	var saw_transition := false
 	var saw_rush := false
@@ -232,6 +232,10 @@ func test_controls() -> void:
 	check(game.muted,"M mutes")
 	await tap(&"toggle_audio")
 	check(not game.muted,"M restores sound")
+	check(game.prologue_left > 0,"the prologue plays first")
+	for i in 20:
+		await tick()
+	await tap(&"restart")
 	check(game.intro_left > 0 and not player.controls_enabled and game.session.remaining_time==180,"intro locks combat at 3:00")
 	while game.intro_left>0:
 		await tick()
@@ -260,7 +264,7 @@ func test_controls() -> void:
 	await tap(&"return_to_title")
 	check(game.session.state == GameSession.State.READY and game.hits == 0, "result to title for next visitor")
 	await tap(&"restart")
-	for i in 900:
+	for i in 1900:
 		if not game.session.is_playing():
 			break
 		await tick()

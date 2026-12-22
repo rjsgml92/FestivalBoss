@@ -287,7 +287,7 @@ func _process(delta: float) -> void:
 	room["boot"] = intro_age
 	room["ai"] = _ai_reveal()
 	RenderingServer.global_shader_parameter_set("ai_wipe", room["ai"])
-	if arena.boss.state == BossController.State.TRANSITION or room["ai"] <= 0.0:
+	if arena.boss.state in [BossController.State.TRANSITION, BossController.State.DEFEATED] or room["ai"] <= 0.0:
 		RenderingServer.global_shader_parameter_set("ai_origin", to_3d(arena.boss.position, 0.0))
 	Classroom.animate(room, arena, time, delta)
 	var ai: float = room["ai"]
@@ -369,6 +369,8 @@ func _ai_reveal() -> float:
 	var boss: BossController = arena.boss
 	if boss.phase != 2:
 		return 0.0
+	if arena.session.state == GameSession.State.VICTORY:
+		return 1.0 - smoothstep(Finale.SHATTER, Finale.HOME, arena.ending_age)
 	if boss.state == BossController.State.TRANSITION:
 		return smoothstep(arena.DOMAIN_PULSE, 5.26, boss.TRANSITION_TIME - boss.state_timer)
 	return 1.0

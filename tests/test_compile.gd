@@ -76,6 +76,7 @@ func run() -> void:
 	verify(game.fixes==1 and boss.fix_position==Vector2.ZERO,"no stale key after switch")
 	while boss.state==BossController.State.TRANSITION:
 		step(1)
+	boss.last_stand = boss.LAST_STAND.size() # already answered
 	boss.apply_damage(boss.hp-40,4)
 	boss.force_pattern_for_test(&"red_compile")
 	step(157+game.FREEZE_HURT)

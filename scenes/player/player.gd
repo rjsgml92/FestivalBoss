@@ -71,6 +71,8 @@ const SLASH_DURATION := 0.16
 const SHEET := preload("res://assets/sprites/duelist.png")
 var anim_time := 0.0
 var cinematic_lean := 0.0
+## A sheet frame held by the ending, or -1.
+var cinematic_pose := -1
 var obstacle: CharacterBody2D
 
 var state: int = State.MOVE
@@ -120,6 +122,7 @@ func reset_for_round(spawn_pos: Vector2) -> void:
 	state = State.MOVE
 	anim_time = 0
 	cinematic_lean = 0.0
+	cinematic_pose = -1
 	hp = MAX_HP
 	facing = Vector2.UP
 	dash_dir = Vector2.UP
@@ -553,6 +556,8 @@ func _draw() -> void:
 		frame = 7
 	if hurt_flash_timer > 0.0 or state == State.DEFEATED:
 		frame = 7
+	if cinematic_pose >= 0:
+		frame = cinematic_pose
 	var flip := -1.0 if facing.x < -0.10 else 1.0
 	# Knockdown cels move in whole sprite pixels (3 world px) only.
 	var lift := 0.0

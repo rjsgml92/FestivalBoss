@@ -32,6 +32,8 @@ const SHEET := preload("res://assets/sprites/instructor.png")
 const RUSH := preload("res://resources/patterns/red_shift.tres")
 var rush: RedShift
 signal cut_started
+## The bar is almost empty: the teacher throws the last question.
+signal last_stand_started
 signal attack_sound(cue: StringName)
 const PHASE_TWO := [
 	preload("res://resources/patterns/matrix_cross.tres"),
@@ -120,6 +122,14 @@ const AI_RUSH_LOCK := 0.5
 const DROP_WAVES := 2
 const DROP_AGAIN := 0.62
 
+# The last question: once, near the end of the second bar, three attacks back to back while
+# the teacher cannot fall, then a long opening where any hit or the FIX ends the fight.
+const LAST_STAND_HP := 400
+const LAST_STAND: Array[StringName] = [&"matrix_cross", &"data_drop", &"red_compile"]
+const LAST_STAND_CALL := 1.5
+const LAST_STAND_REST := 0.12
+const LAST_STAND_OPENING := 5.0
+
 # Pattern 3: Error Zone (1920x1080 grid = 19x10 tiles of 96px, 3 predictive 5x5 squares)
 const GRID_ORIGIN := Vector2(48.0, 48.0)
 const GRID_TILE_SIZE: float = 96.0
@@ -192,6 +202,11 @@ var beam_current_angle: float = PI * 0.5
 var beam_lit := true
 var beam_returned := false
 var drop_waves_left := 0
+## Attacks of the last question already thrown, or -1 before it.
+var last_stand := -1
+var last_stand_due := false
+## Cannot drop below 1 health until the last question is answered.
+var armored := false
 
 # Pattern 2: Code Transmission (7-way fan)
 var code_projectiles: Array[Dictionary] = []
@@ -279,6 +294,9 @@ func reset_for_round(spawn_pos: Vector2) -> void:
 	hold_ticks = 0
 	flinch_ticks = 0
 	defeat_age = 0.0
+	last_stand = -1
+	last_stand_due = false
+	armored = false
 	seen_patterns.clear()
 	look_scale = 1.0
 	code_speed = CODE_SPEED
@@ -378,6 +396,9 @@ func _physics_process(delta: float) -> void:
 		else:
 			close_range_time = maxf(0.0, close_range_time - delta * 1.4)
 
+	if last_stand_due:
+		_call_last_stand()
+		return
 	state_timer -= delta
 
 	match state:
@@ -409,8 +430,11 @@ func _begin_next_pattern() -> void:
 	if patterns.is_empty():
 		return
 
+	var asking := last_stand >= 0 and last_stand < LAST_STAND.size()
+	if armored and not asking:
+		armored = false
 	# Proximity-weighted reactive anti-melee check (within 3 tiles)
-	if not last_was_mic_wave and mic_pattern != null and is_player_within_mic_range():
+	if not asking and not last_was_mic_wave and mic_pattern != null and is_player_within_mic_range():
 		if rng.randf() < get_mic_shockwave_chance():
 			_start_mic_shockwave()
 			return
@@ -418,7 +442,13 @@ func _begin_next_pattern() -> void:
 	last_was_mic_wave = false
 	var sequence: Array = PHASE_TWO if phase == 2 else patterns
 	current_pattern = sequence[pattern_index]
-	pattern_index = (pattern_index + 1) % sequence.size()
+	if asking:
+		for pattern: Resource in PHASE_TWO:
+			if pattern.pattern_id == LAST_STAND[last_stand]:
+				current_pattern = pattern
+		last_stand += 1
+	else:
+		pattern_index = (pattern_index + 1) % sequence.size()
 	current_action_id += 1
 	_look()
 
@@ -460,6 +490,14 @@ func _begin_next_pattern() -> void:
 			return
 	_enter_state(State.TELEGRAPH, telegraph_time(),
 			current_pattern.display_name, current_pattern.counterplay_hint)
+
+func _call_last_stand() -> void:
+	last_stand_due = false
+	last_stand = 0
+	_clear_hazards()
+	current_pattern = null
+	_enter_state(State.IDLE, LAST_STAND_CALL, "마지막 문제", "세 번 버티고 끝내라")
+	last_stand_started.emit()
 
 ## The first warning of each pattern in a round is stretched so newcomers can read it.
 func _look() -> void:
@@ -718,6 +756,9 @@ func _transition_to_ai_lab(key_hit: bool) -> void:
 	phase = 2
 	current_pattern = null
 	pattern_index = 0
+	last_stand = -1
+	last_stand_due = false
+	armored = false
 	# The attacks return changed, so each gets a first look again.
 	seen_patterns.clear()
 	close_range_time = 0.0
@@ -866,12 +907,16 @@ func _update_compile() -> void:
 			# This point is 449 px from the previous candidate and stays inside the arena.
 			if fix_position.distance_to(global_position) < 158:
 				fix_position = feet + Vector2(offset,0)
-	_enter_state(State.FIX, current_pattern.recover_duration, "수정 키", "민트색 FIX를 밟으세요")
+	var opening := LAST_STAND_OPENING if armored else current_pattern.recover_duration
+	armored = false
+	_enter_state(State.FIX, opening, "수정 키", "민트색 FIX를 밟으세요")
 
 func _collect_fix() -> void:
 	var start := fix_position
 	var before := hp
-	if not apply_damage(FIX_DAMAGE, -1, true):
+	# The key of the last question always finishes it.
+	var finishing := last_stand == LAST_STAND.size() and hp <= LAST_STAND_HP
+	if not apply_damage(maxi(FIX_DAMAGE, ceili(hp / damage_scale)) if finishing else FIX_DAMAGE, -1, true):
 		return
 	if state == State.FIX:
 		_enter_stunned()
@@ -910,6 +955,8 @@ func _enter_recover() -> void:
 	var rec := current_pattern.recover_duration if current_pattern != null else 0.50
 	if phase == 2:
 		rec *= AI_RECOVER
+	if armored:
+		rec = LAST_STAND_REST
 	var title := current_pattern.display_name if current_pattern != null else "회복"
 	_enter_state(State.RECOVER, rec, title + " 종료", "공격 틈!")
 
@@ -1065,6 +1112,14 @@ func apply_damage(amount: int, action_id: int, key_hit: bool = false) -> bool:
 		hit_action_ids[action_id] = true
 	# A collected key keeps its full value when crossing the phase boundary.
 	var floor_hp := PHASE_THRESHOLD if phase == 1 and not key_hit else 0
+	# A blow as large as the whole bar (tests, tools) skips the last question.
+	if phase == 2 and last_stand < 0 and amount < PHASE_THRESHOLD and hp - dealt(amount) <= LAST_STAND_HP:
+		floor_hp = mini(hp, LAST_STAND_HP)
+		if not armored:
+			armored = true
+			last_stand_due = true
+	elif armored:
+		floor_hp = 1
 	amount = dealt(amount)
 	hp = clampi(hp - amount, floor_hp, MAX_HP)
 	hurt_flash_timer = 0.14
@@ -1130,7 +1185,7 @@ func _draw() -> void:
 		draw_set_transform(Vector2.ZERO)
 		return
 	var frame := 1 if fmod(anim_time, 2.9) < 0.12 else 0
-	if cinematic_pose >= 0 and state == State.IDLE:
+	if cinematic_pose >= 0 and state in [State.IDLE, State.DEFEATED]:
 		frame = cinematic_pose
 	elif state == State.STUNNED or state == State.DEFEATED:
 		frame = 4
@@ -1187,7 +1242,7 @@ func _draw() -> void:
 		BladeFX.glint(self,Vector2(22,-105),Vector2.RIGHT,18,SignalFX.RED,tint.a)
 		draw_rect(Rect2(-12,-94,27,16),Color("ffe6d9"))
 		draw_line(Vector2(-11,-86),Vector2(9,-86),Color("9d4053"),4)
-	elif state == State.DEFEATED:
+	elif state == State.DEFEATED and cinematic_pose < 0:
 		# After the final freeze the teacher sags to one side, in whole sprite pixels.
 		var sag := smoothstep(0.05, 0.6, defeat_age)
 		draw_set_transform(Vector2(rattle, snappedf(24.0 * sag, 3.0)), -0.20 * sag, Vector2(1.0, 1.0 - 0.12 * sag))
