@@ -46,6 +46,7 @@ const PHASE_TWO := [
 var phase := 1
 var transition_from_fix := false
 var anim_time := 0.0
+var dissolve_time := 0.0
 ## Sheet column forced by cutscenes while the boss is idle; -1 lets the fight decide.
 var cinematic_pose := -1
 var cross_lanes: Array[Rect2] = []
@@ -150,6 +151,7 @@ var error_zones_spawned_this_pattern: int = 0
 var target_player: PlayerController = null
 
 func _ready() -> void:
+	texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 	motion_mode = CharacterBody2D.MOTION_MODE_FLOATING
 	_load_patterns()
 	reset_for_round(global_position)
@@ -210,6 +212,7 @@ func reset_for_round(spawn_pos: Vector2) -> void:
 	phase = 1
 	transition_from_fix = false
 	anim_time = 0.0
+	dissolve_time = 0.0
 	active_enabled = true
 	pattern_index = 0
 	current_pattern = null
@@ -283,6 +286,8 @@ func is_player_within_mic_range() -> bool:
 
 func _physics_process(delta: float) -> void:
 	hurt_flash_timer = maxf(0.0, hurt_flash_timer - delta)
+	if state == State.DEFEATED:
+		dissolve_time = minf(1.0, dissolve_time + delta)
 	if state == State.DEFEATED or not active_enabled:
 		queue_redraw()
 		return
@@ -918,7 +923,25 @@ func covers_player() -> bool:
 func charging() -> bool:
 	return rush != null and state == State.ACTIVE and rush.age < RedShift.RUN
 
+func _draw_dissolve() -> void:
+	# Stable tile order without consuming gameplay randomness.
+	if dissolve_time >= 1.0:
+		return
+	for y in range(4, 60, 4):
+		for x in range(12, 52, 4):
+			var seed_id := (x * 31 + y * 17 + x * y) % 97
+			var delay := 0.12 + y * 0.006 + seed_id * 0.001
+			var t := smoothstep(delay, delay + 0.42, dissolve_time)
+			var drift := Vector2(seed_id - 48, -48 - seed_id) * t
+			var pos := Vector2(x * 3 - 96, y * 3 - 180) + drift.snapped(Vector2(3, 3))
+			var tint := Color.WHITE.lerp(Color("55fff4") if seed_id % 2 else Color("ff4562"), t)
+			tint.a = 1.0 - t
+			draw_texture_rect_region(SHEET, Rect2(pos, Vector2(12, 12)), Rect2(256+x, y, 4, 4), tint)
+
 func _draw() -> void:
+	if state == State.DEFEATED:
+		_draw_dissolve()
+		return
 	draw_set_transform(Vector2.ZERO, 0.0, Vector2(1.0, 0.4))
 	draw_circle(Vector2.ZERO, 71, Color("0a0c276e"))
 	draw_set_transform(Vector2.ZERO)
@@ -935,24 +958,29 @@ func _draw() -> void:
 		var pivot := Vector2(-66*recoil,-78-lift*arc+49*down+24*crouch-17*gathering)
 		draw_set_transform(pivot,rotation,Vector2(1+0.05*crouch,1-0.14*crouch))
 		var pose := 4 if elapsed < 2.24 else (0 if elapsed < 2.78 else 5)
+		if gathering > 0.0:
+			for i in 12:
+				var angle := i * TAU / 12.0 + elapsed * 2.0
+				var spark := Vector2(cos(angle), sin(angle)) * (115 - 45 * gathering)
+				draw_rect(Rect2(spark, Vector2(6, 12)), Color(1, 0.13, 0.25, gathering))
 		draw_texture_rect_region(SHEET,Rect2(-96,-102,192,192),Rect2(pose*64,0,64,64))
+		if gathering > 0.0:
+			BladeFX.glint(self, Vector2(25,-49), Vector2.RIGHT, 30, SignalFX.RED, gathering)
 		draw_set_transform(Vector2.ZERO)
 		return
-	var frame := 1 if fmod(anim_time, 2.9) < 0.12 else 0
+	var frame := 0
 	if cinematic_pose >= 0 and state == State.IDLE:
 		frame = cinematic_pose
-	elif state == State.STUNNED or state == State.DEFEATED:
+	elif state == State.STUNNED:
 		frame = 4
-	elif state == State.TRANSITION:
-		frame = 5
 	elif current_pattern != null and state in [State.TELEGRAPH, State.ACTIVE]:
 		match current_pattern.pattern_id:
 			&"red_shift":
-				frame = 0
+				frame = 1 if charging() else 0
 			&"mic_shockwave": frame = 3
 			&"glasses_beam": frame = 2
 			&"red_compile": frame = 6 + int(anim_time * 10.0) % 2 if state == State.TELEGRAPH else 5
-			_: frame = 5
+			_: frame = 6 + int(anim_time * 8.0) % 2 if state == State.TELEGRAPH else 5
 	var tint := Color("ff9d94") if hurt_flash_timer > 0 else Color.WHITE
 	if covers_player():
 		tint.a = 0.38
@@ -976,25 +1004,32 @@ func _draw() -> void:
 		var lean := -0.16 * get_state_progress() if state == State.TELEGRAPH else (0.31 if rush.age < RedShift.RUN else -0.15)
 		if rush.age>=RedShift.CUT:
 			lean = lerpf(-0.15,0.22,smoothstep(RedShift.CUT,RedShift.CUT+0.14,rush.age))
-		draw_set_transform(Vector2.ZERO,lean*side,Vector2(side,1))
+		var stride := roundf(sin(rush.age * 36.0) * 3.0) if charging() else 0.0
+		draw_set_transform(Vector2.ZERO,lean*side,Vector2(side,1.0 + stride / 168.0))
 		# Torso and trailing arm angle into the lunge. The weapon arm follows the fan in the VFX layer.
 		for i in 2:
 			var base := Vector2(-22,-73+i*18)
 			var tail := base + Vector2(-97-i*26,23-i*45+10*sin(anim_time*18))
 			BladeFX.shard(self,base.lerp(tail,0.5),base.direction_to(tail),base.distance_to(tail)/2,15-i*4,Color("790f42"))
 			BladeFX.shard(self,base.lerp(tail,0.5),base.direction_to(tail),base.distance_to(tail)/2,7-i*2,Color("ff2542"))
-		draw_texture_rect_region(SHEET,Rect2(-96,-180,192,111),Rect2(frame*64,0,64,37),tint)
-		draw_texture_rect_region(SHEET,Rect2(-96,-69,135,36),Rect2(frame*64,37,45,12),tint)
-		draw_texture_rect_region(SHEET,Rect2(-96,-33,96,33),Rect2(frame*64,49,32,11),tint)
-		var step := smoothstep(RedShift.RUN-0.1,RedShift.CUT,rush.age)
-		draw_texture_rect_region(SHEET,Rect2(step*14,-33,96,33+step*7),Rect2(frame*64+32,49,32,11),tint)
-		draw_line(Vector2(-39,-118),Vector2(-18,-111),Color("311737"),5)
-		draw_line(Vector2(18,-111),Vector2(39,-118),Color("311737"),5)
-		BladeFX.glint(self,Vector2(22,-105),Vector2.RIGHT,18,SignalFX.RED,tint.a)
-		draw_rect(Rect2(-12,-94,27,16),Color("ffe6d9"))
-		draw_line(Vector2(-11,-86),Vector2(9,-86),Color("9d4053"),4)
-	else:
 		draw_texture_rect_region(SHEET, Rect2(-96,-180,192,192), Rect2(frame*64,0,64,64), tint)
+		BladeFX.glint(self,Vector2(22,-126 if charging() else -132),Vector2.RIGHT,18,SignalFX.RED,tint.a)
+	else:
+		var breath := roundf(2.0 * sin(anim_time * 2.8)) if frame == 0 else 0.0
+		var recoil := sin(PI * clampf(hurt_flash_timer / 0.14, 0.0, 1.0))
+		var thrust := 0.0
+		if state == State.ACTIVE:
+			thrust = sin(PI * clampf((state_duration - state_timer) / 0.22, 0.0, 1.0))
+		draw_set_transform(Vector2.ZERO, 0.065 * thrust - 0.085 * recoil,
+				Vector2(1.0, 1.0 + breath / 168.0 - 0.04 * recoil))
+		draw_texture_rect_region(SHEET, Rect2(-96,-180,192,192), Rect2(frame*64,0,64,64), tint)
+		if state == State.TELEGRAPH:
+			var pulse := (0.5 + 0.45 * sin(anim_time * 13.0)) * tint.a
+			var lens := Vector2(12, -132) if frame < 6 else Vector2(22, -129)
+			BladeFX.glint(self, lens, Vector2.RIGHT, 15, Color("59fff5"), pulse)
+			if frame >= 6:
+				var key := Vector2(-45 + int(anim_time * 80) % 90, -62)
+				BladeFX.glint(self, key, Vector2.RIGHT, 19, SignalFX.RED, pulse)
 	draw_set_transform(Vector2.ZERO)
 	if state == State.STUNNED:
 		draw_rect(Rect2(-75,-191,150,16), Color("120f29"))
