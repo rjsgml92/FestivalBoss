@@ -91,11 +91,12 @@ const LESSON_SPEED := 805.0
 const LESSON_VOLLEYS := 2
 ## Pause after the domain expansion before the first AI attack is announced.
 const OVERRIDE_BREATHER := 0.6
+const AI_RESUME_IDLE := 1.4
 
 # OVERRIDE: after the domain expansion every attack is announced and recovered from faster,
 # and the night lab's own attacks come back wider.
 const AI_TELL := 0.82
-const AI_TELL_BY_PATTERN := {&"error_zone": 0.95, &"mic_shockwave": 1.0}
+const AI_TELL_BY_PATTERN := {&"error_zone": 0.95, &"mic_shockwave": 1.2}
 const AI_RECOVER := 0.80
 ## Share of the newcomers' longer first warning that is kept in the AI room.
 const AI_FIRST_LOOK := 0.4
@@ -113,7 +114,8 @@ const AI_COMPILE_SPEED := 1450.0
 const AI_COMPILE_DELAY := 0.15
 const AI_ZONE_COUNT := 5
 const AI_ZONE_INTERVAL := 0.34
-const AI_MIC_RADIUS := 408.0
+## Under one dash (about 340 px), so a dash away escapes even from right beside the teacher.
+const AI_MIC_RADIUS := 310.0
 ## The roar answers hugging in the AI room too, but rarely enough to keep the attacks varied.
 const AI_MIC_CHANCE := 0.4
 const AI_RUSH_TEMPO := 1.25
@@ -152,6 +154,8 @@ const MIC_AOE_RADIUS: float = GRID_TILE_SIZE * 3.5 # 336px
 const MIC_BASE_CHANCE: float = 0.20
 const MIC_CHANCE_PER_SEC: float = 0.25
 const MIC_MAX_CHANCE: float = 0.85
+## Only the front of the roar hurts, for less time than a dash is untouchable.
+const MIC_HIT_WINDOW := 0.10
 const MIC_KNOCKBACK_SPEED: float = 1550.0
 ## After a knockdown the next attack starts no earlier than this long after control returns.
 const DOWN_BREATHER: float = 0.5
@@ -313,6 +317,14 @@ func reset_for_round(spawn_pos: Vector2) -> void:
 	_enter_state(State.IDLE, INITIAL_IDLE_DURATION, "도전 시작", "보스에게 접근하세요")
 	hp_changed.emit(hp, MAX_HP)
 	queue_redraw()
+
+## Straight into the AI room, for a retry after falling there.
+func resume_ai_room() -> void:
+	phase = 2
+	hp = PHASE_THRESHOLD
+	last_was_mic_wave = true
+	_enter_state(State.IDLE, AI_RESUME_IDLE, "OVERRIDE", "곧 공격이 시작된다")
+	hp_changed.emit(hp, MAX_HP)
 
 func _clear_hazards() -> void:
 	rush = null
@@ -872,7 +884,8 @@ func _update_active_pattern(delta: float) -> void:
 			if state == State.ACTIVE and error_zones_remaining <= 0 and error_zones.is_empty():
 				_enter_recover()
 		&"mic_shockwave":
-			_check_mic_shockwave_hit()
+			if state_duration - state_timer <= MIC_HIT_WINDOW:
+				_check_mic_shockwave_hit()
 
 func compile_clear_distance() -> float:
 	if state != State.ACTIVE or compile_starts.is_empty():

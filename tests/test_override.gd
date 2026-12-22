@@ -83,9 +83,28 @@ func _process(_delta: float) -> bool:
 		print("%-18s random tries until one escaped, per start: %s" % [id, tries_needed])
 	steer(Vector2.ZERO)
 	stronger()
+	roar()
 	print("Override checks %d, failed %d" % [checks, failures])
 	quit(int(failures > 0))
 	return true
+
+## From right beside the teacher, one dash and nothing else gets out of the roar.
+func roar() -> void:
+	for i in 8:
+		var out := Vector2.from_angle(i * TAU / 8.0)
+		for wait in [REACTION, 26, 36]:
+			begin(&"mic_shockwave", Vector2(960, 344) + out * 100.0)
+			player.position = player.position.clamp(player.ARENA_MIN, player.ARENA_MAX)
+			step(wait)
+			# With the wall behind, along it.
+			player.trigger_test_dash(out if out.y > -0.1 else Vector2(1.0 if out.x >= 0.0 else -1.0, 0.0))
+			while boss.state != BossController.State.RECOVER:
+				step(1)
+			check(player.hp == 100, "one dash escapes the roar (side %d, after %d ticks)" % [i, wait])
+	begin(&"mic_shockwave", Vector2(960, 500))
+	while boss.state != BossController.State.RECOVER:
+		step(1)
+	check(player.hp == 75, "standing still is hit")
 
 func stronger() -> void:
 	var from := Vector2(960, 700)

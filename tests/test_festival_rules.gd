@@ -42,6 +42,7 @@ func _process(_delta: float) -> bool:
 	lesson()
 	endings()
 	dodge_and_blink()
+	resume()
 	last_question()
 	story()
 	flashes()
@@ -228,6 +229,37 @@ func endings() -> void:
 		step(1)
 		ticks += 1
 	check(ticks > 900 and ticks < 1000, "nobody pressing: the ending still finishes")
+
+func resume() -> void:
+	game.reset_round()
+	game.session.remaining_time = 70.0
+	boss.apply_damage(9999, 41)
+	while boss.state == BossController.State.TRANSITION:
+		step(1)
+	player.stand_up()
+	player.state = PlayerController.State.MOVE
+	for n in [1, 2, 3, 4]:
+		player.rise_grace = 0.0
+		game._on_boss_damage_player_requested(1000, 500 + n, &"glasses_beam")
+		game.ending_left = 0.0
+		check(game.can_resume(), "fell in the AI room")
+		game.start_requested = true
+		step(1)
+		check(game.session.is_playing() and boss.phase == 2 and boss.hp == boss.PHASE_THRESHOLD and player.hp == 100 and game.continues == n, "retry starts in the AI room")
+		check(game.session.remaining_time > 119.9 and game.intro_left == 0.0 and game.stage._ai_reveal() == 1.0, "with time to win and no cutscene")
+		while boss.state == BossController.State.IDLE:
+			step(1)
+		check(boss.current_pattern.pattern_id == &"matrix_cross", "the fight goes on")
+		player.rise_grace = 0.0
+		var full := 100 * float(game.MODES[game.mode].taken)
+		game._on_boss_damage_player_requested(50, 600 + n, &"glasses_beam")
+		check(100 - player.hp == roundi(full * 0.5 * (1.0 - minf(0.3, 0.1 * n))), "each retry hits a little softer, up to 30%")
+	boss.apply_damage(9999, 42)
+	check(game.log_row()[2] == "승리(이어하기)" and game.grade() in ["B", "C"], "kept out of the ranking")
+	game.reset_round(true)
+	game.start_requested = true
+	step(1)
+	check(game.continues == 0 and boss.phase == 1, "the next visitor starts from the beginning")
 
 func dodge_and_blink() -> void:
 	game.reset_round()

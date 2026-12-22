@@ -119,6 +119,11 @@ const ENDING_THEME := "res://assets/audio/ending_theme.wav"
 const PLAY_LOG := "user://plays.csv"
 const FIX_HEAL := 25
 const DODGE_CONFIRM := 0.3
+## Falling in the AI room retries from there, with at least this much time, and each try in a
+## row softens the hits a little so that everyone can reach the ending.
+const RESUME_TIME := 120.0
+const RESUME_SOFTER := 0.1
+const RESUME_SOFTEST := 0.3
 
 @onready var session: GameSession = $GameSession
 @onready var night_material: ShaderMaterial = $NightLab.material
@@ -188,6 +193,9 @@ var ending_music: AudioStreamPlayer
 var ranking: Array[float] = []
 ## Attacks dashed through. One counts only once it is over without a hit.
 var dodges := 0
+## Retries from the AI room in this run, and the clock when it opened.
+var continues := 0
+var room_time := 0.0
 var dodge_action := -1
 var dodge_left := 0.0
 var mode := FESTIVAL
@@ -277,6 +285,7 @@ func reset_round(ready_only: bool = false) -> void:
 	prologue_left = 0.0
 	barks_said.clear()
 	dodges = 0
+	continues = 0
 	dodge_action = -1
 	if ready_only:
 		ranking = todays_times()
@@ -479,7 +488,12 @@ func _physics_process(delta: float) -> void:
 		if start_requested:
 			var consumed_click := start_by_click
 			var from_title := session.state == GameSession.State.READY
+			var tries := continues + 1 if can_resume() else 0
 			reset_round()
+			if tries > 0:
+				continues = tries
+				boss.resume_ai_room()
+				session.remaining_time = maxf(room_time, RESUME_TIME)
 			if from_title:
 				intro_left = INTRO_DURATION
 				player.set_controls_enabled(false)
@@ -719,7 +733,7 @@ func _on_player_attack_swing(action_id: int, origin: Vector2, direction: Vector2
 func _on_boss_damage_player_requested(amount: int, action_id: int, source_pattern: StringName) -> void:
 	if not session.is_playing() or paused:
 		return
-	var taken := maxi(1, roundi(amount * float(MODES[mode].taken)))
+	var taken := maxi(1, roundi(amount * float(MODES[mode].taken) * (1.0 - minf(RESUME_SOFTEST, RESUME_SOFTER * continues))))
 	if player.can_be_hit(action_id):
 		# Noted first: the last hit ends the round, and its record, inside apply_damage.
 		last_pattern = source_pattern
@@ -785,7 +799,11 @@ func _unlock_player() -> void:
 	player.wait_for_release = Input.is_action_pressed("attack")
 	player.set_controls_enabled(true)
 
+func can_resume() -> bool:
+	return session.state == GameSession.State.DEFEAT and boss.phase == 2
+
 func _on_phase_changed(_number: int) -> void:
+	room_time = session.remaining_time
 	impact_rings.clear()
 	player.slash_timer = 0.0
 	player.state = PlayerController.State.MOVE
@@ -904,7 +922,7 @@ func log_row() -> PackedStringArray:
 	var timeout := not won and session.remaining_time <= 0.0
 	var row := PackedStringArray([
 		Time.get_datetime_string_from_system(false, true), MODES[mode].name,
-		"승리" if won else ("시간 초과" if timeout else "패배"),
+		("승리" if continues == 0 else "승리(이어하기)") if won else ("시간 초과" if timeout else "패배"),
 		"%.1f" % session.get_elapsed_time(), str(boss.phase), str(boss.hp), str(player.hp),
 		str(parries), str(fixes), str(hits), "" if won or timeout else last_hit])
 	for id: StringName in hud.PATTERNS:
@@ -920,6 +938,8 @@ func log_header() -> PackedStringArray:
 ## Letter for a win, from time and hits taken.
 func grade() -> String:
 	var time := session.get_elapsed_time()
+	if continues > 0:
+		return "B" if hits <= 6 else "C"
 	if hits <= 1 and time <= 110.0:
 		return "S"
 	if hits <= 3 and time <= 140.0:

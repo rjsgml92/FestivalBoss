@@ -442,7 +442,9 @@ func _results() -> void:
 		_txt(0, 10, letter, 130, GOLD, true)
 		draw_set_transform(Vector2.ZERO)
 		var place: int = game.ranking.find(("%.1f" % session.get_elapsed_time()).to_float()) + 1
-		if place > 0:
+		if game.continues > 0:
+			_txt(960, 465, "이어하기 %d회" % game.continues, 28, GOLD, true)
+		elif place > 0:
 			_txt(960, 465, "오늘 %d위  /  %d명 통과" % [place, game.ranking.size()], 28, GOLD, true)
 		var grade := "이번 시험은 여기까지. 잘했다."
 		if game.authority_used:
@@ -461,5 +463,5 @@ func _results() -> void:
 		if seconds == 0:
 			tip = "민트색 FIX를 밟으면 최대 %d 피해!" % boss.dealt(boss.FIX_DAMAGE)
 		_txt(960,699,"다음 도전 팁    ·    " + tip,30,PALE,true)
-	menu.button(RETRY_BUTTON,"ENTER","다시 도전",tone,true)
+	menu.button(RETRY_BUTTON,"ENTER","2페이즈부터 다시" if game.can_resume() else "다시 도전",tone,true)
 	menu.button(BoothMenu.RESULT_TITLE,"T","처음으로",MINT)

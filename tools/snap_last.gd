@@ -55,4 +55,17 @@ func run() -> void:
 	game.boss._begin_next_pattern()
 	await frames(3)
 	await snap("last-7")
+	game.reset_round()
+	game.boss.resume_ai_room()
+	await frames(20)
+	game.boss.force_pattern_for_test(&"mic_shockwave")
+	game.player.position = game.boss.position + Vector2(40, 200)
+	await frames(30)
+	await snap("last-8")
+	game.player.rise_grace = 0.0
+	game._on_boss_damage_player_requested(1000, 99, &"mic_shockwave")
+	while game.ending_left > 0.0:
+		await physics_frame
+	await frames(20)
+	await snap("last-9")
 	quit(0)
