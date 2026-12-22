@@ -929,11 +929,16 @@ func _check_mic_shockwave_hit() -> void:
 			var dir := away.normalized() if away.length_squared() > 1.0 else Vector2.DOWN
 			target_player.apply_knockback(dir * MIC_KNOCKBACK_SPEED)
 
+func is_vanished() -> bool:
+	if melee == null or state not in [State.TELEGRAPH, State.ACTIVE]:
+		return false
+	return melee.visual_alpha <= 0.05 or melee.visual_air_height >= 80.0
+
 func is_trajectory_active() -> bool:
-	return current_pattern != null and state in [State.TELEGRAPH, State.ACTIVE]
+	return current_pattern != null and state in [State.TELEGRAPH, State.ACTIVE] and not is_vanished()
 
 func receive_heavy_skill_hit(action_id: int, impact_pos: Vector2, skill_radius: float, damage: int) -> Dictionary:
-	if state in [State.DEFEATED, State.TRANSITION]:
+	if state in [State.DEFEATED, State.TRANSITION] or is_vanished():
 		return {"hit": false, "interrupted": false}
 	var reach := skill_radius + HURTBOX_RADIUS
 	if impact_pos.distance_to(global_position) > reach and impact_pos.distance_to(get_body_center()) > reach:
@@ -949,7 +954,7 @@ func receive_heavy_skill_hit(action_id: int, impact_pos: Vector2, skill_radius: 
 	return {"hit": true, "interrupted": interrupted}
 
 func check_player_melee_hit(action_id: int, origin: Vector2, direction: Vector2, attack_range: float, half_angle_rad: float, damage: int) -> bool:
-	if state == State.DEFEATED:
+	if state == State.DEFEATED or is_vanished():
 		return false
 	var to_boss := get_body_center() - origin
 	var dist := to_boss.length()
@@ -966,7 +971,7 @@ func check_player_melee_hit(action_id: int, origin: Vector2, direction: Vector2,
 	return apply_damage(damage, action_id)
 
 func apply_damage(amount: int, action_id: int, key_hit: bool = false) -> bool:
-	if not active_enabled or state in [State.DEFEATED, State.TRANSITION] or amount <= 0:
+	if not active_enabled or state in [State.DEFEATED, State.TRANSITION] or is_vanished() or amount <= 0:
 		return false
 	if action_id >= 0 and hit_action_ids.has(action_id):
 		return false
@@ -1012,7 +1017,7 @@ func _point_to_segment_distance(point: Vector2, seg_a: Vector2, seg_b: Vector2) 
 	return point.distance_to(proj)
 
 func covers_player() -> bool:
-	if not target_player:
+	if not target_player or is_vanished():
 		return false
 	var offset := target_player.global_position - global_position
 	return offset.y < 0.0 and offset.y > -180 and absf(offset.x) < 113

@@ -268,12 +268,19 @@ func _process(delta: float) -> void:
 		v.canvas_transform = Transform2D(0.0, Vector2(ACTOR_SCALE, ACTOR_SCALE), 0.0, ACTOR_FOOT - foot * ACTOR_SCALE)
 		var card: Sprite3D = actor_cards[actor]
 		card.position = to_3d(foot, 0.0)
-		card.visible = actor.visible
 		var blob: MeshInstance3D = shadows[actor]
 		var wide := 1.5 if actor == arena.boss else 0.95
+		var actor_hidden := false
+		if actor == arena.boss and arena.boss.melee != null and arena.boss.state in [BossController.State.TELEGRAPH, BossController.State.ACTIVE]:
+			var m_alpha: float = arena.boss.melee.visual_alpha
+			var m_air: float = arena.boss.melee.visual_air_height
+			actor_hidden = m_alpha <= 0.05
+			if not actor_hidden and m_air > 0.5:
+				wide *= clampf(1.0 - m_air / 700.0, 0.28, 1.0)
+		card.visible = actor.visible and not actor_hidden
 		blob.position = to_3d(foot) + Vector3(0.0, 0.02, 0.0)
 		blob.scale = Vector3(wide, 1.0, wide * 0.62)
-		blob.visible = actor.visible
+		blob.visible = actor.visible and not actor_hidden
 	var intro_age := -1.0
 	if arena.intro_left > 0.0:
 		intro_age = arena.INTRO_DURATION - arena.intro_left
@@ -291,7 +298,8 @@ func _process(delta: float) -> void:
 	# Play framing: the fight floor, optionally drawn toward the student and the teacher.
 	var target := VIEW_CENTER
 	if follow > 0.0:
-		var mid: Vector2 = arena.player.position.lerp(arena.boss.position, 0.35) + Vector2(0.0, -50.0)
+		var anchor: Vector2 = arena.player.position if arena.boss.is_vanished() else arena.player.position.lerp(arena.boss.position, 0.35)
+		var mid: Vector2 = anchor + Vector2(0.0, -50.0)
 		target = VIEW_CENTER.lerp(mid, follow)
 	var play := whole_scale(zoom)
 	focus = _clamp_focus(focus.lerp(target, 1.0 - exp(-delta * 5.0)), play)

@@ -83,10 +83,21 @@ func run() -> void:
 	step(60) # 1s into 2s telegraph -> still visible & stationary
 	verify(boss.melee.visual_alpha == 1.0 and boss.global_position == Vector2(960, 360), "shadow step stays visible and still during 2s telegraph")
 	boss._activate_current_pattern()
-	step(45) # 0.75s into 1.5s vanish -> 100% invisible!
-	verify(boss.melee.visual_alpha == 0.0 and player.hp == 100, "shadow step completely invisible during 1.5s vanish")
+	step(45) # 0.75s into 1.5s vanish -> 100% invisible & completely off-map!
+	verify(boss.melee.visual_alpha == 0.0 and boss.is_vanished() and player.hp == 100, "shadow step completely invisible and vanished during 1.5s vanish")
+	var hp_shadow_vanished := boss.hp
+	player.global_position = boss.global_position
+	verify(player.constrained_feet(boss.global_position).is_equal_approx(boss.global_position), "vanished shadow boss has no body collision on floor")
+	player.adrenaline = 0.0
+	player._update_adrenaline(0.5)
+	verify(player.adrenaline == 0.0, "vanished shadow boss does not charge player adrenaline")
+	player.trigger_test_attack(Vector2.UP)
+	verify(boss.hp == hp_shadow_vanished, "basic attack cannot hit vanished shadow boss")
+	var r_shadow := boss.receive_heavy_skill_hit(91001, boss.global_position, 220.0, 100)
+	verify(not bool(r_shadow["hit"]) and not bool(r_shadow["interrupted"]) and boss.hp == hp_shadow_vanished and boss.state == BossController.State.ACTIVE, "R heavy skill cannot hit or interrupt vanished shadow boss")
+	player.global_position = Vector2(960, 660)
 	step(50) # past 1.50s -> reappeared behind player, winding up huge slash
-	verify(boss.melee.visual_alpha == 1.0 and boss.global_position.y > player.global_position.y, "shadow step reappears behind player after 1.5s")
+	verify(boss.melee.visual_alpha == 1.0 and not boss.is_vanished() and boss.global_position.y > player.global_position.y, "shadow step reappears behind player after 1.5s and becomes hittable again")
 	verify(player.hp == 100, "shadow step gives brief dash warning before slash")
 	# Even 380px away inside the 430px wide sector gets hit unless you dash!
 	player.global_position = boss.global_position + boss.melee.facing * 380.0
@@ -122,7 +133,14 @@ func run() -> void:
 	boss.force_pattern_for_test(&"leap_slam")
 	verify(is_equal_approx(boss.current_pattern.telegraph_duration, 3.0), "leap slam 3s telegraph")
 	step(45) # 0.75s into 3s telegraph -> risen off-map & invisible!
-	verify(boss.melee.visual_alpha == 0.0 and boss.melee.visual_air_height > 500.0, "leap slam vanishes off-map during 3s telegraph")
+	verify(boss.melee.visual_alpha == 0.0 and boss.melee.visual_air_height > 500.0 and boss.is_vanished(), "leap slam vanishes off-map during 3s telegraph")
+	var hp_leap_vanished := boss.hp
+	player.global_position = boss.global_position
+	verify(player.constrained_feet(boss.global_position).is_equal_approx(boss.global_position), "off-map leap boss has no body collision on floor")
+	player.trigger_test_attack(Vector2.UP)
+	var r_leap := boss.receive_heavy_skill_hit(91002, boss.global_position, 220.0, 100)
+	verify(boss.hp == hp_leap_vanished and not bool(r_leap["hit"]) and not bool(r_leap["interrupted"]) and boss.state == BossController.State.TELEGRAPH, "off-map leap boss cannot be hit or interrupted by melee or R skill")
+	player.global_position = Vector2(960, 600)
 	# Move player during telegraph -> fixed + cross tracks player feet!
 	player.global_position = Vector2(720, 720)
 	step(30)

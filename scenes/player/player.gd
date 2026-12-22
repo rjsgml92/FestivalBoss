@@ -354,8 +354,8 @@ func _update_control(delta: float) -> void:
 				state = State.MOVE
 
 func constrained_feet(feet: Vector2, crossing: bool = false) -> Vector2:
-	# A charging teacher is an attack, not a wall pushing the player out of its own path.
-	if obstacle is BossController and obstacle.charging():
+	# A charging or vanished (stealth/airborne) teacher is not a physical wall on the floor.
+	if obstacle is BossController and (obstacle.charging() or obstacle.is_vanished()):
 		crossing = true
 	if obstacle and not crossing:
 		var separation := feet - obstacle.global_position
@@ -488,7 +488,7 @@ func _update_adrenaline(delta: float) -> void:
 		return
 	if not controls_enabled or obstacle == null:
 		return
-	if obstacle is BossController and obstacle.state in [BossController.State.TRANSITION, BossController.State.DEFEATED]:
+	if obstacle is BossController and (obstacle.state in [BossController.State.TRANSITION, BossController.State.DEFEATED] or obstacle.is_vanished()):
 		return
 	var dist := global_position.distance_to(obstacle.global_position)
 	if dist < ADRENALINE_FAR_DIST:

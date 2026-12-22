@@ -469,7 +469,7 @@ func _on_player_attack_swing(action_id: int, origin: Vector2, direction: Vector2
 		impact_rings.back()["contact"] = boss.get_body_center().move_toward(origin,48.0)
 		if strikes % 3 == 0:
 			impact_rings.back()["accent"] = true
-	elif boss.state != BossController.State.TRANSITION:
+	elif boss.state != BossController.State.TRANSITION and not boss.is_vanished():
 		missed_swings += 1
 		if missed_swings >= 2:
 			aim_hint = "더 가까이!" if origin.distance_to(boss.get_body_center()) > attack_range + boss.HURTBOX_RADIUS else "보스를 조준!"
