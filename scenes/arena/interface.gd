@@ -84,7 +84,7 @@ func boss_bar() -> float:
 func _refill() -> float:
 	if boss.state != BossController.State.TRANSITION:
 		return 1.0
-	var t := boss.TRANSITION_TIME - boss.state_timer
+	var t := boss.domain_beat()
 	return smoothstep(game.DOMAIN_PULSE + 0.1, game.DOMAIN_PULSE + 1.2, t)
 
 func pattern_name(id: StringName) -> String:
@@ -129,7 +129,7 @@ func _draw_screen() -> void:
 		if game.intro_left > 0.0:
 			game.Cinematic.intro(self,game.INTRO_DURATION-game.intro_left,game.INTRO_DURATION)
 		elif boss.state == BossController.State.TRANSITION:
-			game.Cinematic.domain(self,boss.TRANSITION_TIME-boss.state_timer,game.DOMAIN_PULSE,boss.position)
+			game.Cinematic.domain(self,boss.TRANSITION_TIME-boss.state_timer,boss.domain_beat(),game.DOMAIN_PULSE)
 
 ## Wild mode on the title: flames up the right side and a slanted brand across the corner.
 func _wild_title() -> void:
@@ -364,8 +364,10 @@ func _instruction() -> void:
 		title = "수정 키"
 		hint = "FIX든 공격이든 마지막 한 방!" if boss.last_stand >= 0 and boss.hp <= boss.LAST_STAND_HP else "FIX를 밟아 최대 %d 피해!" % boss.dealt(boss.FIX_DAMAGE)
 	elif boss.state == BossController.State.TRANSITION:
-		title = "영역 전개"
-		hint = "잠시 후 공격 재개"
+		# No spoiler while the teacher lies there: it looks like the end until the light gathers.
+		var rising := boss.domain_beat() >= 2.76
+		title = "영역 전개" if rising else "…"
+		hint = "잠시 후 공격 재개" if rising else ""
 	elif boss.armored and boss.current_pattern == null:
 		title = "최종 문제"
 		hint = "세 번 버티면 끝낼 기회"

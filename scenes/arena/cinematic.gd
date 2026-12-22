@@ -110,14 +110,16 @@ static func say(c: CanvasItem, age: float, from: float, to: float, words: String
 	line_text(c, Vector2(x + 38, y + 38), Story.TEACHER, 24, RED)
 	line_text(c, Vector2(x + 38, y + 88), words.substr(0, shown), 40, CREAM)
 
-static func domain(c: CanvasItem, elapsed: float, pulse: float, _body: Vector2) -> void:
-	if elapsed > 0.98 and elapsed < 3.23:
-		var alpha := smoothstep(0.98,1.18,elapsed)*(1.0-smoothstep(3.02,3.23,elapsed))
+## The lines run on real seconds, the title card on the beat clock with the effects.
+static func domain(c: CanvasItem, time: float, elapsed: float, pulse: float) -> void:
+	if time > 2.0 and time < 5.1:
+		var alpha := smoothstep(2.0,2.2,time)*(1.0-smoothstep(4.9,5.1,time))
 		c.draw_rect(Rect2(340,735,1240,160),Color(INK,alpha*0.93))
 		c.draw_rect(Rect2(340,735,7,160),Color(RED,alpha))
 		line_text(c,Vector2(392,786),"정보실의 절대자",27,Color(RED,alpha))
-		var words := "으윽… 제법이구나." if elapsed < 2.08 else "그럼, 지금부터는 실전이다."
-		line_text(c,Vector2(390,856),words,45,Color(CREAM,alpha))
+		var second := time >= 3.5
+		var words := "그럼, 지금부터는 실전이다." if second else "으윽… 제법이구나."
+		line_text(c,Vector2(390,856),words.substr(0,int((time-(3.5 if second else 2.1))/0.05)+1),45,Color(CREAM,alpha))
 	elif elapsed >= 3.25 and elapsed < pulse+0.78:
 		var alpha := smoothstep(3.25,3.62,elapsed)*(1.0-smoothstep(pulse+0.33,pulse+0.78,elapsed))
 		var x := 1920.0-824.0*alpha

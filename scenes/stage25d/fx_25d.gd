@@ -32,6 +32,8 @@ var heavy_i := 0
 var smoke_i := 0
 var beam_lights: Array[OmniLight3D] = []
 var eye_light: OmniLight3D
+var hand_light: OmniLight3D
+var boss_fade := 1.0
 var wall_hit: GPUParticles3D
 var motes: GPUParticles3D
 const FLASH_BUDGET := 3
@@ -84,6 +86,10 @@ func setup(owner_stage: Node, view: SubViewport) -> void:
 		b.visible = false
 		root.add_child(b)
 		beam_lights.append(b)
+	hand_light = OmniLight3D.new()
+	hand_light.omni_range = 3.6
+	hand_light.visible = false
+	add_child(hand_light)
 	eye_light = OmniLight3D.new()
 	eye_light.light_color = RED
 	eye_light.omni_range = 3.4
@@ -573,10 +579,19 @@ func _process(delta: float) -> void:
 	player_heal = move_toward(player_heal, 0.0, delta * 1.6)
 	player_white = move_toward(player_white, 0.0, delta * 6.0)
 	boss_white = move_toward(boss_white, 0.0, delta * 8.0)
+	# The magic in the hands lights the floor and the desks around them.
+	var magic := boss.rig.glow() if boss.state in [BossController.State.TELEGRAPH, BossController.State.ACTIVE, BossController.State.RECOVER] and not lens else 0.0
+	hand_light.visible = magic > 0.03
+	if hand_light.visible:
+		hand_light.position = at(boss.position + boss.rig.glow_spot(), boss.position.y)
+		hand_light.light_color = GOLD if boss.rig.tone == TeacherRig.GOLD else RED
+		hand_light.light_energy = magic * (0.8 if boss.phase == 1 else 0.5)
+	boss_fade = move_toward(boss_fade, 0.38 if boss.covers_player() else 1.0, delta * 6.0)
+	stage.actor_cards[boss].material_override.set_shader_parameter("fade", boss_fade)
 	stage.grade.set_shader_parameter("flash", flash * flash)
 	stage.grade.set_shader_parameter("danger", danger * (0.5 if calm else 1.0))
 	stage.room["dim"] = dim
-	_tint(boss, Color(1, 1, 1).lerp(Color(1.25, 0.55, 0.6), boss_red * 0.7), Color("ff3050").lerp(Color("8ff0ff"), 1.0 - boss_red), boss_white)
+	_tint(boss, Color(1, 1, 1).lerp(Color(1.25, 0.55, 0.6), boss_red * (0.7 if boss.state == BossController.State.TRANSITION else 0.2)), Color("ff3050").lerp(Color("8ff0ff"), 1.0 - boss_red), boss_white)
 	var impact := player.down_phase() == 0 and player.down_time < 0.034
 	var body := Color(0.86, 0.9, 1.0).lerp(Color(0.75, 1.45, 1.2), player_heal * player_heal).lerp(Color(1.4, 0.45, 0.5), player_red)
 	var rim := MINT if player_heal > 0.3 else (Color("ff4060") if boss_red > 0.4 else Color("a8c4ff"))
@@ -598,7 +613,8 @@ func _domain(delta: float) -> float:
 			var pm: ParticleProcessMaterial = motes.process_material
 			pm.emission_sphere_radius = 1.3
 		return 0.0
-	var t := boss.TRANSITION_TIME - boss.state_timer
+	var t := boss.domain_beat()
+	var real := boss.TRANSITION_TIME - boss.state_timer
 	var body := at(boss.get_body_center(), boss.position.y)
 	var head := boss.position + Vector2(0, -100)
 	if domain_seen < 0.0 and t < 0.5:
@@ -623,18 +639,14 @@ func _domain(delta: float) -> float:
 	motes.emitting = t > 2.55 and t < pulse - 0.1
 	boss_red = maxf(boss_red, gather)
 	danger = maxf(danger, gather * 0.6)
-	# Push in on the teacher in whole zoom steps while the energy gathers, cut back at the wave.
+	# Push in on the teacher in whole zoom steps for the lines and the gathering, cut back at the wave.
 	if t >= pulse:
 		stage.cine = Vector3.ZERO
-	elif t >= 3.3:
+	elif real >= 1.82:
+		# A second after the fall: close on the teacher, and stay there until it bursts.
 		stage.cine = Vector3(head.x, head.y + 40.0, 2.0)
-	elif t >= 2.52:
-		stage.cine = Vector3(head.x, head.y + 60.0, 4.0 / 3.0)
 	else:
 		stage.cine = Vector3.ZERO
-	for cut in [2.52, 3.3]:
-		if domain_seen < cut and t >= cut:
-			screen_flash(0.3)
 	if domain_seen < pulse and t >= pulse:
 		screen_flash(0.45, 3)
 		danger = 1.0

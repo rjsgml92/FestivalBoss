@@ -47,7 +47,8 @@ func _process(_delta: float) -> bool:
 	# 64 bars at 128 BPM, and the stinger plus 48 bars at 150 BPM. Import turns loop_end -1 into the last sample.
 	check(absf(a.get_length() - 64.0 * game.NIGHT_BAR) < 0.001 and absi(a.loop_end - 5760000) <= 1, "night exam loops at the end of bar 64")
 	check(absf(b.get_length() - (game.OVERRIDE_HEAD + 48.0 * game.OVERRIDE_BAR)) < 0.001 and absi(b.loop_end - 3851520) <= 1, "override loops at the end of bar 48")
-	check(is_equal_approx(game.DOMAIN_PULSE - game.OVERRIDE_HEAD, 0.5), "override starts 0.5 s into the domain expansion")
+	var cue: float = game.DOMAIN_WAVE - game.OVERRIDE_HEAD
+	check(boss.DOMAIN_MAP.has(Vector2(game.DOMAIN_WAVE, game.DOMAIN_PULSE)), "the wave is one moment on both clocks")
 
 	# Round start: only the night exam plays (forced on: the test audio driver is silent).
 	game.reset_round()
@@ -69,7 +70,7 @@ func _process(_delta: float) -> bool:
 	var started := -1.0
 	var start_pos := -1.0
 	var night_at_start := true
-	while domain_time() < 1.0:
+	while domain_time() < cue + 0.5:
 		# The arena steps before the teacher, so the music sees the time from before this tick.
 		var seen := domain_time()
 		step(1)
@@ -78,8 +79,8 @@ func _process(_delta: float) -> bool:
 			start_pos = phase.get_playback_position()
 			night_at_start = night.playing
 	check(not night_at_start and not night.playing, "night exam is gone by the time the override begins")
-	check(started >= 0.5 - 0.0001 and started < 0.5 + DT + 0.0001, "override begins at 0.5 s")
-	check(absf(start_pos - (started - 0.5)) < 0.03, "override starts on the frame's offset, so the drop lands on the wave")
+	check(started >= cue - 0.0001 and started < cue + DT + 0.0001, "override begins one intro before the wave")
+	check(absf(start_pos - (started - cue)) < 0.03, "override starts on the frame's offset, so the drop lands on the wave")
 	check(final.playing and final.volume_db <= game.MUSIC_SILENT_DB + 1.0, "final layer runs silently in step")
 	game.music_duck_remaining = 1.0
 	step(1)

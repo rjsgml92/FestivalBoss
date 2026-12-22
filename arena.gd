@@ -4,7 +4,9 @@ const INTRO_DURATION := 6.2
 ## Pressing Enter or clicking during the opening jumps to its last beat.
 const INTRO_SKIP_TO := 0.45
 const SKIP_GUARD := 0.25
+## On the beat clock (boss.domain_beat); DOMAIN_WAVE is the same moment in real seconds.
 const DOMAIN_PULSE := 3.94
+const DOMAIN_WAVE := 7.1
 const DOMAIN_SPEED := 1520.0
 const Cinematic := preload("res://scenes/arena/cinematic.gd")
 const Stage25D := preload("res://scenes/stage25d/stage_25d.gd")
@@ -693,7 +695,7 @@ func _physics_process(delta: float) -> void:
 	night_material.set_shader_parameter("player_uv", player.position / BACKDROP_SIZE)
 	var reveal := 0.0
 	if boss.phase == 2:
-		reveal = smoothstep(DOMAIN_PULSE,5.26,boss.TRANSITION_TIME-boss.state_timer) if boss.state == BossController.State.TRANSITION else 1.0
+		reveal = smoothstep(DOMAIN_PULSE,5.26,boss.domain_beat()) if boss.state == BossController.State.TRANSITION else 1.0
 	night_material.set_shader_parameter("ai_level", reveal)
 	# The three minutes are for fighting: the clock waits through freezes and the cutscene.
 	if freeze_ticks > 0:
@@ -988,7 +990,7 @@ func _on_phase_changed(_number: int) -> void:
 		domain_to = domain_from.move_toward(Vector2(960,650),180).clamp(player.ARENA_MIN,player.ARENA_MAX)
 
 func _update_domain() -> void:
-	var time := boss.TRANSITION_TIME-boss.state_timer
+	var time := boss.domain_beat()
 	var charge := smoothstep(2.52,3.87,time)*(1.0-smoothstep(DOMAIN_PULSE,5.12,time))
 	night_material.set_shader_parameter("domain_light",charge)
 	if time >= 2.79 and not domain_charged:
@@ -1002,7 +1004,7 @@ func _update_domain() -> void:
 	if time >= domain_arrival:
 		# The wave throws the student down; they stand up exactly as the transition ends.
 		if player.state != PlayerController.State.DOWN and time - domain_arrival < 0.1:
-			player.knock_down(domain_to-domain_from, 0.0, boss.TRANSITION_TIME-time)
+			player.knock_down(domain_to-domain_from, 0.0, boss.state_timer)
 		var u := clampf((time-domain_arrival)/0.30,0,1)
 		player.position = domain_from.lerp(domain_to,1.0-pow(1.0-u,3.0))
 
@@ -1189,7 +1191,7 @@ func _update_music(delta: float) -> void:
 	target_db = maxf(target_db, MUSIC_SILENT_DB)
 	music_envelope = move_toward(music_envelope,target_db,122.0 * delta)
 	var time := boss.TRANSITION_TIME - boss.state_timer if in_domain else -1.0
-	var start := DOMAIN_PULSE - OVERRIDE_HEAD
+	var start := DOMAIN_WAVE - OVERRIDE_HEAD
 	if boss.phase == 1:
 		night_music.pitch_scale = 1.0
 		night_music.volume_db = music_envelope
@@ -1266,7 +1268,7 @@ func _draw_upper_hazards(canvas: CanvasItem) -> void:
 			Finale.world(canvas, ending_age, finish_wait, from, finish_to, boss.position)
 		return
 	if boss.state == BossController.State.TRANSITION:
-		Cinematic.domain_world(canvas,boss.position,boss.TRANSITION_TIME-boss.state_timer,DOMAIN_PULSE,DOMAIN_SPEED)
+		Cinematic.domain_world(canvas,boss.position,boss.domain_beat(),DOMAIN_PULSE,DOMAIN_SPEED)
 	if boss.state != BossController.State.TRANSITION:
 		rage.upper_layer(canvas)
 	SignalFX.upper(canvas, boss)

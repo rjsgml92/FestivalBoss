@@ -34,9 +34,11 @@ func enter_phase() -> void:
 	var before_push := player.position
 	step(100)
 	verify(player.position==before_push and not player.controls_enabled,"fall and cut-in lock movement")
-	step(188)
+	while boss.domain_beat() < 4.8:
+		step(1)
 	verify(player.position.distance_to(before_push)>80 and player.hp==100,"cinematic push deals no damage")
-	step(47+game.FREEZE_DOMAIN)
+	while boss.state == BossController.State.TRANSITION:
+		step(1)
 	verify(player.hp==100 and game.session.remaining_time > left-0.06,"clock waits and player safe during swap")
 	verify(boss.state==BossController.State.IDLE and boss.current_pattern==null,"a breather before the first AI attack")
 	step(ceili(boss.OVERRIDE_BREATHER*60.0))

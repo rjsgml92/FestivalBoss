@@ -27,7 +27,10 @@ signal fix_applied(from: Vector2, amount: int)
 const BOSS_DISPLAY_NAME: String = "정보실의 절대자"
 const MAX_HP: int = 6400
 const PHASE_THRESHOLD := MAX_HP / 2
-const TRANSITION_TIME := 5.55
+## The highlight takes its time: down, a second of quiet, close-up, two lines, up, gather, wave.
+const TRANSITION_TIME := 8.71
+## Real seconds against the beats all poses and effects are written in (wave at 3.94).
+const DOMAIN_MAP: Array[Vector2] = [Vector2(0, 0), Vector2(0.82, 0.82), Vector2(4.6, 2.02), Vector2(5.3, 2.76), Vector2(6.3, 3.3), Vector2(7.1, 3.94), Vector2(8.71, 5.55)]
 const SHEET := preload("res://assets/sprites/instructor.png")
 const RUSH := preload("res://resources/patterns/red_shift.tres")
 var rush: RedShift
@@ -50,6 +53,7 @@ const PHASE_TWO := [
 var phase := 1
 var transition_from_fix := false
 var anim_time := 0.0
+var rig := TeacherRig.new()
 ## Sheet column forced by cutscenes while the boss is idle; -1 lets the fight decide.
 var cinematic_pose := -1
 var cross_lanes: Array[Rect2] = []
@@ -301,6 +305,7 @@ func reset_for_round(spawn_pos: Vector2) -> void:
 	phase = 1
 	transition_from_fix = false
 	anim_time = 0.0
+	rig = TeacherRig.new()
 	active_enabled = true
 	pattern_index = 0
 	current_pattern = null
@@ -370,6 +375,13 @@ func get_glasses_pos() -> Vector2:
 func get_hurtbox_radius() -> float:
 	return HURTBOX_RADIUS
 
+func domain_beat() -> float:
+	var t := TRANSITION_TIME - state_timer
+	for i in range(1, DOMAIN_MAP.size()):
+		if t <= DOMAIN_MAP[i].x:
+			return remap(t, DOMAIN_MAP[i - 1].x, DOMAIN_MAP[i].x, DOMAIN_MAP[i - 1].y, DOMAIN_MAP[i].y)
+	return DOMAIN_MAP[-1].y
+
 func get_state_progress() -> float:
 	if state_duration <= 0.001:
 		return 1.0
@@ -402,6 +414,7 @@ func _physics_process(delta: float) -> void:
 		else:
 			defeat_age += delta
 	if state == State.DEFEATED or not active_enabled:
+		rig.step(delta, self)
 		queue_redraw()
 		return
 	# Hitstop: the whole teacher, timers included, holds still for the impact frames.
@@ -411,6 +424,7 @@ func _physics_process(delta: float) -> void:
 		return
 
 	anim_time += delta
+	rig.step(delta, self)
 	if state == State.TRANSITION:
 		state_timer -= delta
 		if state_timer <= 0.0:
@@ -1296,7 +1310,7 @@ func _draw() -> void:
 	draw_circle(Vector2.ZERO, 71, Color("0a0c276e"))
 	draw_set_transform(Vector2.ZERO)
 	if state == State.TRANSITION:
-		var elapsed := TRANSITION_TIME - state_timer
+		var elapsed := domain_beat()
 		var arc := sin(PI * clampf(elapsed / 0.82,0,1))
 		var recoil := smoothstep(0,0.82,elapsed)*(1.0-smoothstep(2.08,2.78,elapsed))
 		var down := smoothstep(0.44,0.82,elapsed)*(1.0-smoothstep(2.06,2.72,elapsed))
@@ -1306,8 +1320,19 @@ func _draw() -> void:
 		# Rotate around the center of mass, fixing the landing height as the torso settles.
 		var rotation := -0.38*arc-1.45*down
 		var pivot := Vector2(-66*recoil,-78-lift*arc+49*down+24*crouch-17*gathering)
+		var real := TRANSITION_TIME - state_timer
+		if real > 1.3 and real < 4.6:
+			# Lying there but alive: a breath of one pixel, and a start as the second line begins.
+			pivot.y += 3.0 if absf(real - 3.56) < 0.06 else (-3.0 if fmod(real, 1.3) < 0.35 else 0.0)
 		draw_set_transform(pivot,rotation,Vector2(1+0.05*crouch,1-0.14*crouch))
 		var pose := 4 if elapsed < 2.24 else (0 if elapsed < 2.78 else 5)
+		if gathering > 0.0:
+			# The one moment the teacher is the show: a great circle behind, energy in both hands.
+			draw_set_transform(Vector2.ZERO)
+			TeacherRig.seal(self, Vector2(0, -92), 330.0, 1.0, anim_time * 0.8, gathering, TeacherRig.RED)
+			for side: float in [-1.0, 1.0]:
+				TeacherRig.aura(self, TeacherRig.spot(TeacherRig.hand(2, side)) + Vector2(0, -17 * gathering), gathering * 1.5, TeacherRig.RED, anim_time + side)
+			draw_set_transform(pivot,rotation,Vector2(1+0.05*crouch,1-0.14*crouch))
 		draw_texture_rect_region(SHEET,Rect2(-96,-102,192,192),Rect2(pose*64,0,64,64))
 		draw_set_transform(Vector2.ZERO)
 		return
@@ -1320,18 +1345,12 @@ func _draw() -> void:
 		frame = 5
 	elif current_pattern != null and state in [State.TELEGRAPH, State.ACTIVE]:
 		match current_pattern.pattern_id:
-			&"red_shift":
-				frame = 0
-			&"mic_shockwave": frame = 3
-			&"glasses_beam": frame = 2
-			&"red_compile": frame = 6 + int(anim_time * 10.0) % 2 if state == State.TELEGRAPH else 5
-			_: frame = 5
+			# Every other attack is acted out by the rig.
+			&"red_shift": frame = 0
 	var rattle := 0.0
 	if flinch_ticks > 0:
 		rattle = 3.0 if flinch_ticks % 2 == 0 else -3.0
 	var tint := Color("ff9d94") if hurt_flash_timer > 0 else Color.WHITE
-	if covers_player():
-		tint.a = 0.38
 	if phase == 2 and not rush and state not in [State.STUNNED, State.DEFEATED]:
 		for k in 7:
 			var theta := k * TAU / 7.0 + anim_time * 0.7
@@ -1374,8 +1393,10 @@ func _draw() -> void:
 		var sag := smoothstep(0.05, 0.6, defeat_age)
 		draw_set_transform(Vector2(rattle, snappedf(24.0 * sag, 3.0)), -0.20 * sag, Vector2(1.0, 1.0 - 0.12 * sag))
 		draw_texture_rect_region(SHEET, Rect2(-96,-180,192,192), Rect2(frame*64,0,64,64), tint)
-	else:
+	elif cinematic_pose >= 0 or state == State.STUNNED or state == State.DEFEATED:
 		draw_texture_rect_region(SHEET, Rect2(-96+rattle,-180,192,192), Rect2(frame*64,0,64,64), tint)
+	else:
+		rig.draw(self, tint, rattle)
 	draw_set_transform(Vector2.ZERO)
 	if state == State.STUNNED:
 		draw_rect(Rect2(-75,-191,150,16), Color("120f29"))

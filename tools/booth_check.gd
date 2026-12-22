@@ -46,7 +46,7 @@ func run() -> void:
 		game.boss.force_pattern_for_test(p)
 		lowest = minf(lowest, await measure(String(p), 2.0))
 	game.boss.apply_damage(9999, 90001)
-	lowest = minf(lowest, await measure("domain expansion", 6.2))
+	lowest = minf(lowest, await measure("domain expansion", 9.4))
 	for p in [&"matrix_cross", &"red_shift", &"data_drop", &"red_compile", &"error_zone", &"glasses_beam"]:
 		game.player.restore(100)
 		game.boss.force_pattern_for_test(p)

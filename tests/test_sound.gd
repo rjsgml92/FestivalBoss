@@ -15,7 +15,7 @@ func at_level(track: AudioStreamPlayer, db: float) -> bool:
 
 ## Waits until the domain expansion reaches this time, or is over.
 func domain_until(game: Node, time: float) -> void:
-	for i in 900:
+	for i in 1200:
 		if game.boss.state != BossController.State.TRANSITION or game.boss.TRANSITION_TIME - game.boss.state_timer >= time:
 			return
 		await physics_frame
@@ -73,14 +73,14 @@ func run() -> void:
 	await domain_until(game,0.22)
 	verify(music.playing and music.pitch_scale<0.99 and music.volume_db<game.MUSIC_LEVEL_DB-1.0,"night exam winds down")
 	verify(not harmony.playing and not finale.playing,"override waits for its cue")
-	await domain_until(game,1.0)
+	await domain_until(game,game.DOMAIN_WAVE-game.OVERRIDE_HEAD+0.5)
 	verify(not music.playing and harmony.playing and finale.playing,"override replaces the night exam")
 	verify(at_level(harmony,game.MUSIC_LEVEL_DB) and at_level(finale,game.MUSIC_SILENT_DB),"final layer waits silently")
-	await domain_until(game,game.DOMAIN_PULSE-0.05)
-	var drop_gap: float = harmony.get_playback_position()-(game.boss.TRANSITION_TIME-game.boss.state_timer-(game.DOMAIN_PULSE-game.OVERRIDE_HEAD))
+	await domain_until(game,game.DOMAIN_WAVE-0.05)
+	var drop_gap: float = harmony.get_playback_position()-(game.boss.TRANSITION_TIME-game.boss.state_timer-(game.DOMAIN_WAVE-game.OVERRIDE_HEAD))
 	print("Drop offset from the wave ",drop_gap)
 	verify(absf(drop_gap)<0.15,"drop meets the domain wave")
-	await domain_until(game,game.DOMAIN_PULSE+0.05)
+	await domain_until(game,game.DOMAIN_WAVE+0.05)
 	verify(game.domain_pushed and game.music_duck_remaining>0.0 and at_level(harmony,game.MUSIC_LEVEL_DB),"the wave does not duck its own drop")
 	await domain_until(game,99.0)
 	game.boss.set_active_enabled(false)

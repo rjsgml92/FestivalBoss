@@ -88,7 +88,7 @@ func run() -> void:
 	player.position = game.boss.position + Vector2(0, 170)
 	await watch("attack combo", 3.0, func(): if player.attack_cooldown_timer <= 0.0 and player.state == PlayerController.State.MOVE: player.trigger_test_attack(Vector2.UP))
 	game.boss.apply_damage(game.boss.MAX_HP, 90001)
-	await watch("domain expansion", 6.2)
+	await watch("domain expansion", 9.4)
 	# Repeated, because where the two stand changes how much of the picture lights up.
 	for round in 1 if OS.get_cmdline_user_args().has("--quick") else 5:
 		for p in [&"matrix_cross", &"red_shift", &"data_drop", &"glasses_beam", &"error_zone", &"red_compile", &"mic_shockwave"]:

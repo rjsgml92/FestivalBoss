@@ -375,7 +375,7 @@ func _ai_reveal() -> float:
 	if arena.session.state == GameSession.State.VICTORY:
 		return 1.0 - smoothstep(Finale.SHATTER, Finale.HOME, arena.ending_age)
 	if boss.state == BossController.State.TRANSITION:
-		return smoothstep(arena.DOMAIN_PULSE, 5.26, boss.TRANSITION_TIME - boss.state_timer)
+		return smoothstep(arena.DOMAIN_PULSE, 5.26, boss.domain_beat())
 	return 1.0
 
 ## Opening framing: (focus x, focus y in world pixels, screen pixels per world pixel).
