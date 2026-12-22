@@ -378,12 +378,14 @@ func _on_melee_impact(world_pos: Vector2, kind: StringName) -> void:
 				light(stage.to_3d(world_pos, 0.55), RED, 9.5, 6.5, 0.42)
 				burst(stage.to_3d(world_pos, 0.35), HOT, true, Vector3.UP, 140.0)
 		&"leap_land":
-			kick(1.5)
-			flash = maxf(flash, 0.22)
-			light(stage.to_3d(world_pos, 0.5), HOT, 10.5, 7.2, 0.42)
-			burst(stage.to_3d(world_pos, 0.25), HOT, true, Vector3.UP, 150.0)
-			for i in 4:
-				puff(stage.to_3d(world_pos + Vector2.from_angle(i * TAU / 4.0) * 140.0, 0.1), 0.85)
+			kick(2.0)
+			stage.cut_frames = 1
+			flash = maxf(flash, 0.28)
+			light(stage.to_3d(world_pos, 0.5), HOT, 11.5, 8.0, 0.48)
+			burst(stage.to_3d(world_pos, 0.25), HOT, true, Vector3.UP, 160.0)
+			burst(stage.to_3d(world_pos, 0.25), WHITE, true, Vector3.UP, 90.0)
+			for i in 6:
+				puff(stage.to_3d(world_pos + Vector2.from_angle(i * TAU / 6.0) * 145.0, 0.1), 0.9)
 		&"leap_wave", &"leap_wave_final":
 			var is_final := kind == &"leap_wave_final"
 			kick(1.6 if is_final else 1.2)

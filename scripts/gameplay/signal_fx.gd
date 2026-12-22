@@ -393,37 +393,36 @@ static func _melee_floor(c: CanvasItem, m: Phase2Melee, t: float, live: bool) ->
 					var cross_dir := side.rotated(0.4 if i % 2 == 0 else -0.4)
 					BladeFX.shard(c, p, cross_dir, hw * 1.35, 13.0 * power, Color(WHITE, power))
 		&"leap_slam":
-			var landing_prog := t * 0.6 if not live else clampf(0.6 + 0.4 * (m.age / Phase2Melee.LEAP_LAND_TIME), 0.6, 1.0)
+			var fixed_dirs := m.get_cross_dirs()
+			var landing_prog := t if not live else 1.0
 			var slammed := live and m.age >= Phase2Melee.LEAP_LAND_TIME
 			var slam_hot := slammed and m.age <= Phase2Melee.LEAP_LAND_TIME + 0.16
-			# Ground landing circle + fracture lines
-			c.draw_circle(m.finish, m.radius, Color("ee174a80") if slam_hot else Color("f526522e"))
+			# Fixed + cross tracking reticle under player's feet during the 3s sky vanish!
+			c.draw_circle(m.finish, m.radius, Color("ee174a85") if slam_hot else Color("f526522e"))
 			c.draw_arc(m.finish, m.radius, 0, TAU, 48, INK, 8)
 			c.draw_arc(m.finish, m.radius, 0, TAU, 48, WHITE if slam_hot else RED, 4)
 			if not slammed:
-				c.draw_arc(m.finish, m.radius * landing_prog, 0, TAU, 40, AMBER, 5)
-			else:
-				# Cracked ground lines around impact crater
-				for ci in 8:
-					var ca := ci * TAU / 8.0 + 0.2
-					var cp := m.finish + Vector2.from_angle(ca) * (m.radius * 0.95)
-					c.draw_line(m.finish + Vector2.from_angle(ca) * 32.0, cp, INK, 6)
-					c.draw_line(m.finish + Vector2.from_angle(ca) * 32.0, cp, Color("ff5c77cc"), 2.5)
-			# Preview + Active drawing for the 3 waves (팡 · 팡 · 팡: + -> x -> +)
-			var preview_idx := 1
-			if live and m.age >= Phase2Melee.LEAP_WAVE_1_START and m.age < Phase2Melee.LEAP_WAVE_2_START:
-				preview_idx = 2
-			elif live and m.age >= Phase2Melee.LEAP_WAVE_2_START:
-				preview_idx = 3
-			# Upcoming fissure preview
-			if m.active_wave_index != preview_idx:
-				for pdir in m.get_cross_dirs_for_wave(preview_idx):
-					var pend := m.finish + pdir * Phase2Melee.LEAP_WAVE_LEN
-					var pside := pdir.orthogonal() * Phase2Melee.LEAP_WAVE_HALF_W
-					c.draw_line(m.finish, pend, Color("f5265224"), Phase2Melee.LEAP_WAVE_HALF_W * 1.8)
+				# 3-second countdown fill ring + sharp + homing crosshair right under feet
+				c.draw_arc(m.finish, m.radius * landing_prog, 0, TAU, 44, WHITE if t >= Phase2Melee.LEAP_LOCK_PROG else AMBER, 6)
+				for dir in fixed_dirs:
+					var end_pt := m.finish + dir * Phase2Melee.LEAP_WAVE_LEN
+					var side := dir.orthogonal() * Phase2Melee.LEAP_WAVE_HALF_W
+					c.draw_line(m.finish, end_pt, Color("f5265226"), Phase2Melee.LEAP_WAVE_HALF_W * 1.85)
 					for s in [-1, 1]:
-						c.draw_line(m.finish + pside * s, pend + pside * s, Color("ff7847aa"), 3)
-			# Active erupting wave ground fissures
+						c.draw_line(m.finish + side * s, end_pt + side * s, INK, 6)
+						c.draw_line(m.finish + side * s, end_pt + side * s, WHITE if t >= Phase2Melee.LEAP_LOCK_PROG else AMBER, 3)
+					c.draw_line(m.finish, m.finish + dir * (m.radius * 1.25), WHITE if t >= Phase2Melee.LEAP_LOCK_PROG else RED, 5)
+			else:
+				# Cracked ground crater + faint persistent fixed + lanes between waves
+				for ci in 10:
+					var ca := ci * TAU / 10.0 + 0.15
+					var cp := m.finish + Vector2.from_angle(ca) * (m.radius * 0.98)
+					c.draw_line(m.finish + Vector2.from_angle(ca) * 30.0, cp, INK, 6)
+					c.draw_line(m.finish + Vector2.from_angle(ca) * 30.0, cp, Color("ff5c77cc"), 2.5)
+				for dir in fixed_dirs:
+					var end_pt := m.finish + dir * Phase2Melee.LEAP_WAVE_LEN
+					c.draw_line(m.finish, end_pt, Color("f526521e"), Phase2Melee.LEAP_WAVE_HALF_W * 1.7)
+			# Active fixed + ground blade wave eruptions (팡 · 팡 · 팡!)
 			if live and m.active_wave_index >= 1:
 				var w_start := Phase2Melee.LEAP_WAVE_1_START if m.active_wave_index == 1 else (Phase2Melee.LEAP_WAVE_2_START if m.active_wave_index == 2 else Phase2Melee.LEAP_WAVE_3_START)
 				var w_end := Phase2Melee.LEAP_WAVE_1_END if m.active_wave_index == 1 else (Phase2Melee.LEAP_WAVE_2_END if m.active_wave_index == 2 else Phase2Melee.LEAP_WAVE_3_END)
@@ -433,10 +432,10 @@ static func _melee_floor(c: CanvasItem, m: Phase2Melee, t: float, live: bool) ->
 					var w_prog := clampf(local_age / (w_end - w_start), 0.0, 1.0)
 					var w_power := 1.0 - smoothstep(0.55, 1.0, w_prog)
 					var reach := Phase2Melee.LEAP_WAVE_LEN * smoothstep(0.0, 0.20, local_age)
-					for dir in m.get_cross_dirs_for_wave(m.active_wave_index):
+					for dir in fixed_dirs:
 						var end_pt := m.finish + dir * reach
 						var side := dir.orthogonal() * w_hw
-						c.draw_line(m.finish, end_pt, Color(1.0, 0.12, 0.30, 0.78 * w_power), w_hw * 2.0)
+						c.draw_line(m.finish, end_pt, Color(1.0, 0.12, 0.30, 0.80 * w_power), w_hw * 2.0)
 						for s in [-1, 1]:
 							c.draw_line(m.finish + side * s, end_pt + side * s, INK, 8)
 							c.draw_line(m.finish + side * s, end_pt + side * s, Color(WHITE, w_power), 4)
@@ -469,12 +468,21 @@ static func _melee_upper(c: CanvasItem, m: Phase2Melee, _t: float, live: bool, b
 				var b := m.facing.angle() + Phase2Melee.SHADOW_HALF_ARC
 				BladeFX.sweep(c, m.finish, a, lerpf(a, b, smoothstep(0.0, 0.72, u)), m.radius, u, true)
 		&"leap_slam":
-			# Dramatic landing shock ring
-			if m.age >= Phase2Melee.LEAP_LAND_TIME and m.age <= Phase2Melee.LEAP_LAND_TIME + 0.28:
-				var u := clampf((m.age - Phase2Melee.LEAP_LAND_TIME) / 0.28, 0.0, 1.0)
-				c.draw_arc(m.finish, lerpf(48.0, m.radius * 1.25, u), 0, TAU, 48, Color(WHITE, 1.0 - u), 14.0 * (1.0 - u))
-				c.draw_arc(m.finish, lerpf(24.0, m.radius * 1.05, u), 0, TAU, 48, Color(RED, 1.0 - u), 9.0 * (1.0 - u))
-			# Ground-erupting vertical blade spikes shooting straight UP out of the cracked earth!
+			# Dramatic landing shock ring + flying ground debris shards shooting upward on impact!
+			if m.age >= Phase2Melee.LEAP_LAND_TIME and m.age <= Phase2Melee.LEAP_LAND_TIME + 0.42:
+				var u := clampf((m.age - Phase2Melee.LEAP_LAND_TIME) / 0.42, 0.0, 1.0)
+				var power := 1.0 - u
+				c.draw_arc(m.finish, lerpf(48.0, m.radius * 1.35, u), 0, TAU, 48, Color(WHITE, power), 15.0 * power)
+				c.draw_arc(m.finish, lerpf(24.0, m.radius * 1.10, u), 0, TAU, 48, Color(RED, power), 10.0 * power)
+				for d_i in 14:
+					var ang := d_i * TAU / 14.0 + 0.25
+					var spread := lerpf(28.0, 265.0 + float((d_i * 37) % 90), u)
+					var arc_y := -sin(PI * minf(1.0, u * 1.15)) * (160.0 + float((d_i * 53) % 130))
+					var dp := m.finish + Vector2(cos(ang) * spread, sin(ang) * spread * 0.55 + arc_y)
+					var shard_dir := Vector2(cos(ang) * 0.45, -1.0 + u * 1.4).normalized()
+					BladeFX.shard(c, dp, shard_dir, 26.0 * power, 9.0 * power, Color(INK, power))
+					BladeFX.shard(c, dp, shard_dir, 20.0 * power, 5.5 * power, Color(AMBER if d_i % 3 == 0 else RED, power))
+			# Ground-erupting vertical blade spikes shooting straight UP along the FIXED + cross!
 			if m.active_wave_index >= 1:
 				var w_start := Phase2Melee.LEAP_WAVE_1_START if m.active_wave_index == 1 else (Phase2Melee.LEAP_WAVE_2_START if m.active_wave_index == 2 else Phase2Melee.LEAP_WAVE_3_START)
 				var w_end := Phase2Melee.LEAP_WAVE_1_END if m.active_wave_index == 1 else (Phase2Melee.LEAP_WAVE_2_END if m.active_wave_index == 2 else Phase2Melee.LEAP_WAVE_3_END)

@@ -113,32 +113,63 @@ func run() -> void:
 	step(42) # scar detonates at 0.78s -> hits at 95px offset (-28)
 	verify(player.hp == 72, "delayed scar detonation hits wide area once (-28)")
 
-	# 5. Pattern #9: leap_slam — landing + 3 consecutive ground blade waves (팡 · 팡 · 팡: + -> x -> +) + shake
+	# 5. Pattern #9: leap_slam — 3s sky-vanish homing + fixed (+) cross 3x ground waves (팡 · 팡 · 팡) + shake
 	enter_p2()
 	var impact_events: Array[StringName] = []
 	boss.melee_impact.connect(func(_p: Vector2, k: StringName): impact_events.append(k))
 	boss.global_position = Vector2(960, 360)
 	player.global_position = Vector2(960, 600)
 	boss.force_pattern_for_test(&"leap_slam")
-	step(24)
-	verify(boss.melee.visual_air_height > 100.0, "leap slam lifts boss into the air")
+	verify(is_equal_approx(boss.current_pattern.telegraph_duration, 3.0), "leap slam 3s telegraph")
+	step(45) # 0.75s into 3s telegraph -> risen off-map & invisible!
+	verify(boss.melee.visual_alpha == 0.0 and boss.melee.visual_air_height > 500.0, "leap slam vanishes off-map during 3s telegraph")
+	# Move player during telegraph -> fixed + cross tracks player feet!
+	player.global_position = Vector2(720, 720)
+	step(30)
+	verify(boss.melee.finish.distance_to(Vector2(720, 720)) < 2.0, "leap slam cross tracks player feet during 3s homing")
+	# Verify all 3 waves keep the EXACT SAME fixed + direction (never rotates!)
+	var dirs1 := boss.melee.get_cross_dirs_for_wave(1)
+	var dirs2 := boss.melee.get_cross_dirs_for_wave(2)
+	var dirs3 := boss.melee.get_cross_dirs_for_wave(3)
+	verify(dirs1 == dirs2 and dirs2 == dirs3 and dirs1[0] == Vector2.RIGHT, "all 3 leap waves stay fixed + cross")
 	boss._activate_current_pattern()
 	var land_spot := boss.melee.finish
-	# Stand at +X 400px -> Wave 1 (+) hits (-30)
+	# Stand at +X 400px -> Wave 1, Wave 2, Wave 3 ALL hit along the fixed + axis (-30 each)!
 	player.global_position = land_spot + Vector2(400, 0)
-	step(32) # land (0.34s) + Wave 1 (0.42s)
-	verify(player.hp == 70, "leap wave 1 (+) hits (-30)")
-	# Move to diagonal (+300, +300) -> Wave 2 (x) hits (-30)
-	player.global_position = land_spot + Vector2(300, 300)
-	step(24) # Wave 2 (0.80s)
-	verify(player.hp == 40, "leap wave 2 (x) hits (-30)")
-	# Move back to +X 400px -> Wave 3 (+ finisher) hits (-30)
-	player.global_position = land_spot + Vector2(400, 0)
-	step(26) # Wave 3 (1.18s)
-	verify(player.hp == 10, "leap wave 3 (+ final) hits (-30)")
+	step(24) # land (0.10s) + Wave 1 (0.22s)
+	verify(player.hp == 70, "leap wave 1 (fixed +) hits (-30)")
+	step(22) # Wave 2 (0.58s) -> still fixed +!
+	verify(player.hp == 40, "leap wave 2 (fixed +) hits (-30)")
+	step(24) # Wave 3 (0.94s) -> still fixed +!
+	verify(player.hp == 10, "leap wave 3 (fixed + final) hits (-30)")
 	verify(impact_events.has(&"leap_land") and impact_events.count(&"leap_wave") == 2 and impact_events.has(&"leap_wave_final"), "leap slam fires landing + 3 wave shake events")
 
-	# 6. Reset clears melee state cleanly
+	# Diagonal pocket stays completely safe through ALL 3 fixed + waves!
+	enter_p2()
+	boss.global_position = Vector2(960, 360)
+	player.global_position = Vector2(960, 600)
+	boss.force_pattern_for_test(&"leap_slam")
+	boss._activate_current_pattern()
+	player.global_position = boss.melee.finish + Vector2(280, 280)
+	step(84)
+	verify(player.hp == 100, "diagonal pocket safe through all 3 fixed + waves")
+
+	# 6. RankEvaluator checks (F..S, ultra-strict S = 0 hits & <= 49.0s, sub-tier progress)
+	var r_s_edge := RankEvaluator.evaluate(true, 49.0, 0, 2, 1, 0, 6400)
+	var r_s_fast := RankEvaluator.evaluate(true, 36.0, 0, 4, 2, 0, 6400)
+	var r_a_slow := RankEvaluator.evaluate(true, 49.1, 0, 4, 2, 0, 6400)
+	var r_a_hit := RankEvaluator.evaluate(true, 42.0, 1, 4, 2, 0, 6400)
+	var r_b := RankEvaluator.evaluate(true, 95.0, 1, 1, 0, 0, 6400)
+	var r_c := RankEvaluator.evaluate(true, 130.0, 2, 0, 0, 0, 6400)
+	var r_d := RankEvaluator.evaluate(true, 175.0, 4, 0, 0, 0, 6400)
+	var r_f := RankEvaluator.evaluate(false, 80.0, 5, 0, 0, 3200, 6400)
+	verify(r_s_edge["grade"] == "S" and r_s_fast["grade"] == "S" and float(r_s_fast["progress"]) > float(r_s_edge["progress"]), "S rank for 0 hits <= 49s and faster time fills ring more")
+	verify(r_a_slow["grade"] == "A", "49.1s 0 hits is A, NOT S")
+	verify(r_a_hit["grade"] == "A", "42s with 1 hit is A, NOT S")
+	verify(r_b["grade"] == "B" and r_c["grade"] == "C" and r_d["grade"] == "D", "B/C/D victory grades map cleanly")
+	verify(r_f["grade"] == "F" and is_equal_approx(float(r_f["progress"]), 0.5), "Defeat gives F with boss damage progress")
+
+	# 7. Reset clears melee state cleanly
 	game.reset_round()
 	verify(boss.melee == null and boss.phase == 1, "reset clears phase 2 melee state")
 
