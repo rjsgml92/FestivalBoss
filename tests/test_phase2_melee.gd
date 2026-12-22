@@ -144,15 +144,16 @@ func run() -> void:
 	verify(player.hp == 10, "leap wave 3 (fixed + final) hits (-30)")
 	verify(impact_events.has(&"leap_land") and impact_events.count(&"leap_wave") == 2 and impact_events.has(&"leap_wave_final"), "leap slam fires landing + 3 wave shake events")
 
-	# Diagonal pocket stays completely safe through ALL 3 fixed + waves!
+	# Diagonal pocket stays completely safe through ALL 3 fixed + waves, and boss enters 1.5s STUNNED afterwards!
 	enter_p2()
 	boss.global_position = Vector2(960, 360)
 	player.global_position = Vector2(960, 600)
 	boss.force_pattern_for_test(&"leap_slam")
 	boss._activate_current_pattern()
 	player.global_position = boss.melee.finish + Vector2(280, 280)
-	step(84)
+	step(86) # 1.42s active finishes -> enters 1.5s STUNNED!
 	verify(player.hp == 100, "diagonal pocket safe through all 3 fixed + waves")
+	verify(boss.state == BossController.State.STUNNED and boss.state_timer > 1.35 and boss.state_timer <= 1.51, "leap slam puts boss into 1.5s stun after attack")
 
 	# 6. RankEvaluator checks (F..S, ultra-strict S = 0 hits & <= 49.0s, sub-tier progress)
 	var r_s_edge := RankEvaluator.evaluate(true, 49.0, 0, 2, 1, 0, 6400)

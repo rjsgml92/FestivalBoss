@@ -347,14 +347,16 @@ func _results() -> void:
 	var win := session.state == GameSession.State.VICTORY
 	var tone := MINT if win else ROSE
 	var title := "시험 통과!" if win else ("시간 초과" if seconds == 0 else "도전 실패")
-	var rank := RankEvaluator.evaluate(win, session.get_elapsed_time(), game.hits, game.parries, game.fixes, boss.hp, boss.MAX_HP)
+	var title_x := 760.0 if win else 960.0
 	_box(0,0,1920,1080,Color("06071cd8"))
 	_box(294,174,1350,744,Color("0b0a1b"))
 	_box(282,162,1350,744,NIGHT)
 	_box(282,162,1350,12,tone)
-	_txt(770,264,"FESTIVAL BOSS    /    RESULT",34,tone,true)
-	_txt(770,414,title,114,PALE,true)
-	_draw_rank_badge(Vector2(1415, 344), rank)
+	_txt(title_x,264,"FESTIVAL BOSS    /    RESULT",34,tone,true)
+	_txt(title_x,414,title,114,PALE,true)
+	if win:
+		var rank := RankEvaluator.evaluate(true, session.get_elapsed_time(), game.hits, game.parries, game.fixes, boss.hp, boss.MAX_HP)
+		_draw_rank_badge(Vector2(1420, 294), rank)
 	var tenths := roundi(session.get_elapsed_time() * 10)
 	_txt(960,529,"%02d:%02d.%d      반사  %d회      FIX  %d회      피격  %d회" % [tenths/600,tenths/10%60,tenths%10,game.parries,game.fixes,game.hits],36,MUTED,true)
 	_box(430,587,1060,3,TRACK)
@@ -391,31 +393,35 @@ func _draw_rank_badge(center: Vector2, rank: Dictionary) -> void:
 	var note: String = rank["note"]
 	var anim_u := smoothstep(0.0, 0.85, result_elapsed)
 	var fill := target_prog * anim_u
-	var r := 98.0
+	var r := 82.0
 	var start_ang := -PI * 0.5 # 12 o'clock!
 
 	# Outer backing disc & dark progress track
-	draw_circle(center, r + 14.0, Color("15162f"))
-	draw_arc(center, r, 0.0, TAU, 64, TRACK, 18.0)
+	draw_circle(center, r + 12.0, Color("15162f"))
+	draw_arc(center, r, 0.0, TAU, 64, TRACK, 16.0)
 	# Subtle 12 o'clock start notch
-	draw_line(center + Vector2(0.0, -(r + 12.0)), center + Vector2(0.0, -(r - 12.0)), PALE, 4.0)
+	draw_line(center + Vector2(0.0, -(r + 11.0)), center + Vector2(0.0, -(r - 11.0)), PALE, 4.0)
 
 	# Clockwise arc from 12 o'clock showing exact sub-tier progress inside this grade
 	if fill > 0.005:
 		var end_ang := start_ang + TAU * fill
 		var glow_col := Color(col, 0.28)
-		draw_arc(center, r, start_ang, end_ang, 64, glow_col, 28.0)
-		draw_arc(center, r, start_ang, end_ang, 64, col, 16.0)
+		draw_arc(center, r, start_ang, end_ang, 64, glow_col, 24.0)
+		draw_arc(center, r, start_ang, end_ang, 64, col, 14.0)
 		if letter == "S":
 			var shimmer := 0.5 + 0.5 * sin(elapsed * 8.0)
-			draw_arc(center, r, start_ang, end_ang, 64, Color(PALE, 0.35 + 0.35 * shimmer), 7.0)
+			draw_arc(center, r, start_ang, end_ang, 64, Color(PALE, 0.35 + 0.35 * shimmer), 6.0)
 		var tip := center + Vector2.from_angle(end_ang) * r
-		draw_circle(tip, 10.0, PALE)
-		draw_circle(tip, 6.0, col)
+		draw_circle(tip, 9.0, PALE)
+		draw_circle(tip, 5.0, col)
 
-	# Crisp grade letter centered inside the ring
-	_txt(center.x + 4, center.y + 42, letter, 118, Color("070814"), true)
-	_txt(center.x, center.y + 38, letter, 118, col, true)
-	# Intra-grade percentage & condition caption underneath the circle
-	_txt(center.x, center.y + r + 40, "%s 등급  ·  %d%%" % [letter, roundi(target_prog * 100.0)], 24, PALE, true)
-	_txt(center.x, center.y + r + 68, note, 19, col, true)
+	# Optically & geometrically centered grade letter inside the ring (Galmuri11 cap height = 8/11)
+	var letter_size := 96
+	var letter_w := FONT.get_string_size(letter, HORIZONTAL_ALIGNMENT_LEFT, -1, letter_size).x
+	var letter_x := roundf(center.x - letter_w * 0.5)
+	var letter_y := roundf(center.y + letter_size * (4.0 / 11.0))
+	draw_string(FONT, Vector2(letter_x + 4.0, letter_y + 4.0), letter, HORIZONTAL_ALIGNMENT_LEFT, -1, letter_size, Color("070814"))
+	draw_string(FONT, Vector2(letter_x, letter_y), letter, HORIZONTAL_ALIGNMENT_LEFT, -1, letter_size, col)
+	# Intra-grade percentage & condition caption cleanly above the stats row
+	_txt(center.x, center.y + r + 36, "%s 등급  ·  %d%%" % [letter, roundi(target_prog * 100.0)], 23, PALE, true)
+	_txt(center.x, center.y + r + 62, note, 18, col, true)

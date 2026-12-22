@@ -10,6 +10,6 @@ counterplay_hint = "3초 추적 후 고정 십자 3연파 회피!"
 damage = 30
 telegraph_duration = 3.00
 active_duration = 1.42
-recover_duration = 1.05
+recover_duration = 1.50
 phase = 2
 radius = 235.0

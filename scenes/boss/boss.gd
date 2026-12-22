@@ -648,8 +648,12 @@ func _update_active_pattern(delta: float) -> void:
 				damage_player_requested.emit(current_pattern.damage, current_action_id, &"red_shift")
 		&"combo_slash", &"shadow_step", &"afterimage_rend", &"leap_slam":
 			if state_timer <= 0.000001 or melee == null:
+				var finished_leap := current_pattern.pattern_id == &"leap_slam"
 				melee = null
-				_enter_recover()
+				if finished_leap:
+					_enter_stunned(1.5, "도약 강타 후 경직 (1.5초)")
+				else:
+					_enter_recover()
 				return
 			var res := melee.advance_active(state_duration - state_timer, global_position, target_player.global_position, target_player.facing)
 			global_position = res["boss_pos"]
@@ -780,10 +784,10 @@ func _enter_recover() -> void:
 	var title := current_pattern.display_name if current_pattern != null else "회복"
 	_enter_state(State.RECOVER, rec, title + " 종료", "공격 틈!")
 
-func _enter_stunned() -> void:
+func _enter_stunned(duration: float = STUN_DURATION, title: String = "패링 성공! 보스 경직") -> void:
 	_clear_hazards()
-	_enter_state(State.STUNNED, STUN_DURATION, "패링 성공! 보스 경직", "좌클릭 기본 공격 찬스!")
-	stunned.emit(STUN_DURATION)
+	_enter_state(State.STUNNED, duration, title, "좌클릭 기본 공격 찬스!")
+	stunned.emit(duration)
 
 func _check_beam_hit() -> void:
 	if target_player == null or current_pattern == null:
