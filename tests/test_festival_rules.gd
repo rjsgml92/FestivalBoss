@@ -1,0 +1,261 @@
+extends SceneTree
+## Festival rules (docs/boss-plan-round3.md 2): hit grace, clock, freezes, booth modes, first
+## looks, the slow parry lesson, endings, flash budget, audio buses and the play log.
+
+const DT := 1.0 / 60.0
+const LOG := "user://test-plays.csv"
+var checks := 0
+var failures := 0
+var game: Node
+var boss: BossController
+var player: PlayerController
+var ran := false
+
+func check(ok: bool, label: String) -> void:
+	checks += 1
+	if not ok:
+		failures += 1
+		print("FAIL ", label)
+
+func step(frames: int) -> void:
+	for i in frames:
+		game._physics_process(DT)
+		boss._physics_process(DT)
+		player._physics_process(DT)
+
+func _initialize() -> void:
+	game = (load("res://arena.tscn") as PackedScene).instantiate()
+	root.add_child(game)
+
+func _process(_delta: float) -> bool:
+	if ran:
+		return true
+	ran = true
+	boss = game.boss
+	player = game.player
+	check(game.mode == game.FESTIVAL, "festival mode is the default")
+	check(game.log_path == "", "automated runs write no play log")
+	grace()
+	clock_and_freeze()
+	modes()
+	first_looks()
+	lesson()
+	endings()
+	flashes()
+	buses()
+	play_log()
+	print("Festival rule checks %d, failed %d" % [checks, failures])
+	quit(int(failures > 0))
+	return true
+
+func grace() -> void:
+	game.set_mode(2)
+	game.reset_round()
+	boss.set_active_enabled(false)
+	game._on_boss_damage_player_requested(30, 501, &"glasses_beam")
+	game._on_boss_damage_player_requested(30, 502, &"glasses_beam")
+	check(player.hp == 70 and game.hits == 1 and game.pattern_hits[&"glasses_beam"] == 1, "a second attack right after a hit does nothing")
+	step(game.FREEZE_HURT + 46)
+	check(player.is_invulnerable(), "still safe at 0.77 s")
+	step(4)
+	check(not player.is_invulnerable(), "vulnerable again after 0.8 s")
+	# Standing still in the night lab's error zones costs one hit; the AI room keeps them apart.
+	game.reset_round()
+	player.position = Vector2(960, 700)
+	boss.force_pattern_for_test(&"error_zone")
+	step(170)
+	check(player.hp == 75 and game.hits == 1, "three zones, one hit in phase 1")
+
+func clock_and_freeze() -> void:
+	game.reset_round()
+	player.position = boss.position + Vector2(0, 150)
+	step(1)
+	var expected := [0, 0, game.FREEZE_THIRD]
+	for i in 3:
+		player.trigger_test_attack(Vector2.UP)
+		check(game.freeze_ticks == expected[i], "freeze on hit %d" % (i + 1))
+		check(boss.flinch_ticks > 0, "the teacher's body reacts to hit %d" % (i + 1))
+	var left: float = game.session.remaining_time
+	var timer := boss.state_timer
+	step(3)
+	check(game.session.remaining_time == left and boss.state_timer == timer, "clock and teacher stop together")
+	step(1)
+	check(game.session.remaining_time < left and boss.state_timer < timer, "and start again together")
+	# A dash pressed during a freeze is kept, not lost.
+	player.hold(3)
+	player.held_presses[&"dodge"] = true
+	step(3)
+	check(player.state != PlayerController.State.DASH, "no dash inside the freeze")
+	step(1)
+	check(player.state == PlayerController.State.DASH and player.held_presses.is_empty(), "the held dash starts right after it")
+	game.reset_round()
+	boss.apply_damage(boss.PHASE_THRESHOLD, 5)
+	left = game.session.remaining_time
+	var ticks := 0
+	while boss.state == BossController.State.TRANSITION:
+		step(1)
+		ticks += 1
+	check(game.session.remaining_time == left, "the clock waits out the domain expansion")
+	check(absi(ticks - ceili(boss.TRANSITION_TIME * 60.0) - game.FREEZE_DOMAIN) <= 1, "the domain peak holds nine ticks")
+	step(30)
+	check(boss.state == BossController.State.IDLE, "0.6 s to breathe before the first AI attack")
+	step(10)
+	check(boss.state == BossController.State.TELEGRAPH, "then the attack is announced")
+
+func modes() -> void:
+	var taken := [18, 24, 30]
+	var dealt := [25, 20, 20]
+	for i in 3:
+		game.set_mode(i)
+		game.reset_round()
+		game._on_boss_damage_player_requested(30, 77, &"matrix_cross")
+		check(player.hp == 100 - taken[i], "damage taken in mode %d" % i)
+		boss.apply_damage(20, 78)
+		check(boss.hp == boss.MAX_HP - dealt[i], "damage dealt in mode %d" % i)
+	var f2 := InputEventKey.new()
+	f2.physical_keycode = KEY_F2
+	f2.pressed = true
+	game._unhandled_input(f2)
+	check(game.mode == 2, "no mode change inside a round")
+	game._set_paused(true)
+	game._unhandled_input(f2)
+	check(game.mode == 2, "nor while it is paused")
+	game.reset_round(true)
+	game._unhandled_input(f2)
+	check(game.mode == 0 and is_equal_approx(boss.damage_scale, 1.25), "F2 on the title changes the mode")
+
+func first_looks() -> void:
+	game.set_mode(1)
+	game.reset_round()
+	player.position = Vector2(300, 900)
+	var base: float = boss.patterns[0].telegraph_duration
+	boss._begin_next_pattern()
+	check(is_equal_approx(boss.state_duration, base * 1.4), "the first beam warning is 1.4 times longer")
+	for i in 4:
+		boss._begin_next_pattern()
+	check(boss.current_pattern.pattern_id == &"glasses_beam" and is_equal_approx(boss.state_duration, base), "the second one is not")
+	game.set_mode(2)
+	game.reset_round()
+	player.position = Vector2(300, 900)
+	boss._begin_next_pattern()
+	check(is_equal_approx(boss.state_duration, base), "challenge mode never stretches warnings")
+
+func volley(parry: bool) -> float:
+	player.rise_grace = 0.0
+	player.reset_for_round(boss.position + Vector2(0, 420))
+	boss.force_pattern_for_test(&"code_transmission")
+	boss._activate_current_pattern()
+	var speed: float = boss.code_projectiles[0].vel.length()
+	var predicted := -1
+	for i in 90:
+		var eta := boss.parry_contact_time()
+		if predicted < 0 and eta < INF:
+			predicted = i + roundi(eta / DT)
+		if parry and eta <= player.PARRY_WINDOW_DURATION and player.can_start_parry():
+			player.trigger_test_parry()
+		step(1)
+		if boss.volley_parried:
+			check(absi(i + 1 - predicted) <= 7, "the ring meets the packet at %d px/s" % speed)
+			break
+	step(90)
+	return speed
+
+func lesson() -> void:
+	game.set_mode(1)
+	game.reset_round()
+	check(volley(false) == 805.0 and volley(false) == 805.0, "two slow volleys")
+	check(is_equal_approx(volley(false), 1150.0), "then full speed")
+	game.reset_round()
+	var before := boss.hp
+	check(volley(true) == 805.0 and game.parries == 1, "a slow volley can be returned")
+	check(boss.hp <= before - boss.REFLECT_DAMAGE_NIGHT, "a night lab return deals 120")
+	check(is_equal_approx(volley(true), 1150.0), "one success ends the lesson")
+	game.set_mode(2)
+	game.reset_round()
+	check(is_equal_approx(volley(false), 1150.0), "no lesson in challenge mode")
+	# A return that breaks the first bar goes to the transition, not to a stun.
+	game.reset_round()
+	boss.apply_damage(boss.PHASE_THRESHOLD - 50, 9)
+	volley(true)
+	check(boss.phase == 2 and boss.hp == boss.PHASE_THRESHOLD and boss.state == BossController.State.TRANSITION, "a return can break the first bar")
+
+func endings() -> void:
+	game.reset_round()
+	game._on_boss_damage_player_requested(1000, 5, &"glasses_beam")
+	check(game.session.state == GameSession.State.DEFEAT and game.ending_left > 0.0, "the fall comes before the results")
+	step(40)
+	check(player.down_phase() == 3 and not game.ending_stamped(), "the student lies flat, then the stamp")
+	step(10)
+	check(game.ending_stamped(), "stamped at 0.8 s")
+	step(80)
+	check(game.ending_left == 0.0 and game.hud.cut_percent() == 0, "results after two seconds")
+	game.reset_round()
+	check(player.state == PlayerController.State.MOVE and player.down_phase() == -1, "standing again on retry")
+	boss.apply_damage(1280, 6)
+	check(game.hud.cut_percent() == 40, "progress matches the bar on screen, not the hidden total")
+	boss.apply_damage(boss.PHASE_THRESHOLD, 7)
+	while boss.state == BossController.State.TRANSITION:
+		step(1)
+	boss.apply_damage(boss.PHASE_THRESHOLD, 8)
+	check(game.session.state == GameSession.State.VICTORY and game.hud.cut_percent() == 100, "victory")
+	step(29)
+	check(boss.defeat_age == 0.0, "the kill stops everything for 30 ticks")
+	step(48)
+	check(boss.defeat_age > 0.35 and boss.defeat_age < 0.45, "then 0.8 s at half speed")
+	step(120)
+	check(game.ending_left == 0.0, "results after 3.2 s")
+
+func flashes() -> void:
+	var fx: Node = game.stage.fx
+	game.stage.time = 100.0
+	fx.flash_log.clear()
+	var shown := 0
+	for i in 20:
+		game.stage.time += 0.1
+		shown += int(fx.screen_flash(0.2))
+	check(shown == 4, "at most two ordinary flashes a second (%d in 2 s)" % shown)
+	game.stage.cut_frames = 0
+	check(fx.screen_flash(0.4, 2) and game.stage.cut_frames == 2, "a big moment still gets its white frames")
+	game.stage.time += 5.0
+	game.hud.menu.calm = true
+	game.refresh_comfort()
+	game.stage.cut_frames = 0
+	fx.flash = 0.0
+	fx.screen_flash(0.5, 2)
+	check(game.stage.cut_frames == 0 and is_equal_approx(fx.flash, 0.15), "reduced flashing: no white frames, 0.3 strength")
+	game.stage.shake = 0.0
+	fx.kick(1.0)
+	check(is_equal_approx(game.stage.shake, 0.5) and player.steady_grace, "and half the shake, no blinking")
+	game.hud.menu.calm = false
+	game.refresh_comfort()
+
+func buses() -> void:
+	var music := AudioServer.get_bus_index(&"Music")
+	var sfx := AudioServer.get_bus_index(&"SFX")
+	check(music > 0 and sfx > 0, "music and effects buses exist")
+	check(AudioServer.get_bus_effect_count(0) == 1 and AudioServer.get_bus_effect(0, 0) is AudioEffectHardLimiter, "limiter on the master")
+	check(is_equal_approx((AudioServer.get_bus_effect(0, 0) as AudioEffectHardLimiter).ceiling_db, -1.0), "ceiling at -1 dB")
+	for track in [game.night_music, game.phase_music, game.final_music]:
+		check(track.bus == &"Music", "songs on the music bus")
+	check(game.cue_players[&"parry"].bus == &"SFX", "cues on the effects bus")
+
+func play_log() -> void:
+	if FileAccess.file_exists(LOG):
+		DirAccess.remove_absolute(ProjectSettings.globalize_path(LOG))
+	game.log_path = LOG
+	game.set_mode(1)
+	for i in 2:
+		game.reset_round()
+		game._on_boss_damage_player_requested(25, 5, &"mic_shockwave")
+		player.rise_grace = 0.0
+		game._on_boss_damage_player_requested(1000, 6, &"glasses_beam")
+	game.log_path = ""
+	var file := FileAccess.open(LOG, FileAccess.READ)
+	var head := file.get_csv_line()
+	var row := file.get_csv_line()
+	var second := file.get_csv_line()
+	check(head.size() == 19 and row.size() == 19 and second.size() == 19, "one header, one line per round")
+	check(row[1] == "축제" and row[2] == "패배" and row[9] == "2" and row[10] == "안경 빔", "mode, result, hits and cause of the last hit")
+	check(row[head.find("피격: 마이크 음파")] == "1" and row[head.find("피격: 안경 빔")] == "1", "hits per pattern")
+	file.close()
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(LOG))

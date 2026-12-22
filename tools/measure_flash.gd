@@ -1,0 +1,96 @@
+extends SceneTree
+## Photosensitivity probe (docs/boss-plan-round3.md 4.11): plays the brightest moments on
+## screen, samples the finished picture every frame and counts general flashes the WCAG 2.3.1
+## way: opposing swings of relative luminance of at least 0.1 with the darker side under 0.8,
+## over at least a quarter of the picture's cells. Run windowed. Pass --calm for reduced flashing.
+const CELLS := Vector2i(32, 18)
+var game: Node
+
+func _initialize() -> void:
+	run.call_deferred()
+
+func sample() -> PackedFloat32Array:
+	var img := root.get_texture().get_image()
+	img.resize(CELLS.x, CELLS.y, Image.INTERPOLATE_TRILINEAR if img.has_mipmaps() else Image.INTERPOLATE_BILINEAR)
+	var out := PackedFloat32Array()
+	for y in CELLS.y:
+		for x in CELLS.x:
+			out.append(img.get_pixel(x, y).srgb_to_linear().get_luminance())
+	return out
+
+## Most flashes in any second: per cell, count opposing swings; a flash is a pair of them.
+func worst(frames: Array, times: PackedFloat64Array) -> int:
+	var swings: Array[PackedFloat64Array] = []
+	for c in CELLS.x * CELLS.y:
+		var turns := PackedFloat64Array()
+		var low: float = frames[0][c]
+		var high := low
+		var heading := 0
+		for i in frames.size():
+			var v: float = frames[i][c]
+			low = minf(low, v)
+			high = maxf(high, v)
+			if heading <= 0 and v - low >= 0.1 and low < 0.8:
+				turns.append(times[i]); heading = 1; high = v; low = v
+			elif heading >= 0 and high - v >= 0.1 and v < 0.8:
+				turns.append(times[i]); heading = -1; high = v; low = v
+			elif heading > 0: low = v if v >= high else low
+			elif heading < 0: high = v if v <= low else high
+		swings.append(turns)
+	var best := 0
+	for start in times:
+		var counts: Array[int] = []
+		for turns in swings:
+			var n := 0
+			for t in turns:
+				if t >= start and t < start + 1.0:
+					n += 1
+			counts.append(n / 2)
+		counts.sort()
+		best = maxi(best, counts[counts.size() * 3 / 4])
+	return best
+
+func watch(label: String, seconds: float, each: Callable = Callable()) -> void:
+	var frames: Array = []
+	var times := PackedFloat64Array()
+	var begin := Time.get_ticks_usec()
+	while Time.get_ticks_usec() - begin < seconds * 1000000.0:
+		await RenderingServer.frame_post_draw
+		frames.append(sample())
+		times.append((Time.get_ticks_usec() - begin) / 1000000.0)
+		if each.is_valid():
+			each.call()
+		await process_frame
+	print("%-22s frames=%d  flashes in the worst second=%d  (limit 3)" % [label, frames.size(), worst(frames, times)])
+
+func run() -> void:
+	change_scene_to_file("res://arena.tscn")
+	await scene_changed
+	game = current_scene
+	game.pause_on_focus_loss = false
+	game.set_mode(2)
+	if OS.get_cmdline_user_args().has("--calm"):
+		game.hud.menu.calm = true
+		game.refresh_comfort()
+	for i in 60:
+		await process_frame
+	game.start_requested = true
+	await watch("opening", 7.0)
+	game.reset_round()
+	var player: PlayerController = game.player
+	for p in [&"glasses_beam", &"error_zone", &"mic_shockwave", &"red_compile"]:
+		game.reset_round()
+		game.boss.force_pattern_for_test(p)
+		await watch(String(p), 2.2)
+	game.reset_round()
+	player.position = game.boss.position + Vector2(0, 170)
+	await watch("attack combo", 3.0, func(): if player.attack_cooldown_timer <= 0.0 and player.state == PlayerController.State.MOVE: player.trigger_test_attack(Vector2.UP))
+	game.boss.apply_damage(game.boss.MAX_HP, 90001)
+	await watch("domain expansion", 6.2)
+	for p in [&"matrix_cross", &"red_shift", &"data_drop", &"glasses_beam"]:
+		player.restore(100)
+		game.boss.force_pattern_for_test(p)
+		await watch("AI room " + p, 2.4)
+	game.boss.apply_damage(game.boss.MAX_HP, 90002)
+	await watch("kill", 3.4)
+	quit(0)

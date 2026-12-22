@@ -34,7 +34,12 @@ var beam_lights: Array[OmniLight3D] = []
 var eye_light: OmniLight3D
 var wall_hit: GPUParticles3D
 var motes: GPUParticles3D
+const FLASH_BUDGET := 3
 var flash := 0.0
+var flash_log: Array[float] = []
+## "섬광 줄이기" in the settings.
+var calm := false
+var ripple := 0.05
 var danger := 0.0
 var dim := 0.0
 var boss_red := 0.0
@@ -255,14 +260,42 @@ func puff(pos: Vector3, count_scale: float = 1.0) -> void:
 	p.restart()
 
 func kick(amount: float) -> void:
-	stage.kick(amount)
+	stage.kick(amount * (0.5 if calm else 1.0))
+
+## Every full-screen flash goes through here. At most FLASH_BUDGET start within any second
+## (WCAG 2.3.1); the last one is kept for the big moments. Returns whether it was shown.
+## Only the big moments (white > 0: FIX, the domain wave, the kill) get full white frames.
+func screen_flash(amount: float, white: int = 0) -> bool:
+	var now: float = stage.time
+	while not flash_log.is_empty() and now - flash_log[0] >= 1.0:
+		flash_log.remove_at(0)
+	# Two calls for one event are one flash.
+	var same := not flash_log.is_empty() and now - flash_log[-1] < 0.05
+	if not same:
+		if flash_log.size() >= (FLASH_BUDGET if white > 0 else FLASH_BUDGET - 1):
+			return false
+		flash_log.append(now)
+	flash = maxf(flash, amount * (0.3 if calm else 1.0))
+	if white > 0 and not calm:
+		stage.cut_flash(white)
+	return true
+
+## The kill: everything stops on a white frame, then the stamp lands (arena ending clock).
+func final_blow() -> void:
+	screen_flash(0.5, 2)
+	kick(1.2)
+	var pos := at(boss.get_body_center(), boss.position.y)
+	burst(pos, WHITE, true)
+	burst(pos, MINT, true)
+	light(pos, WHITE, 14.0, 9.0, 0.9)
+	boss_white = 1.0
 
 func _on_boss_state(new_state: int, _name: String, _hint: String) -> void:
 	var id := boss.current_pattern.pattern_id if boss.current_pattern else &""
 	if id == &"glasses_beam":
 		var eyes := at(boss.get_glasses_pos(), boss.position.y)
 		if new_state == BossController.State.ACTIVE:
-			flash = maxf(flash, 0.32)
+			screen_flash(0.32)
 			kick(0.75)
 			burst(eyes, HOT, true)
 			light(eyes, WHITE, 9.0, 6.0, 0.18)
@@ -282,7 +315,7 @@ func _on_attack_cue(cue: StringName) -> void:
 			kick(0.25)
 		&"boss_mic_impact":
 			kick(0.7)
-			flash = maxf(flash, 0.12)
+			screen_flash(0.12)
 			light(stage.to_3d(foot, 0.4), Color(1, 0.3, 0.5), 8.0, 7.0, 0.4)
 			burst(stage.to_3d(foot, 0.1), Color(1, 0.5, 0.7), true, Vector3.UP, 85.0)
 			for i in 4:
@@ -295,7 +328,7 @@ func _on_attack_cue(cue: StringName) -> void:
 				puff(stage.to_3d(p, 0.1), 0.5)
 		&"boss_cross_ignite":
 			kick(0.6)
-			flash = maxf(flash, 0.18)
+			screen_flash(0.18)
 			for lane in boss.cross_lanes:
 				light(stage.to_3d(lane.get_center(), 0.6), RED, 6.0, 5.0, 0.45)
 		&"boss_error_ignite":
@@ -312,7 +345,7 @@ func _on_attack_cue(cue: StringName) -> void:
 			light(at(boss.get_body_center(), foot.y), RED, 4.0, 3.5, 0.2)
 		&"boss_reflect_arrival":
 			kick(0.8)
-			flash = maxf(flash, 0.2)
+			screen_flash(0.2)
 			burst(at(boss.get_body_center(), foot.y), GOLD, true)
 			light(at(boss.get_body_center(), foot.y), GOLD, 9.0, 5.0, 0.5)
 			boss_white = 1.0
@@ -322,7 +355,7 @@ func _on_cut() -> void:
 		return
 	var p := boss.rush.finish
 	kick(0.85)
-	flash = maxf(flash, 0.14)
+	screen_flash(0.14)
 	light(stage.to_3d(p + boss.rush.facing * 140.0, 0.6), Color(1, 0.2, 0.3), 9.0, 5.5, 0.35)
 	var f: Vector2 = boss.rush.facing
 	burst(stage.to_3d(p + f * 90.0, 0.5), HOT, true, Vector3(f.x, 0.3, f.y), 55.0)
@@ -340,7 +373,7 @@ func _on_reflected() -> void:
 	pass
 
 func _on_fix(from: Vector2, _amount: int) -> void:
-	flash = maxf(flash, 0.35)
+	screen_flash(0.35, 1)
 	kick(1.0)
 	var target := at(boss.get_body_center(), boss.position.y)
 	light(stage.to_3d(from, 0.5), MINT, 10.0, 6.0, 0.7)
@@ -378,7 +411,7 @@ func _on_hit_floor(p: Vector2) -> void:
 
 func _on_parry(world_pos: Vector2) -> void:
 	var pos := at(world_pos, player.position.y)
-	flash = maxf(flash, 0.22)
+	screen_flash(0.22)
 	kick(0.45)
 	burst(pos, GOLD, true)
 	light(pos, GOLD, 9.0, 4.5, 0.4)
@@ -403,6 +436,8 @@ func _process(delta: float) -> void:
 			l.light_energy = slot.energy * k * k
 			if slot.life <= 0.0:
 				l.visible = false
+	# Fast shimmer stays within 5% (3 Hz and up is where flicker becomes a hazard).
+	ripple = 0.0 if calm else 0.05
 	_intro_beats()
 	var domain_dim := _domain(delta)
 	var lens := boss.current_pattern != null and boss.current_pattern.pattern_id == &"glasses_beam"
@@ -412,7 +447,7 @@ func _process(delta: float) -> void:
 	var eyes := at(boss.get_glasses_pos(), boss.position.y)
 	eye_light.visible = charge > 0.0
 	eye_light.position = eyes + SHEAR * Vector3(0, -0.1, 0.5)
-	eye_light.light_energy = (0.5 + charge * charge * 4.0) * (1.0 + 0.25 * sin(stage.time * 40.0)) if charging else 5.0
+	eye_light.light_energy = (0.5 + charge * charge * 4.0) * (1.0 + ripple * sin(stage.time * 40.0)) if charging else 5.0
 	if domain_seen < 0.0:
 		motes.emitting = charging and charge < 0.92
 		motes.position = eyes
@@ -429,7 +464,7 @@ func _process(delta: float) -> void:
 			var t := lerpf(90.0, reach, (i + 0.5) / beam_lights.size())
 			var q := origin + dir * t
 			b.position = stage.to_3d(q + Vector2(0, 30), 0.5)
-			b.light_energy = 2.6 * (0.8 + 0.3 * sin(stage.time * 47.0 + i * 1.7))
+			b.light_energy = 2.6 * (0.95 + ripple * sin(stage.time * 47.0 + i * 1.7))
 	wall_hit.emitting = firing
 	if firing:
 		var end_q := origin + dir * reach
@@ -446,7 +481,7 @@ func _process(delta: float) -> void:
 	player_white = move_toward(player_white, 0.0, delta * 6.0)
 	boss_white = move_toward(boss_white, 0.0, delta * 8.0)
 	stage.grade.set_shader_parameter("flash", flash * flash)
-	stage.grade.set_shader_parameter("danger", danger)
+	stage.grade.set_shader_parameter("danger", danger * (0.5 if calm else 1.0))
 	stage.room["dim"] = dim
 	_tint(boss, Color(1, 1, 1).lerp(Color(1.25, 0.55, 0.6), boss_red * 0.7), Color("ff3050").lerp(Color("8ff0ff"), 1.0 - boss_red), boss_white)
 	var impact := player.down_phase() == 0 and player.down_time < 0.034
@@ -474,7 +509,7 @@ func _domain(delta: float) -> float:
 	var body := at(boss.get_body_center(), boss.position.y)
 	var head := boss.position + Vector2(0, -100)
 	if domain_seen < 0.0 and t < 0.5:
-		flash = maxf(flash, 0.3)
+		screen_flash(0.3)
 		kick(1.0)
 		burst(body, WHITE, true)
 		burst(body, MINT, true)
@@ -487,7 +522,7 @@ func _domain(delta: float) -> float:
 	var gather := smoothstep(2.52, 3.87, t) * (1.0 - smoothstep(pulse, pulse + 0.1, t))
 	core_light.visible = gather > 0.0
 	core_light.position = body + SHEAR * Vector3(0, 0.1, 0.5)
-	core_light.light_energy = gather * gather * 14.0 * (1.0 + 0.2 * sin(stage.time * 30.0))
+	core_light.light_energy = gather * gather * 14.0 * (1.0 + ripple * sin(stage.time * 30.0))
 	core_light.omni_range = 2.0 + gather * 5.0
 	var pm: ParticleProcessMaterial = motes.process_material
 	pm.emission_sphere_radius = 3.2
@@ -506,10 +541,9 @@ func _domain(delta: float) -> float:
 		stage.cine = Vector3.ZERO
 	for cut in [2.52, 3.3]:
 		if domain_seen < cut and t >= cut:
-			stage.cut_flash(2)
+			screen_flash(0.3)
 	if domain_seen < pulse and t >= pulse:
-		stage.cut_flash(3)
-		flash = maxf(flash, 0.45)
+		screen_flash(0.45, 3)
 		danger = 1.0
 		kick(1.5)
 		burst(body, RED, true)
@@ -544,10 +578,9 @@ func _intro_beats() -> void:
 		light(eyes + Vector3(0, 0, 0.4), WHITE, 5.0, 2.5, 0.25)
 		boss_white = 0.6
 	if intro_seen < 1.9 and age >= 1.9:
-		stage.cut_flash(2)
+		screen_flash(0.3)
 	if intro_seen < 3.2 and age >= 3.2:
-		stage.cut_flash(2)
-		flash = maxf(flash, 0.25)
+		screen_flash(0.35)
 		kick(0.9)
 		light(at(boss.get_body_center(), boss.position.y) + Vector3(0, 0, 0.6), RED, 10.0, 7.0, 0.8)
 		burst(at(boss.get_body_center(), boss.position.y), RED, true)

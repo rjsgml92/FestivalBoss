@@ -21,6 +21,7 @@ func run() -> void:
 	change_scene_to_file("res://arena.tscn")
 	await scene_changed
 	game = current_scene
+	game.set_mode(2)
 	player = game.player
 	boss = game.boss
 	game.reset_round()

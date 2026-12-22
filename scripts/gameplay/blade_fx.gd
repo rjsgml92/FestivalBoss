@@ -235,7 +235,8 @@ static func teacher_arm(c: CanvasItem,body: Vector2,rush: RedShift,live: bool,t:
 static func laser(c: CanvasItem,o: Vector2,v: Vector2,len: float,r: float,t: float) -> void:
 	var side := v.orthogonal()
 	var end := o+v*len
-	var swell := 0.5 + 0.5*sin(t*TAU*6)
+	# One slow swell per shot: faster pumping of a wide red beam would strobe.
+	var swell := 0.5 + 0.5*sin(t*TAU)
 	for i in 5:
 		var w := r*(5.4-i*0.46)+12*swell
 		c.draw_line(o+v*32,end,Color("ff3150",(0.035+0.022*swell)),w)

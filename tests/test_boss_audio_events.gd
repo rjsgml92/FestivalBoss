@@ -42,6 +42,7 @@ func run() -> void:
 	change_scene_to_file("res://arena.tscn")
 	await scene_changed
 	game = current_scene
+	game.set_mode(2)
 	boss = game.boss
 	boss.attack_sound.connect(track)
 	boss.cut_started.connect(func(): track(&"cut"))

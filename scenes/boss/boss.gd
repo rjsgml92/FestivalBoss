@@ -81,6 +81,12 @@ const CODE_SPEED: float = 1150.0
 const CODE_REFLECT_SPEED: float = 1750.0
 const CODE_RADIUS: float = 28.0
 const REFLECT_DAMAGE := 140
+const REFLECT_DAMAGE_NIGHT := 120
+## The first gold volleys of a round fly slower until one is returned (booth modes only).
+const LESSON_SPEED := 805.0
+const LESSON_VOLLEYS := 2
+## Pause after the domain expansion before the first AI attack is announced.
+const OVERRIDE_BREATHER := 0.6
 
 # Pattern 3: Error Zone (1920x1080 grid = 19x10 tiles of 96px, 3 predictive 5x5 squares)
 const GRID_ORIGIN := Vector2(48.0, 48.0)
@@ -129,7 +135,21 @@ var hit_action_ids: Dictionary = {}
 var close_range_time: float = 0.0
 var last_was_mic_wave: bool = false
 var mic_knockback_applied: bool = false
-var hold_left := 0.0
+## Physics ticks left of an impact freeze, and of the body rattling from a hit.
+var hold_ticks := 0
+var flinch_ticks := 0
+var defeat_age := 0.0
+## Booth difficulty, set by the arena: damage dealt to the teacher, how much longer the first
+## warning of each pattern lasts, and whether the slow parry lesson is on.
+var damage_scale := 1.0
+var first_look := 1.0
+var parry_lesson := false
+var seen_patterns: Dictionary = {}
+## Stretch of the warning being shown now (1 once the pattern has been seen).
+var look_scale := 1.0
+var code_speed := CODE_SPEED
+var lesson_volleys := 0
+var lesson_done := false
 
 # Pattern 1: AI Glasses Beam
 var beam_sweep_dir: int = 1 # 1: left->right, -1: right->left
@@ -220,7 +240,14 @@ func reset_for_round(spawn_pos: Vector2) -> void:
 	close_range_time = 0.0
 	last_was_mic_wave = false
 	mic_knockback_applied = false
-	hold_left = 0.0
+	hold_ticks = 0
+	flinch_ticks = 0
+	defeat_age = 0.0
+	seen_patterns.clear()
+	look_scale = 1.0
+	code_speed = CODE_SPEED
+	lesson_volleys = 0
+	lesson_done = false
 	rng.seed = 20261218
 	_clear_hazards()
 	_enter_state(State.IDLE, INITIAL_IDLE_DURATION, "도전 시작", "보스에게 접근하세요")
@@ -283,12 +310,18 @@ func is_player_within_mic_range() -> bool:
 
 func _physics_process(delta: float) -> void:
 	hurt_flash_timer = maxf(0.0, hurt_flash_timer - delta)
+	flinch_ticks = maxi(0, flinch_ticks - 1)
+	if state == State.DEFEATED:
+		if hold_ticks > 0:
+			hold_ticks -= 1
+		else:
+			defeat_age += delta
 	if state == State.DEFEATED or not active_enabled:
 		queue_redraw()
 		return
 	# Hitstop: the whole teacher, timers included, holds still for the impact frames.
-	if hold_left > 0.0:
-		hold_left -= delta
+	if hold_ticks > 0:
+		hold_ticks -= 1
 		queue_redraw()
 		return
 
@@ -296,7 +329,7 @@ func _physics_process(delta: float) -> void:
 	if state == State.TRANSITION:
 		state_timer -= delta
 		if state_timer <= 0.0:
-			_begin_next_pattern()
+			_enter_state(State.IDLE, OVERRIDE_BREATHER, "OVERRIDE", "곧 공격이 시작된다")
 		queue_redraw()
 		return
 
@@ -348,6 +381,7 @@ func _begin_next_pattern() -> void:
 	current_pattern = sequence[pattern_index]
 	pattern_index = (pattern_index + 1) % sequence.size()
 	current_action_id += 1
+	_look()
 
 	match current_pattern.pattern_id:
 		&"red_shift":
@@ -379,7 +413,7 @@ func _begin_next_pattern() -> void:
 					drop_points.append(p)
 		&"error_zone":
 			_setup_error_zone_sequence()
-			var total_dur := current_pattern.telegraph_duration + current_pattern.active_duration + ERROR_ZONE_SPAWN_INTERVAL * float(ERROR_ZONE_COUNT) + 0.5
+			var total_dur := telegraph_time() + current_pattern.active_duration + ERROR_ZONE_SPAWN_INTERVAL * float(ERROR_ZONE_COUNT) + 0.5
 			_enter_state(
 				State.ACTIVE,
 				total_dur,
@@ -388,8 +422,17 @@ func _begin_next_pattern() -> void:
 			)
 
 			return
-	_enter_state(State.TELEGRAPH, current_pattern.telegraph_duration,
+	_enter_state(State.TELEGRAPH, telegraph_time(),
 			current_pattern.display_name, current_pattern.counterplay_hint)
+
+## The first warning of each pattern in a round is stretched so newcomers can read it.
+func _look() -> void:
+	var id := current_pattern.pattern_id
+	look_scale = 1.0 if seen_patterns.has(id) else first_look
+	seen_patterns[id] = true
+
+func telegraph_time() -> float:
+	return current_pattern.telegraph_duration * look_scale
 
 func _start_mic_shockwave() -> void:
 	_clear_hazards()
@@ -397,9 +440,10 @@ func _start_mic_shockwave() -> void:
 	close_range_time = 0.0
 	current_pattern = mic_pattern
 	current_action_id += 1
+	_look()
 	_enter_state(
 		State.TELEGRAPH,
-		current_pattern.telegraph_duration,
+		telegraph_time(),
 		current_pattern.display_name,
 		current_pattern.counterplay_hint
 	)
@@ -421,6 +465,13 @@ func _setup_code_transmission_telegraph() -> void:
 	var aim_pos := target_player.get_body_center() if target_player != null else Vector2(960.0, 780.0)
 	var delta_vec := aim_pos - get_glasses_pos()
 	code_aim_dir = delta_vec.normalized() if delta_vec.length_squared() > 1.0 else Vector2.DOWN
+	code_speed = CODE_SPEED
+	if parry_lesson and not lesson_done and lesson_volleys < LESSON_VOLLEYS:
+		lesson_volleys += 1
+		code_speed = LESSON_SPEED
+
+func teaching_parry() -> bool:
+	return code_speed < CODE_SPEED and not lesson_done
 
 func _setup_error_zone_sequence() -> void:
 	error_zones.clear()
@@ -461,8 +512,10 @@ func _spawn_one_error_zone_at_player() -> void:
 				GRID_TILE_SIZE
 			))
 
-	current_action_id += 1
-	var tele := current_pattern.telegraph_duration if current_pattern != null else 0.62
+	# In the night lab the three zones are one attack: standing still costs one hit, not three.
+	if phase == 2 or error_zones_spawned_this_pattern == 1:
+		current_action_id += 1
+	var tele := telegraph_time() if current_pattern != null else 0.62
 	var act := current_pattern.active_duration if current_pattern != null else 0.35
 	error_zones.append({
 		"rects": rects,
@@ -506,7 +559,7 @@ func parry_contact_time() -> float:
 			return INF
 		for dir in _get_code_fan_directions():
 			sources.append(get_glasses_pos())
-			steps.append(dir * CODE_SPEED * tick)
+			steps.append(dir * code_speed * tick)
 	elif state == State.ACTIVE:
 		for shot in code_projectiles:
 			sources.append(shot.pos)
@@ -543,7 +596,7 @@ func _activate_current_pattern() -> void:
 			for dir in _get_code_fan_directions():
 				code_projectiles.append({
 					"pos": origin,
-					"vel": dir * CODE_SPEED,
+					"vel": dir * code_speed,
 					"reflected": false,
 				})
 		&"error_zone":
@@ -703,9 +756,21 @@ func _collect_fix() -> void:
 		_enter_stunned()
 	fix_applied.emit(start, before - hp)
 
-## Freeze for an impact (hitstop), without touching any timer.
-func hold(seconds: float) -> void:
-	hold_left = maxf(hold_left, seconds)
+## Freeze for an impact (hitstop) for some physics ticks, without touching any timer.
+func hold(ticks: int) -> void:
+	hold_ticks = maxi(hold_ticks, ticks)
+	flinch(ticks)
+
+## Rattle the body one sprite pixel either way; the fight keeps running.
+func flinch(ticks: int) -> void:
+	flinch_ticks = maxi(flinch_ticks, ticks)
+
+## What a listed damage value takes off in the current booth mode.
+func dealt(amount: int) -> int:
+	return roundi(amount * damage_scale)
+
+func reflect_damage() -> int:
+	return REFLECT_DAMAGE if phase == 2 else REFLECT_DAMAGE_NIGHT
 
 ## A knocked-down student gets DOWN_BREATHER after control returns before any attack lands.
 func _student_needs_room() -> bool:
@@ -762,9 +827,9 @@ func _update_code_projectiles(delta: float) -> void:
 				attack_sound.emit(&"boss_reflect_arrival")
 				if phase == 2:
 					reflected_hit.emit()
-					apply_damage(REFLECT_DAMAGE,-1)
-					if state == State.DEFEATED:
-						return
+				apply_damage(reflect_damage(),-1)
+				if state in [State.DEFEATED, State.TRANSITION]:
+					return
 				_enter_stunned()
 				return
 			continue
@@ -783,6 +848,7 @@ func _update_code_projectiles(delta: float) -> void:
 				state_timer = maxf(state_timer, 1.8)
 				if not volley_parried:
 					volley_parried = true
+					lesson_done = true
 					target_player.on_parry_success()
 					code_parried.emit(pos)
 				# One volley has one outcome. Only the returning packet remains dangerous to the boss.
@@ -842,12 +908,13 @@ func _check_mic_shockwave_hit() -> void:
 		return
 	var boss_center := get_body_center()
 	if target_player.global_position.distance_to(boss_center) <= MIC_AOE_RADIUS:
-		damage_player_requested.emit(current_pattern.damage, current_action_id, &"mic_shockwave")
+		# Push first: the hit itself starts the invulnerable grace.
 		if not mic_knockback_applied and not target_player.is_invulnerable():
 			mic_knockback_applied = true
 			var away := target_player.global_position - global_position
 			var dir := away.normalized() if away.length_squared() > 1.0 else Vector2.DOWN
 			target_player.apply_knockback(dir * MIC_KNOCKBACK_SPEED)
+		damage_player_requested.emit(current_pattern.damage, current_action_id, &"mic_shockwave")
 
 func check_player_melee_hit(action_id: int, origin: Vector2, direction: Vector2, attack_range: float, half_angle_rad: float, damage: int) -> bool:
 	if state == State.DEFEATED:
@@ -875,6 +942,7 @@ func apply_damage(amount: int, action_id: int, key_hit: bool = false) -> bool:
 		hit_action_ids[action_id] = true
 	# A collected key keeps its full value when crossing the phase boundary.
 	var floor_hp := PHASE_THRESHOLD if phase == 1 and not key_hit else 0
+	amount = dealt(amount)
 	hp = clampi(hp - amount, floor_hp, MAX_HP)
 	hurt_flash_timer = 0.14
 	hp_changed.emit(hp, MAX_HP)
@@ -953,6 +1021,9 @@ func _draw() -> void:
 			&"glasses_beam": frame = 2
 			&"red_compile": frame = 6 + int(anim_time * 10.0) % 2 if state == State.TELEGRAPH else 5
 			_: frame = 5
+	var rattle := 0.0
+	if flinch_ticks > 0:
+		rattle = 3.0 if flinch_ticks % 2 == 0 else -3.0
 	var tint := Color("ff9d94") if hurt_flash_timer > 0 else Color.WHITE
 	if covers_player():
 		tint.a = 0.38
@@ -993,8 +1064,13 @@ func _draw() -> void:
 		BladeFX.glint(self,Vector2(22,-105),Vector2.RIGHT,18,SignalFX.RED,tint.a)
 		draw_rect(Rect2(-12,-94,27,16),Color("ffe6d9"))
 		draw_line(Vector2(-11,-86),Vector2(9,-86),Color("9d4053"),4)
-	else:
+	elif state == State.DEFEATED:
+		# After the final freeze the teacher sags to one side, in whole sprite pixels.
+		var sag := smoothstep(0.05, 0.6, defeat_age)
+		draw_set_transform(Vector2(rattle, snappedf(24.0 * sag, 3.0)), -0.20 * sag, Vector2(1.0, 1.0 - 0.12 * sag))
 		draw_texture_rect_region(SHEET, Rect2(-96,-180,192,192), Rect2(frame*64,0,64,64), tint)
+	else:
+		draw_texture_rect_region(SHEET, Rect2(-96+rattle,-180,192,192), Rect2(frame*64,0,64,64), tint)
 	draw_set_transform(Vector2.ZERO)
 	if state == State.STUNNED:
 		draw_rect(Rect2(-75,-191,150,16), Color("120f29"))

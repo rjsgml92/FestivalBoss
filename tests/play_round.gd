@@ -40,6 +40,11 @@ func tick() -> void:
 	Input.flush_buffered_events()
 	await physics_frame
 
+## The fall or the kill, the stamp, then the results.
+func see_ending() -> void:
+	while game.ending_left > 0.0:
+		await tick()
+
 func tap(action: StringName) -> void:
 	press(action,true)
 	await tick()
@@ -50,6 +55,7 @@ func play() -> void:
 	change_scene_to_file("res://arena.tscn")
 	await scene_changed
 	game = current_scene
+	game.set_mode(2)
 	game.pause_on_focus_loss = false
 	boss = game.boss
 	player = game.player
@@ -159,8 +165,7 @@ func play() -> void:
 	print("FIX collected=",game.fixes)
 	check(game.fixes>0,"walked to an actual key")
 	check(game.session.state==GameSession.State.VICTORY,"won with mapped inputs")
-	while game.burst_left > 0.12:
-		await tick()
+	await see_ending()
 	if demo:
 		for i in 165:
 			await tick()
@@ -227,6 +232,7 @@ func test_controls() -> void:
 			break
 		await tick()
 	check(game.session.state==GameSession.State.DEFEAT,"unprotected player loses")
+	await see_ending()
 	print("No defense: hp=",player.hp," hits=",game.hits," t=",game.session.get_elapsed_time())
 	await tap(&"return_to_title")
 	check(game.session.state == GameSession.State.READY and game.hits == 0, "result to title for next visitor")
@@ -235,6 +241,7 @@ func test_controls() -> void:
 		if not game.session.is_playing():
 			break
 		await tick()
+	await see_ending()
 	check(game.session.state == GameSession.State.DEFEAT, "second defeat")
 	await click_at(game.hud.RETRY_BUTTON.get_center())
 	check(game.session.is_playing() and player.next_attack_action_id == 1000, "click retry")
@@ -242,6 +249,7 @@ func test_controls() -> void:
 		if not game.session.is_playing():
 			break
 		await tick()
+	await see_ending()
 	check(game.session.state == GameSession.State.DEFEAT, "third defeat")
 	press(&"attack",true)
 	await tick()

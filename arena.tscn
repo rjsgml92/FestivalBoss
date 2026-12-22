@@ -27,13 +27,16 @@ script = ExtResource("2")
 
 [node name="NightMusic" type="AudioStreamPlayer" parent="."]
 stream = ExtResource("8")
+bus = &"Music"
 
 [node name="PhaseMusic" type="AudioStreamPlayer" parent="."]
 stream = ExtResource("12")
+bus = &"Music"
 volume_db = -80.0
 
 [node name="FinalMusic" type="AudioStreamPlayer" parent="."]
 stream = ExtResource("11")
+bus = &"Music"
 volume_db = -80.0
 
 [node name="NightLab" type="Sprite2D" parent="."]

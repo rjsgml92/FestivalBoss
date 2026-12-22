@@ -91,6 +91,29 @@ const PRIORITY_CUES := [&"parry",&"student_hit_heavy",&"warning",&"lock_on",&"fi
 var fx_duck_remaining := 0.0
 const MUSIC_SILENT_DB := -80.0
 const PARRY_HEAL := 12
+## Hitstop in physics ticks, for the student, the teacher, the attacks and the clock alike.
+const FREEZE_THIRD := 3
+const FREEZE_HURT := 4
+const FREEZE_PARRY := 8
+const FREEZE_FIX := 12
+const FREEZE_DOMAIN := 9
+## The kill: a full stop, then every other tick, then the stamp and the results.
+const KILL_STOP := 0.5
+const KILL_SLOW := 0.8
+const WIN_STAMP := 1.7
+const WIN_ENDING := 3.2
+const LOSS_STAMP := 0.8
+const LOSS_ENDING := 2.0
+## Booth difficulty (F2 outside a fight): damage taken, teacher health, and help for newcomers
+## (first warnings 1.4 times longer, a slow first gold volley).
+const MODES := [
+	{"name": "연습", "taken": 0.6, "health": 0.8, "help": true},
+	{"name": "축제", "taken": 0.8, "health": 1.0, "help": true},
+	{"name": "도전", "taken": 1.0, "health": 1.0, "help": false},
+]
+const FESTIVAL := 1
+const FIRST_LOOK := 1.4
+const PLAY_LOG := "user://plays.csv"
 const FIX_HEAL := 25
 
 @onready var session: GameSession = $GameSession
@@ -139,12 +162,27 @@ var music_on := false
 ## The phase whose song already jumped to its climax for the last 30 seconds, and when.
 var rush_phase := 0
 var rush_at := -1.0
+var freeze_ticks := 0
+var ending_left := 0.0
+var ending_age := 0.0
+var ending_ticks := 0
+var mode := FESTIVAL
+var pattern_hits: Dictionary = {}
+## Empty while automated, so tests never write into the booth's record.
+var log_path := ""
 
 func _ready() -> void:
+	# Registered here so an open editor saving project.godot cannot drop it.
+	if not InputMap.has_action(&"cycle_mode"):
+		InputMap.add_action(&"cycle_mode")
+		var f2 := InputEventKey.new()
+		f2.physical_keycode = KEY_F2
+		InputMap.action_add_event(&"cycle_mode", f2)
 	for cue in CUES:
 		var audio := AudioStreamPlayer.new()
 		audio.stream = CUES[cue]
 		audio.max_polyphony = 2
+		audio.bus = &"SFX"
 		audio.volume_db = _cue_level(cue)
 		add_child(audio)
 		cue_players[cue] = audio
@@ -180,6 +218,9 @@ func _ready() -> void:
 	get_window().focus_exited.connect(_on_focus_lost)
 	hud.bind(self)
 	refresh_volume()
+	refresh_comfort()
+	if hud.menu.persistent:
+		log_path = PLAY_LOG
 	reset_round(true)
 
 func reset_round(ready_only: bool = false) -> void:
@@ -196,6 +237,11 @@ func reset_round(ready_only: bool = false) -> void:
 	fixes = 0
 	burst_left = 0.0
 	burst_amount = 0
+	freeze_ticks = 0
+	ending_left = 0.0
+	ending_age = 0.0
+	ending_ticks = 0
+	pattern_hits.clear()
 	burst_from = Vector2.ZERO
 	last_hit = ""
 	last_pattern = &""
@@ -243,6 +289,7 @@ func reset_round(ready_only: bool = false) -> void:
 	night_material.set_shader_parameter("player_uv", PLAYER_SPAWN / BACKDROP_SIZE)
 	player.reset_for_round(PLAYER_SPAWN)
 	boss.reset_for_round(BOSS_SPAWN)
+	_apply_mode()
 	session.reset(ready_only)
 	hud.reset_round()
 	_redraw()
@@ -256,6 +303,10 @@ func _unhandled_input(event: InputEvent) -> void:
 		toggle_screen()
 	elif event.is_action_pressed("toggle_audio"):
 		toggle_mute()
+	elif event.is_action_pressed("cycle_mode"):
+		# Never inside a round, not even a paused one: each logged round has one mode.
+		if not session.is_playing() and ending_left <= 0.0 and not start_requested:
+			set_mode((mode + 1) % MODES.size())
 	elif not session.is_playing() or paused:
 		hud.menu.handle(event)
 	elif event.is_action_pressed("pause_round"):
@@ -265,6 +316,31 @@ func toggle_screen() -> void:
 	var mode := DisplayServer.window_get_mode()
 	DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_MAXIMIZED if mode == DisplayServer.WINDOW_MODE_FULLSCREEN else DisplayServer.WINDOW_MODE_FULLSCREEN)
 	hud.queue_redraw()
+
+func set_mode(value: int) -> void:
+	mode = clampi(value, 0, MODES.size() - 1)
+	_apply_mode()
+	hud.menu.save()
+	hud.queue_redraw()
+
+func _apply_mode() -> void:
+	var rules: Dictionary = MODES[mode]
+	boss.damage_scale = 1.0 / float(rules.health)
+	boss.first_look = FIRST_LOOK if rules.help else 1.0
+	boss.parry_lesson = rules.help
+
+## "섬광 줄이기": weaker flashes and shake, no white frames, no blinking.
+func refresh_comfort() -> void:
+	stage.fx.calm = hud.menu.calm
+	player.steady_grace = hud.menu.calm
+
+## Hitstop: everyone, the attacks and the clock hold still for some physics ticks.
+func freeze(ticks: int) -> void:
+	if not session.is_playing():
+		return
+	freeze_ticks = maxi(freeze_ticks, ticks)
+	boss.hold(ticks)
+	player.hold(ticks)
 
 func toggle_mute() -> void:
 	muted = not muted
@@ -352,7 +428,9 @@ func _physics_process(delta: float) -> void:
 	_update_music(delta)
 	_update_fx_duck(delta)
 	if not session.is_playing():
-		if was_burst:
+		if ending_left > 0.0:
+			_update_ending(delta)
+		if was_burst or ending_left > 0.0:
 			_redraw()
 		if start_requested:
 			var consumed_click := start_by_click
@@ -394,12 +472,33 @@ func _physics_process(delta: float) -> void:
 	if boss.phase == 2:
 		reveal = smoothstep(DOMAIN_PULSE,5.26,boss.TRANSITION_TIME-boss.state_timer) if boss.state == BossController.State.TRANSITION else 1.0
 	night_material.set_shader_parameter("ai_level", reveal)
-	session.step(delta)
+	# The three minutes are for fighting: the clock waits through freezes and the cutscene.
+	if freeze_ticks > 0:
+		freeze_ticks -= 1
+	elif boss.state != BossController.State.TRANSITION:
+		session.step(delta)
 	for i in range(impact_rings.size()-1,-1,-1):
 		impact_rings[i].t += delta * 2.6
 		if impact_rings[i].t >= 1.0:
 			impact_rings.remove_at(i)
 	_redraw()
+
+func ending_stamped() -> bool:
+	return ending_age >= (WIN_STAMP if session.state == GameSession.State.VICTORY else LOSS_STAMP)
+
+## Between the last blow and the results: stop, slow motion and the stamp, or the fall and the stamp.
+func _update_ending(delta: float) -> void:
+	var stamped := ending_stamped()
+	ending_age += delta
+	ending_ticks += 1
+	ending_left = maxf(0.0, ending_left - delta)
+	var won := session.state == GameSession.State.VICTORY
+	if won and (ending_age <= KILL_STOP or (ending_age <= KILL_STOP + KILL_SLOW and ending_ticks % 2 == 0)):
+		boss.hold_ticks = maxi(boss.hold_ticks, 1)
+		player.hold(1)
+	if not stamped and ending_stamped():
+		_play_cue(&"clear" if won else &"retry")
+		stage.fx.kick(0.6)
 
 ## Opening beats: typing at the lab screen, looking up, then the title card.
 func _pose_intro_boss(age: float) -> void:
@@ -421,7 +520,7 @@ func _update_attack_feedback(delta: float) -> void:
 	var firing := lens and boss.state == BossController.State.ACTIVE
 	var charge := boss.get_state_progress() if lens and boss.state == BossController.State.TELEGRAPH else 0.0
 	night_material.set_shader_parameter("beam_charge",1.0 if firing else charge)
-	night_material.set_shader_parameter("beam_light",0.74 + 0.22*sin(boss.anim_time*28.0) if firing else 0.0)
+	night_material.set_shader_parameter("beam_light",0.74 + 0.03*sin(boss.anim_time*28.0) if firing else 0.0)
 	if firing or charge > 0.0:
 		night_material.set_shader_parameter("beam_origin",boss.get_glasses_pos()/BACKDROP_SIZE)
 		night_material.set_shader_parameter("beam_axis",Vector2.from_angle(boss.beam_current_angle))
@@ -455,11 +554,14 @@ func _on_player_attack_swing(action_id: int, origin: Vector2, direction: Vector2
 		aim_hint_time = 0.0
 		strikes += 1
 		_play_cue(STRIKES[variant])
-		_spawn_ring(boss.get_body_center(), SignalFX.WHITE if strikes%3==0 else SignalFX.MINT, 95, "-%d" % damage)
+		_spawn_ring(boss.get_body_center(), SignalFX.WHITE if strikes%3==0 else SignalFX.MINT, 95, "-%d" % boss.dealt(damage))
 		impact_rings.back()["normal"] = direction
 		impact_rings.back()["contact"] = boss.get_body_center().move_toward(origin,48.0)
 		if strikes % 3 == 0:
 			impact_rings.back()["accent"] = true
+			freeze(FREEZE_THIRD)
+		else:
+			boss.flinch(2)
 	elif boss.state != BossController.State.TRANSITION:
 		missed_swings += 1
 		if missed_swings >= 2:
@@ -469,10 +571,14 @@ func _on_player_attack_swing(action_id: int, origin: Vector2, direction: Vector2
 func _on_boss_damage_player_requested(amount: int, action_id: int, source_pattern: StringName) -> void:
 	if not session.is_playing() or paused:
 		return
-	if player.apply_damage(amount, action_id):
+	var taken := maxi(1, roundi(amount * float(MODES[mode].taken)))
+	if player.can_be_hit(action_id):
+		# Noted first: the last hit ends the round, and its record, inside apply_damage.
 		last_pattern = source_pattern
 		last_hit = hud.pattern_name(source_pattern)
-		_spawn_ring(player.get_body_center(), Color("ff5272"), 96, "-%d" % amount)
+		pattern_hits[source_pattern] = int(pattern_hits.get(source_pattern, 0)) + 1
+	if player.apply_damage(taken, action_id):
+		_spawn_ring(player.get_body_center(), Color("ff5272"), 96, "-%d" % taken)
 
 func _on_player_parry_succeeded(world_pos: Vector2) -> void:
 	parries += 1
@@ -482,6 +588,7 @@ func _on_player_parry_succeeded(world_pos: Vector2) -> void:
 	impact_rings.back()["contact"] = world_pos + player.facing*player.PARRY_RADIUS
 	impact_rings.back()["normal"] = player.facing
 	impact_rings.back()["guard"] = true
+	freeze(FREEZE_PARRY)
 
 func _on_packet_contact(pos: Vector2) -> void:
 	# A parry protects all sides. Its flash follows the incoming packet even if aiming away.
@@ -496,11 +603,12 @@ func _on_packet_contact(pos: Vector2) -> void:
 func _on_player_knocked_down(_direction: Vector2) -> void:
 	_play_cue(&"down_slide")
 	if player.down_mash:
-		boss.hold(player.down_beats[0])
+		boss.hold(roundi(player.down_beats[0] * Engine.physics_ticks_per_second))
 
 func _on_player_damaged(_amount: int, _action_id: int) -> void:
 	hits += 1
 	_play_cue(&"student_hit_heavy")
+	freeze(FREEZE_HURT)
 
 func _on_dash_ready() -> void:
 	if not session.is_playing() or paused: return
@@ -556,6 +664,8 @@ func _update_domain() -> void:
 	if time >= DOMAIN_PULSE and not domain_pushed:
 		domain_pushed = true
 		_play_cue(&"override")
+		# The song's drop has just landed; the wave, on the teacher's clock, waits with everyone.
+		freeze(FREEZE_DOMAIN)
 	if time >= domain_arrival:
 		# The wave throws the student down; they stand up exactly as the transition ends.
 		if player.state != PlayerController.State.DOWN and time - domain_arrival < 0.1:
@@ -571,6 +681,7 @@ func _on_fix_applied(from: Vector2, amount: int) -> void:
 	impact_rings.clear()
 	if session.is_playing():
 		player.restore(FIX_HEAL)
+		freeze(FREEZE_FIX)
 	_play_cue(&"burst")
 
 func _on_boss_state_changed(new_state: int, _pattern_name: String, _hint_text: String) -> void:
@@ -587,6 +698,9 @@ func _on_boss_state_changed(new_state: int, _pattern_name: String, _hint_text: S
 		authority_armed = boss.phase == 2 and id == &"code_transmission" and not authority_offered
 		if authority_armed:
 			authority_offered = true
+		# A stretched first warning stretches its sound, so both still end on the attack.
+		for tell: StringName in [&"boss_lens_prime",&"lock_on",&"fall",&"pulse",&"typing",&"packet",&"warning"]:
+			cue_players[tell].pitch_scale = 1.0 / boss.look_scale
 		match id:
 			&"glasses_beam": _play_cue(&"boss_lens_prime")
 			&"red_shift": _play_cue(&"lock_on")
@@ -606,8 +720,8 @@ func _on_boss_state_changed(new_state: int, _pattern_name: String, _hint_text: S
 	elif new_state == BossController.State.RECOVER and id == &"glasses_beam":
 		_play_cue(&"boss_lens_release")
 	elif new_state == BossController.State.STUNNED:
-		var counter := id == &"code_transmission" and boss.phase == 2
-		_spawn_ring(boss.get_body_center(), SignalFX.GOLD, 145, "반사 -%d" % boss.REFLECT_DAMAGE if counter else "반격!")
+		var counter := id == &"code_transmission"
+		_spawn_ring(boss.get_body_center(), SignalFX.GOLD, 145, "반사 -%d" % boss.dealt(boss.reflect_damage()) if counter else "반격!")
 
 func _on_session_state_changed(new_state: int, _reason: String) -> void:
 	if new_state == GameSession.State.PLAYING:
@@ -616,8 +730,53 @@ func _on_session_state_changed(new_state: int, _reason: String) -> void:
 	boss.set_active_enabled(false)
 	_stop_boss_audio()
 	if new_state != GameSession.State.READY:
-		_play_cue(&"clear" if new_state == GameSession.State.VICTORY else &"retry")
+		var won := new_state == GameSession.State.VICTORY
+		freeze_ticks = 0
+		ending_age = 0.0
+		ending_ticks = 0
+		ending_left = WIN_ENDING if won else LOSS_ENDING
+		if won:
+			boss.flinch(roundi(KILL_STOP * Engine.physics_ticks_per_second))
+			player.hold(1)
+			stage.fx.final_blow()
+			_play_cue(&"burst")
+		_log_round()
 	_redraw()
+
+## One line per finished round, for tuning the difficulty from real plays. No personal data.
+func log_row() -> PackedStringArray:
+	var won := session.state == GameSession.State.VICTORY
+	var timeout := not won and session.remaining_time <= 0.0
+	var row := PackedStringArray([
+		Time.get_datetime_string_from_system(false, true), MODES[mode].name,
+		"승리" if won else ("시간 초과" if timeout else "패배"),
+		"%.1f" % session.get_elapsed_time(), str(boss.phase), str(boss.hp), str(player.hp),
+		str(parries), str(fixes), str(hits), "" if won or timeout else last_hit])
+	for id: StringName in hud.PATTERNS:
+		row.append(str(pattern_hits.get(id, 0)))
+	return row
+
+func log_header() -> PackedStringArray:
+	var row := PackedStringArray(["시각","난이도","결과","경과(초)","도달 페이즈","보스 남은 체력","학생 남은 체력","패링","FIX","피격","사망 원인"])
+	for id: StringName in hud.PATTERNS:
+		row.append("피격: " + hud.pattern_name(id))
+	return row
+
+func _log_round() -> void:
+	if log_path == "":
+		return
+	var fresh := not FileAccess.file_exists(log_path)
+	var file := FileAccess.open(log_path, FileAccess.WRITE if fresh else FileAccess.READ_WRITE)
+	if file == null:
+		push_warning("Could not write %s (is it open in Excel?)" % log_path)
+		return
+	if fresh:
+		# Excel needs the byte order mark to read Korean.
+		file.store_buffer(PackedByteArray([0xEF, 0xBB, 0xBF]))
+		file.store_csv_line(log_header())
+	file.seek_end()
+	file.store_csv_line(log_row())
+	file.close()
 
 func _stop_boss_audio() -> void:
 	for cue: StringName in cue_players:

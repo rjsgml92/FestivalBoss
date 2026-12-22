@@ -65,12 +65,12 @@ func advance(delta: float) -> void:
 	elapsed += delta
 	heal_flash = maxf(0,heal_flash-delta)
 	dash_flash = maxf(0,dash_flash-delta)
-	if session.state == GameSession.State.VICTORY:
+	if session.state == GameSession.State.VICTORY and game.ending_left <= 0.0:
 		result_elapsed += delta
 	var shown := boss_bar()
 	# The new bar fills cleanly: no damage trail from the broken first bar runs ahead of it.
 	var refilling := boss.phase == 2 and _refill() > 0.0 and _refill() < 1.0
-	hp_lag = shown if shown > hp_lag or refilling else move_toward(hp_lag, shown, 0.15 * delta)
+	hp_lag = shown if shown > hp_lag or refilling else move_toward(hp_lag, shown, (0.15 if boss.hp > 0 else 1.5) * delta)
 	queue_redraw()
 
 ## The teacher's bar never hints at a second phase: it shows only the first half of the
@@ -107,12 +107,14 @@ func _draw() -> void:
 		_title()
 	elif game.paused:
 		menu.pause()
-	elif not session.is_playing() and not (session.state == GameSession.State.VICTORY and game.burst_left > 0.12):
+	elif not session.is_playing() and game.ending_left <= 0.0:
 		_results()
 	else:
 		_combat()
 		if game.burst_left > 0:
 			_burst_label()
+		if game.ending_left > 0.0:
+			_ending()
 		if game.intro_left > 0.0:
 			game.Cinematic.intro(self,game.INTRO_DURATION-game.intro_left,game.INTRO_DURATION)
 		elif boss.state == BossController.State.TRANSITION:
@@ -145,6 +147,9 @@ func _title() -> void:
 	_txt(100,537,"절대자",204,ROSE)
 	_txt(110,624,"3분 안에 보스의 체력을 0으로!",36,PALE)
 	menu.title_actions()
+	_txt(110,931,"화면이 번쩍이는 장면이 있습니다.",22,MUTED)
+	_txt(110,958,"불편하면 설정에서 '섬광 줄이기'를 켜세요.",22,MUTED)
+	_mode_label(1888,46)
 	_box(0,967,1920,113,Color("0b0d20"))
 	_box(0,967,1920,4,TRACK)
 	var items := [["WASD","이동"],["SPACE","대시"],["좌클릭 유지","근접 공격"],["우클릭","패링"]]
@@ -196,8 +201,8 @@ func _combat() -> void:
 	_box(122,1041,235,17,TRACK)
 	_box(122,1041,roundf(2.35*life),17,life_color)
 	if healing:
-		# The healed cells blink white three times.
-		var blink := int((HEAL_SHOW - heal_flash) * 7.0) % 2 == 0
+		# The healed cells blink white, under 3 Hz.
+		var blink := int((HEAL_SHOW - heal_flash) * 5.0) % 2 == 0
 		_box(122+2.35*heal_from,1041,2.35*(life-heal_from),17,PALE if blink else MINT)
 	for i in range(1,4):
 		_box(121+i*59,1041,4,17,NIGHT)
@@ -219,6 +224,7 @@ func _combat() -> void:
 		_box(685,105,550,67,NIGHT)
 		_box(685,166,550,6,MINT)
 		_txt(960,151,"ACCESS GRANTED",39,MINT,true)
+	_mode_label(1888,118)
 	if game.muted:
 		_box(1861,15,50,48,PLUM)
 		_txt(1886,47,"M",24,ROSE,true)
@@ -251,15 +257,23 @@ func _player_hint() -> void:
 		var radius := (player.get_parry_radius() + 185.0 * eta) * zoom
 		draw_arc(pos, radius, 0, TAU, 24, NIGHT, 11)
 		draw_arc(pos, radius, 0, TAU, 24, GOLD if eta > player.PARRY_WINDOW_DURATION else PALE, 5)
-		_tag(pos, "패링 준비" if eta > player.PARRY_WINDOW_DURATION else "우클릭!", GOLD)
+		var now := eta <= player.PARRY_WINDOW_DURATION
+		if boss.teaching_parry():
+			# The slow first volley: the same ring, much louder.
+			draw_arc(pos, radius + 9.0, 0, TAU, 24, Color(PALE if now else GOLD, 0.55), 7)
+			_tag(pos, "우클릭!" if now else "원이 하얘지면 우클릭", GOLD, 60 if now else 40)
+		else:
+			_tag(pos, "우클릭!" if now else "패링 준비", GOLD)
 	elif game.aim_hint_time > 0 and boss.state in [BossController.State.IDLE, BossController.State.RECOVER, BossController.State.STUNNED]:
 		_tag(pos, game.aim_hint, MINT)
 
-func _tag(pos: Vector2, msg: String, tone: Color) -> void:
+func _tag(pos: Vector2, msg: String, tone: Color, size: int = 30) -> void:
 	var y := pos.y + 92 if pos.y < 865 else pos.y - 112
-	var width := FONT.get_string_size(msg,HORIZONTAL_ALIGNMENT_LEFT,-1,30).x + 36
-	_box(pos.x-width/2,y-35,width,49,NIGHT)
-	_txt(pos.x,y,msg,30,tone,true)
+	var width := FONT.get_string_size(msg,HORIZONTAL_ALIGNMENT_LEFT,-1,size).x + 36
+	if pos.y < 865:
+		y += size - 30
+	_box(pos.x-width/2,y-size-5,width,size+19,NIGHT)
+	_txt(pos.x,y,msg,size,tone,true)
 
 func _meter(x: int,title: String,ratio: float,tone: Color,enabled: bool = true) -> void:
 	_txt(x,1027,title,27,tone if ratio >= 1.0 and enabled else MUTED)
@@ -270,12 +284,16 @@ func _instruction() -> void:
 	var title := "시작"
 	var hint := "WASD로 접근하세요"
 	var color := MINT
-	if boss.state == BossController.State.DEFEATED:
+	if session.state == GameSession.State.DEFEAT:
+		title = "시험 종료"
+		hint = "수고했어요"
+		color = ROSE
+	elif boss.state == BossController.State.DEFEATED:
 		title = "시험 통과"
 		hint = "마지막 오류 해결!"
 	elif boss.state == BossController.State.FIX:
 		title = "수정 키"
-		hint = "FIX를 밟아 최대 %d 피해!" % boss.FIX_DAMAGE
+		hint = "FIX를 밟아 최대 %d 피해!" % boss.dealt(boss.FIX_DAMAGE)
 	elif boss.state == BossController.State.TRANSITION:
 		title = "영역 전개"
 		hint = "잠시 후 공격 재개"
@@ -314,11 +332,53 @@ func _burst_label() -> void:
 	_txt(x+32,y-12,"FIX!",48,MINT)
 	_txt(x+153,y,"-%d" % game.burst_amount,72,PALE)
 
+func _mode_label(right: float, baseline: float) -> void:
+	var msg := "%s 모드" % game.MODES[game.mode].name
+	if not session.is_playing():
+		msg += "  F2"
+	var w := FONT.get_string_size(msg,HORIZONTAL_ALIGNMENT_LEFT,-1,20).x
+	_box(right-w-16,baseline-22,w+24,31,Color(NIGHT,0.8))
+	_txt(right-w-4,baseline,msg,20,MUTED)
+
+## How much of the bar on screen was cut. It matches what the player just saw, and in the
+## first phase it gives no hint that there is more to come.
+func cut_percent() -> int:
+	return clampi(floori((1.0 - boss_bar()) * 100.0), 0, 99) if boss.hp > 0 else 100
+
+func _progress_bar() -> void:
+	var y := 589.0
+	var x := 430.0
+	var w := 1060.0
+	if boss.phase == 2:
+		# The broken first bar, then the one still standing.
+		_box(x,y,525,14,GOLD)
+		x += 535
+		w = 525
+	_box(x,y,w,14,TRACK)
+	_box(x,y,roundf(w*cut_percent()/100.0),14,GOLD)
+
+## The exam stamp slams down on the frozen fight; the results follow.
+func _ending() -> void:
+	if not game.ending_stamped():
+		return
+	var win := session.state == GameSession.State.VICTORY
+	var age: float = game.ending_age - (game.WIN_STAMP if win else game.LOSS_STAMP)
+	var pop := 1.0 + 0.7*(1.0-smoothstep(0.0,0.10,age))
+	var tone := RUBY if win else Color("6f86c9")
+	var msg := "합격!" if win else "재시험"
+	draw_set_transform(Vector2(960,500),-0.12,Vector2(pop,pop))
+	_box(-300,-140,600,280,Color(PALE,0.95))
+	draw_rect(Rect2(-284,-124,568,248),tone,false,12)
+	draw_rect(Rect2(-262,-102,524,204),tone,false,4)
+	_txt(0,56,msg,150,tone,true)
+	draw_set_transform(Vector2.ZERO)
+
 func _results() -> void:
 	var win := session.state == GameSession.State.VICTORY
 	var tone := MINT if win else ROSE
 	var title := "시험 통과!" if win else ("시간 초과" if seconds == 0 else "도전 실패")
 	_box(0,0,1920,1080,Color("06071cd8"))
+	_mode_label(1888,46)
 	_box(294,174,1350,744,Color("0b0a1b"))
 	_box(282,162,1350,744,NIGHT)
 	_box(282,162,1350,12,tone)
@@ -326,12 +386,13 @@ func _results() -> void:
 	_txt(960,421,title,120,PALE,true)
 	var tenths := roundi(session.get_elapsed_time() * 10)
 	_txt(960,529,"%02d:%02d.%d      반사  %d회      FIX  %d회      피격  %d회" % [tenths/600,tenths/10%60,tenths%10,game.parries,game.fixes,game.hits],36,MUTED,true)
-	_box(430,587,1060,3,TRACK)
+	_box(430,575,1060,3,TRACK)
 	var detail := "남은 체력  %d   /   100" % life
 	if not win:
 		var cause: String = game.last_hit if seconds > 0 else "제한 시간 03:00"
-		detail = "%s     /     남은 보스 체력  %d" % [cause,boss.hp]
-	_txt(960,648,detail,39,tone,true)
+		detail = "%s     /     %s 체력  %d%% 깎음" % [cause,"보스" if boss.phase == 1 else "OVERRIDE",cut_percent()]
+		_progress_bar()
+	_txt(960,654,detail,39,tone,true)
 	if win:
 		var grade := "이번 시험은 여기까지. 잘했다."
 		if game.authority_used:
@@ -348,7 +409,7 @@ func _results() -> void:
 	if not win:
 		var tip: String = PATTERNS.get(game.last_pattern, ["","가까이서 보스 조준 + 좌클릭 유지"])[1]
 		if seconds == 0:
-			tip = "민트색 FIX를 밟으면 최대 %d 피해!" % boss.FIX_DAMAGE
+			tip = "민트색 FIX를 밟으면 최대 %d 피해!" % boss.dealt(boss.FIX_DAMAGE)
 		_txt(960,699,"다음 도전 팁    ·    " + tip,30,PALE,true)
 	menu.button(RETRY_BUTTON,"ENTER","다시 도전",tone,true)
 	menu.button(BoothMenu.RESULT_TITLE,"T","처음으로",MINT)

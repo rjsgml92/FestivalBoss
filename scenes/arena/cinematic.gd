@@ -37,7 +37,7 @@ static func portrait_panel(c: CanvasItem, portrait: Texture2D, progress: float, 
 	if dual:
 		var student_box := Rect2(90-slide,355,470,470)
 		c.draw_texture_rect_region(STUDENT,student_box,Rect2(0,0,48,48),Color(Color.WHITE,visible))
-	bars(c,visible*(0.23+0.20*pow(absf(sin(now*24)),12)),now,CREAM)
+	bars(c,visible*(0.23+0.20*pow(absf(sin(now*7.5)),12)),now,CREAM)
 	if visible > 0.48:
 		line_text(c,Vector2(155,261) if dual else Vector2(138,458),subtitle,32,MINT if dual else RED)
 		line_text(c,Vector2(142,345) if dual else Vector2(131,563),title,62 if dual else 86,CREAM)

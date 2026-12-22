@@ -10,10 +10,11 @@ const PAUSE_OPTIONS := Rect2(973,520,332,86)
 const PAUSE_TITLE := Rect2(615,635,690,86)
 const RESULT_TITLE := Rect2(745,830,430,65)
 const BACK := Rect2(1296,808,325,78)
-const MUSIC := Rect2(820,332,755,88)
-const EFFECTS := Rect2(820,444,755,88)
-const AUDIO := Rect2(820,556,755,82)
-const DISPLAY := Rect2(820,662,755,82)
+const MUSIC := Rect2(820,320,755,80)
+const EFFECTS := Rect2(820,412,755,80)
+const AUDIO := Rect2(820,504,755,80)
+const DISPLAY := Rect2(820,596,755,80)
+const CALM := Rect2(820,688,755,80)
 const SETTINGS_FILE := "user://festival-volumes.cfg"
 var hud: Node2D
 var game: Node
@@ -23,6 +24,8 @@ var hover := -1
 var music := 8
 var effects := 8
 var persistent := false
+## "섬광 줄이기"
+var calm := false
 
 func _init(owner_hud: Node2D, arena: Node) -> void:
 	hud = owner_hud
@@ -34,12 +37,16 @@ func _init(owner_hud: Node2D, arena: Node) -> void:
 		if prefs.load(SETTINGS_FILE) == OK:
 			music = clampi(int(prefs.get_value("volume","music",8)),0,10)
 			effects = clampi(int(prefs.get_value("volume","effects",8)),0,10)
+			calm = bool(prefs.get_value("comfort","calm",false))
+			game.mode = clampi(int(prefs.get_value("booth","mode",game.FESTIVAL)),0,game.MODES.size()-1)
 
-func _save() -> void:
+func save() -> void:
 	if persistent:
 		var prefs := ConfigFile.new()
 		prefs.set_value("volume","music",music)
 		prefs.set_value("volume","effects",effects)
+		prefs.set_value("comfort","calm",calm)
+		prefs.set_value("booth","mode",game.mode)
 		if prefs.save(SETTINGS_FILE) != OK:
 			push_warning("Volumes will apply for this session only.")
 
@@ -53,7 +60,7 @@ func _areas() -> Array:
 	if page == Page.HELP:
 		return [BACK]
 	if page == Page.OPTIONS:
-		return [MUSIC, EFFECTS, AUDIO, DISPLAY, BACK]
+		return [MUSIC, EFFECTS, AUDIO, DISPLAY, CALM, BACK]
 	if game.paused:
 		return [CONTINUE, PAUSE_HELP, PAUSE_OPTIONS, PAUSE_TITLE]
 	if game.session.state == GameSession.State.READY:
@@ -82,7 +89,7 @@ func _volume(row: int, change: int, point: Vector2) -> void:
 	else:
 		effects = clampi(level,0,10)
 	game.refresh_volume()
-	_save()
+	save()
 
 func _activate(index: int, point: Vector2 = Vector2.ZERO, change: int = 0) -> void:
 	var rect: Rect2 = _areas()[index]
@@ -104,6 +111,10 @@ func _activate(index: int, point: Vector2 = Vector2.ZERO, change: int = 0) -> vo
 			game.consume_click()
 	elif rect == DISPLAY:
 		game.toggle_screen()
+	elif rect == CALM:
+		calm = not calm
+		game.refresh_comfort()
+		save()
 	elif rect == AUDIO:
 		game.toggle_mute()
 	elif rect == MUSIC or rect == EFFECTS:
@@ -118,7 +129,11 @@ func handle(event: InputEvent) -> void:
 		return
 	if game.session.is_playing() and not game.paused:
 		return
-	if game.session.state == GameSession.State.VICTORY and game.burst_left > 0.12:
+	if game.ending_left > 0.0:
+		# Once the stamp is down, Enter or a click goes on to the results.
+		if game.ending_stamped() and (event.is_action_pressed("restart") or event.is_action_pressed("attack")):
+			game.ending_left = 0.0
+			hud.queue_redraw()
 		return
 	if event is InputEventMouseMotion:
 		hover = _under(event.position)
@@ -232,15 +247,15 @@ func _help() -> void:
 		hud._txt(x+94,y+77,lessons[i][0],30,hue,true)
 		hud._txt(x+190,y+53,lessons[i][1],33,hud.PALE)
 		hud._txt(x+190,y+98,lessons[i][2],27,hud.MUTED)
-	hud._txt(315,835,"패링  +%d HP      FIX  +%d HP  ·  최대 %d 피해" % [game.PARRY_HEAL,game.FIX_HEAL,game.boss.FIX_DAMAGE],30,hud.MINT)
+	hud._txt(315,835,"패링  +%d HP      FIX  +%d HP  ·  최대 %d 피해" % [game.PARRY_HEAL,game.FIX_HEAL,game.boss.dealt(game.boss.FIX_DAMAGE)],30,hud.MINT)
 	hud._txt(315,880,"금색 탄은 우클릭 패링으로 되돌릴 수 있다",27,hud.MUTED)
 
 func _options() -> void:
 	var full := DisplayServer.window_get_mode() == DisplayServer.WINDOW_MODE_FULLSCREEN
-	for i in 4:
+	for i in 5:
 		var rect: Rect2 = _areas()[i]
 		var y := rect.get_center().y
-		hud._txt(335,y+14,["배경 음악","효과음","음소거    M","전체 화면    F11"][i],36,hud.PALE)
+		hud._txt(335,y+14,["배경 음악","효과음","음소거    M","전체 화면    F11","섬광 줄이기"][i],36,hud.PALE)
 		hud.draw_rect(rect,hud.PANEL)
 		if focus == i or hover == i:
 			hud.draw_rect(rect,hud.MINT,false,4)
@@ -252,6 +267,6 @@ func _options() -> void:
 			hud._txt(1509,y+14,"+",44,hud.MINT,true)
 			hud._txt(710,y+10,"%d%%" % (level*10),30,hud.MUTED,true)
 		else:
-			var on: bool = game.muted if i == 2 else full
+			var on: bool = [game.muted,full,calm][i-2]
 			hud._txt(1198,y+13,"켜짐" if on else "꺼짐",36,hud.MINT if on else hud.MUTED,true)
 	hud._txt(327,857,"위아래  항목 이동     좌우  음량 조절     Enter  선택",28,hud.MUTED)
