@@ -155,7 +155,25 @@ func run() -> void:
 	verify(player.hp == 100, "diagonal pocket safe through all 3 fixed + waves")
 	verify(boss.state == BossController.State.STUNNED and boss.state_timer > 1.35 and boss.state_timer <= 1.51, "leap slam puts boss into 1.5s stun after attack")
 
-	# 6. Golden dash parry checks: BOTH red_shift rush AND afterimage_rend rocket dash are parryable!
+	# 6. Golden dash parry + expanded 2x red_shift width + close-range afterimage_rend homing checks!
+	enter_p2()
+	boss.global_position = Vector2(600, 560)
+	player.global_position = Vector2(900, 560)
+	boss.force_pattern_for_test(&"red_shift")
+	var locked_dir := boss.rush.direction
+	var locked_finish := boss.rush.finish
+	# Move player sideways during telegraph -> red_shift must NOT home or change direction!
+	player.global_position = Vector2(600, 760)
+	step(25)
+	verify(boss.rush.direction.is_equal_approx(locked_dir) and boss.rush.finish.is_equal_approx(locked_finish), "red_shift locks initial player direction without homing")
+	# 2x expanded width (138px): lateral 120px inside corridor hits, 155px outside corridor misses!
+	verify(is_equal_approx(RedShift.WIDTH, 138.0), "red_shift dash corridor width is doubled to 138.0")
+	var hp_before_wide := player.hp
+	player.global_position = Vector2(780, 560 + 120) # 120px lateral offset -> inside 2x width!
+	boss._activate_current_pattern()
+	step(9)
+	verify(player.hp == hp_before_wide - 30, "red_shift 2x corridor hits player at 120px lateral offset")
+
 	enter_p2()
 	boss.global_position = Vector2(600, 560)
 	player.global_position = Vector2(900, 560)
@@ -165,6 +183,14 @@ func run() -> void:
 	player.trigger_test_parry()
 	step(8)
 	verify(player.hp == 100 and boss.state == BossController.State.STUNNED and boss.hp == hp_before_rush_parry - boss.REFLECT_DAMAGE, "red_shift golden dash can be parried to stun boss")
+
+	# Close-range afterimage_rend homing: never snaps sideways even right next to boss or near top wall, and keeps min dash distance!
+	var close_rend := Phase2Melee.make_rend(Vector2(960, 580), Vector2(990, 560), 128.0)
+	var expected_close_dir := Vector2(30, -20).normalized()
+	verify(close_rend.facing.dot(expected_close_dir) > 0.995 and close_rend.start.distance_to(close_rend.finish) >= Phase2Melee.REND_MIN_DIST - 0.1, "afterimage_rend keeps exact direction and min distance at close range")
+	var near_wall_rend := Phase2Melee.make_rend(Vector2(960, 420), Vector2(980, 380), 128.0)
+	var expected_wall_dir := Vector2(20, -40).normalized()
+	verify(near_wall_rend.facing.dot(expected_wall_dir) > 0.995, "afterimage_rend does not warp or flip sideways when player is close near top wall")
 
 	enter_p2()
 	boss.global_position = Vector2(600, 560)

@@ -646,8 +646,8 @@ func _update_active_pattern(delta: float) -> void:
 				cut_started.emit()
 			# Golden rush charge phase (before RUN) is parryable with Right Click!
 			if rush.age < RedShift.RUN and target_player != null and target_player.is_parrying():
-				var parry_reach := RedShift.WIDTH + target_player.get_parry_radius()
-				if _point_to_segment_distance(target_player.global_position, previous, global_position) <= parry_reach:
+				var pr := target_player.get_parry_radius()
+				if rush.in_dash_corridor(target_player.global_position, previous, pr, pr):
 					target_player.on_parry_success()
 					attack_sound.emit(&"boss_reflect_arrival")
 					melee_impact.emit(get_body_center(), &"melee_parry")

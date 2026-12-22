@@ -220,26 +220,26 @@ static func upper(c: CanvasItem,b: BossController) -> void:
 
 static func _rush_floor(c: CanvasItem, rush: RedShift, t: float, live: bool) -> void:
 	if rush.age < RedShift.RUN:
-		# Golden dash lane clearly signals that the rush itself can be parried!
+		# 2x-wide golden dash lane clearly signals that the rush itself can be parried!
 		var gold_ink := Color("59320a")
 		var base := rush.at(rush.age)
 		var side := rush.direction.orthogonal()
-		c.draw_line(base,rush.finish,Color("ffd43b5c"),rush.WIDTH*2)
-		c.draw_circle(rush.finish,rush.WIDTH,Color("ffd43b40"))
-		c.draw_arc(rush.finish,rush.WIDTH,rush.direction.angle()-PI/2,rush.direction.angle()+PI/2,28,GOLD,5)
-		if live:
-			c.draw_circle(base,rush.WIDTH,Color("ffe26a99"))
-			c.draw_arc(base,rush.WIDTH,0,TAU,32,WHITE,5)
-		for sign_x in [-1,1]:
+		c.draw_line(base, rush.finish, Color("ffd43b5c"), rush.WIDTH * 2.0)
+		# Crisp front & rear lane bars matching the exact corridor bounds
+		c.draw_line(rush.finish - side * rush.WIDTH, rush.finish + side * rush.WIDTH, gold_ink, 10)
+		c.draw_line(rush.finish - side * rush.WIDTH, rush.finish + side * rush.WIDTH, WHITE if live else GOLD, 5)
+		c.draw_line(base - side * rush.WIDTH, base + side * rush.WIDTH, gold_ink, 8)
+		c.draw_line(base - side * rush.WIDTH, base + side * rush.WIDTH, WHITE if live else GOLD, 4)
+		for sign_x in [-1, 1]:
 			var out := side * float(sign_x) * rush.WIDTH
-			c.draw_line(base+out,rush.finish+out,gold_ink,10)
-			c.draw_line(base+out,rush.finish+out,GOLD,5)
+			c.draw_line(base + out, rush.finish + out, gold_ink, 10)
+			c.draw_line(base + out, rush.finish + out, GOLD, 5)
 		for i in 5:
-			var p := base.lerp(rush.finish,(i+fposmod(t*3,1.0))/5.0)
-			for k in [-1,1]:
-				var a: Vector2 = p - rush.direction*24 + side * (25.0*k)
-				c.draw_line(a,p,gold_ink,12)
-				c.draw_line(a,p,WHITE if live else GOLD,5)
+			var p := base.lerp(rush.finish, (i + fposmod(t * 3.0, 1.0)) / 5.0)
+			for k in [-1, 1]:
+				var a: Vector2 = p - rush.direction * 38.0 + side * (58.0 * k)
+				c.draw_line(a, p, gold_ink, 12)
+				c.draw_line(a, p, WHITE if live else GOLD, 5)
 	if live and rush.age >= RedShift.RUN and rush.age < RedShift.RUN+0.22:
 		var settling := 1.0-(rush.age-RedShift.RUN)/0.22
 		for i in 9:

@@ -33,6 +33,12 @@ const REND_DETONATE_TIME := 0.78
 const REND_DETONATE_END := 1.18
 const REND_DIRECT_HALF_W := 62.0
 const REND_BLAST_HALF_W := 128.0
+const REND_MIN_DIST := 420.0
+const REND_MAX_DIST := 1080.0
+const REND_OVERSHOOT := 210.0
+const REND_AIM_DEADZONE := 8.0
+const REND_LOW := Vector2(220.0, 265.0)
+const REND_HIGH := Vector2(1700.0, 910.0)
 
 # Pattern #9: leap_slam (leap off-map -> 3s homing + cross -> heavy slam -> 3 fixed + ground blade waves)
 const LEAP_VANISH_PROG := 0.16 # rises off-map in first ~0.48s, then completely invisible while tracking
@@ -112,14 +118,22 @@ func update_shadow_target(player_pos: Vector2, player_facing: Vector2) -> void:
 func update_rend_trajectory(boss_pos: Vector2, player_pos: Vector2) -> void:
 	start = boss_pos
 	origin = boss_pos
-	var aim := _safe_dir(boss_pos, player_pos, Vector2.RIGHT)
-	var dist := clampf(boss_pos.distance_to(player_pos) + 210.0, 560.0, 1080.0)
-	finish = (boss_pos + aim * dist).clamp(LOW, HIGH)
-	if finish.distance_to(start) < 280.0:
-		var side := aim.orthogonal()
-		var left := (boss_pos + side * 480.0).clamp(LOW, HIGH)
-		var right := (boss_pos - side * 480.0).clamp(LOW, HIGH)
-		finish = left if left.distance_to(start) > right.distance_to(start) else right
+	var to_player := player_pos - boss_pos
+	var player_dist := to_player.length()
+	var aim := facing if facing.length_squared() > 0.01 else Vector2.DOWN
+	if player_dist >= REND_AIM_DEADZONE:
+		aim = to_player / player_dist
+	# Guarantee a minimum dash distance even at point-blank range, and project along the exact ray
+	# toward the player so the trajectory NEVER snaps sideways when close or near a wall.
+	var desired_dist := clampf(player_dist + REND_OVERSHOOT, REND_MIN_DIST, REND_MAX_DIST)
+	var ray_end := RedShift._ray_to_box(boss_pos, aim, desired_dist, REND_LOW, REND_HIGH)
+	var ray_dist := boss_pos.distance_to(ray_end)
+	if ray_dist >= minf(120.0, player_dist):
+		finish = ray_end
+	else:
+		# Pinned flush against a wall with the player further along that wall: slide along the wall toward player.
+		var slide := (boss_pos + aim * desired_dist).clamp(REND_LOW, REND_HIGH)
+		finish = slide if boss_pos.distance_to(slide) > ray_dist else ray_end
 	facing = _safe_dir(start, finish, aim)
 
 func fire_once(key: StringName) -> bool:
