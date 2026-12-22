@@ -1,14 +1,17 @@
 extends SceneTree
 
 var failures: Array[String] = []
+var checks := 0
 var _ran: bool = false
 var _arena: Node = null
 
 func _assert_eq(actual: Variant, expected: Variant, label: String) -> void:
+	checks += 1
 	if actual != expected:
 		failures.append("FAIL [%s]: expected=%s, actual=%s" % [label, str(expected), str(actual)])
 
 func _assert_true(cond: bool, label: String) -> void:
+	checks += 1
 	if not cond:
 		failures.append("FAIL [%s]: condition was false" % label)
 
@@ -38,42 +41,50 @@ func _run_tests(arena: Node) -> void:
 	var player: PlayerController = arena.player
 	var boss: BossController = arena.boss
 	var session: GameSession = arena.session
+	_assert_eq(session.state, GameSession.State.READY, "hold the clock until start")
+	arena.reset_round()
 
 	# 1. Verify initial values & 1920x1080 maximized laptop-fit display config
 	_assert_eq(ProjectSettings.get_setting("display/window/size/viewport_width"), 1920, "viewport width 1920")
 	_assert_eq(ProjectSettings.get_setting("display/window/size/viewport_height"), 1080, "viewport height 1080")
 	_assert_eq(ProjectSettings.get_setting("display/window/size/mode"), 2, "window starts maximized to fit laptop screen")
 	_assert_eq(player.hp, 100, "initial player HP")
-	_assert_eq(boss.hp, 1000, "initial boss HP 1000")
+	_assert_eq(boss.hp, boss.MAX_HP, "initial boss HP")
 	_assert_true(is_equal_approx(BossController.STUN_DURATION, 1.3), "boss stun duration 1.3s")
 	_assert_eq(session.state, GameSession.State.PLAYING, "initial session PLAYING")
 	_assert_eq(int(ceil(session.remaining_time)), 180, "initial timer 180s")
 
-	# 2. Verify basic attack deals 20 damage, single-hit per action_id, and 50 hits win
+	# 2. Verify basic attack deals 20 damage, single-hit per action_id, and repeated attacks win
 	player.global_position = boss.global_position + Vector2(0.0, 150.0)
 	var first_action := player.trigger_test_attack(Vector2.UP)
-	_assert_eq(boss.hp, 980, "basic attack deals 20 dmg (1000 -> 980)")
+	_assert_eq(boss.hp, boss.MAX_HP - 20, "basic attack deals 20 dmg")
 	var dup_hit := boss.apply_damage(20, first_action)
 	_assert_true(not dup_hit, "duplicate attack action_id ignored")
-	_assert_eq(boss.hp, 980, "boss HP unchanged on duplicate action_id")
-	for _k in range(49):
+	_assert_eq(boss.hp, boss.MAX_HP - 20, "boss HP unchanged on duplicate action_id")
+	for _k in range(boss.PHASE_THRESHOLD / player.ATTACK_DAMAGE - 1):
 		player.trigger_test_attack(Vector2.UP)
-	_assert_eq(boss.hp, 0, "boss defeated after 50 basic attacks")
+	_assert_eq(boss.hp, boss.PHASE_THRESHOLD, "phase threshold at half health")
+	_assert_eq(boss.state, BossController.State.TRANSITION, "enter the AI room")
+	_step_physics(arena, ceili(boss.TRANSITION_TIME*60.0)+2)
+	player.global_position = boss.global_position + Vector2(0.0, 175.0)
+	for _k in range(boss.PHASE_THRESHOLD / player.ATTACK_DAMAGE):
+		player.trigger_test_attack(Vector2.UP)
+	_assert_eq(boss.hp, 0, "boss defeated after basic attacks")
 	_assert_eq(session.state, GameSession.State.VICTORY, "victory state reached")
 
 	# 3. Verify reset restores everything cleanly
 	arena.reset_round()
 	_assert_eq(player.hp, 100, "reset player HP 100")
-	_assert_eq(boss.hp, 1000, "reset boss HP 1000")
+	_assert_eq(boss.hp, boss.MAX_HP, "reset boss HP")
 	_assert_eq(session.state, GameSession.State.PLAYING, "reset session PLAYING")
 	_assert_true(is_equal_approx(session.remaining_time, 180.0), "reset timer 180.0s")
 
-	# 4. Verify pattern cycle order: glasses_beam -> code_transmission -> error_zone -> glasses_beam
+	# 4. Verify the four main attacks cycle in order away from the mic trigger.
 	var observed_order: Array[StringName] = []
-	for _cycle in range(4):
+	for _cycle in range(5):
 		boss._begin_next_pattern()
 		observed_order.append(boss.current_pattern.pattern_id)
-	_assert_eq(observed_order, [&"glasses_beam", &"code_transmission", &"error_zone", &"glasses_beam"], "3-pattern cycle order")
+	_assert_eq(observed_order, [&"glasses_beam", &"code_transmission", &"red_compile", &"error_zone", &"glasses_beam"], "4-pattern cycle order")
 
 	# 5. Pattern 1: Expanded AI Glasses Beam (110 deg) deals 35 dmg ONCE across sweep
 	arena.reset_round()
@@ -192,7 +203,7 @@ func _run_tests(arena: Node) -> void:
 
 func _finish() -> void:
 	if failures.is_empty():
-		print("ALL EXTREME PHASE 1 RULE TESTS PASSED (23 checks).")
+		print("Phase 1 checks ", checks, ", failed 0")
 		quit(0)
 	else:
 		for msg in failures:
