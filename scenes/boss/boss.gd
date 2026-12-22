@@ -32,6 +32,8 @@ const SHEET := preload("res://assets/sprites/instructor.png")
 const RUSH := preload("res://resources/patterns/red_shift.tres")
 var rush: RedShift
 signal cut_started
+## A glitch step to another spot by the back wall (night lab only).
+signal blinked(from: Vector2)
 ## The bar is almost empty: the teacher throws the last question.
 signal last_stand_started
 signal attack_sound(cue: StringName)
@@ -125,6 +127,9 @@ const DROP_AGAIN := 0.62
 # The last question: once, near the end of the second bar, three attacks back to back while
 # the teacher cannot fall, then a long opening where any hit or the FIX ends the fight.
 const LAST_STAND_HP := 400
+## Before each new round of the four night lab attacks the teacher shows up elsewhere.
+const BLINK_SPOTS: Array[Vector2] = [Vector2(560, 344), Vector2(960, 344), Vector2(1360, 344)]
+const BLINK_CLEAR := 230.0
 const LAST_STAND: Array[StringName] = [&"matrix_cross", &"data_drop", &"red_compile"]
 const LAST_STAND_CALL := 1.5
 const LAST_STAND_REST := 0.12
@@ -415,15 +420,30 @@ func _physics_process(delta: float) -> void:
 			if target_player.global_position.distance_to(fix_position) <= FIX_RADIUS:
 				_collect_fix()
 			elif state_timer <= 0.0:
+				_blink()
 				_begin_next_pattern()
 		State.RECOVER:
 			if state_timer <= 0.0 and not _student_needs_room():
+				_blink()
 				_begin_next_pattern()
 		State.STUNNED:
 			if state_timer <= 0.0:
 				_begin_next_pattern()
 
 	queue_redraw()
+
+func _blink() -> void:
+	if phase != 1 or pattern_index != 0 or target_player == null:
+		return
+	var free: Array[Vector2] = []
+	for spot in BLINK_SPOTS:
+		if spot.distance_to(global_position) > 1.0 and spot.distance_to(target_player.global_position) >= BLINK_CLEAR:
+			free.append(spot)
+	if free.is_empty():
+		return
+	var from := global_position
+	global_position = free[rng.randi_range(0, free.size() - 1)]
+	blinked.emit(from)
 
 func _begin_next_pattern() -> void:
 	_clear_hazards()

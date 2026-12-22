@@ -151,6 +151,9 @@ func _title() -> void:
 	_txt(100,537,"절대자",204,ROSE)
 	_txt(110,624,"3분 안에 보스의 체력을 0으로!",36,PALE)
 	menu.title_actions()
+	if not game.ranking.is_empty():
+		var top: float = game.ranking[0]
+		_txt(110,676,"오늘 %d명 통과   ·   최고 기록 %02d:%04.1f" % [game.ranking.size(), int(top) / 60, fmod(top, 60.0)],30,GOLD)
 	_txt(110,931,"화면이 번쩍이는 장면이 있습니다.",22,MUTED)
 	_txt(110,958,"불편하면 설정에서 '섬광 줄이기'를 켜세요.",22,MUTED)
 	_mode_label(1888,46)
@@ -396,7 +399,7 @@ func _progress_bar() -> void:
 func _ending() -> void:
 	var win := session.state == GameSession.State.VICTORY
 	if not win:
-		game.Cinematic.say(self, game.ending_age, 0.15, 9.0, Story.DEFEAT)
+		game.Cinematic.say(self, game.ending_age, 0.15, 9.0, Story.DEFEAT, 690.0)
 	if not game.ending_stamped():
 		return
 	var age: float = game.ending_age - (game.WIN_STAMP if win else game.LOSS_STAMP)
@@ -422,7 +425,7 @@ func _results() -> void:
 	_txt(960,269,"FESTIVAL BOSS    /    RESULT",36,tone,true)
 	_txt(960,421,title,120,PALE,true)
 	var tenths := roundi(session.get_elapsed_time() * 10)
-	_txt(960,529,"%02d:%02d.%d      반사  %d회      FIX  %d회      피격  %d회" % [tenths/600,tenths/10%60,tenths%10,game.parries,game.fixes,game.hits],36,MUTED,true)
+	_txt(960,529,"%02d:%02d.%d    반사 %d회    회피 %d회    FIX %d회    피격 %d회" % [tenths/600,tenths/10%60,tenths%10,game.parries,game.dodges,game.fixes,game.hits],36,MUTED,true)
 	_box(430,575,1060,3,TRACK)
 	var detail := "남은 체력  %d   /   100" % life
 	if not win:

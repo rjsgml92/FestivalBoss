@@ -41,6 +41,7 @@ func _process(_delta: float) -> bool:
 	first_looks()
 	lesson()
 	endings()
+	dodge_and_blink()
 	last_question()
 	story()
 	flashes()
@@ -227,6 +228,34 @@ func endings() -> void:
 		step(1)
 		ticks += 1
 	check(ticks > 900 and ticks < 1000, "nobody pressing: the ending still finishes")
+
+func dodge_and_blink() -> void:
+	game.reset_round()
+	player.trigger_test_dash(Vector2.RIGHT)
+	game._on_boss_damage_player_requested(20, 700, &"glasses_beam")
+	step(30)
+	check(game.dodges == 1 and player.hp == 100, "a hit dashed through counts as a dodge")
+	player.dash_cooldown_timer = 0.0
+	player.trigger_test_dash(Vector2.LEFT)
+	game._on_boss_damage_player_requested(20, 701, &"glasses_beam")
+	step(14)
+	game._on_boss_damage_player_requested(20, 701, &"glasses_beam")
+	step(20)
+	check(game.dodges == 1 and player.hp < 100, "but not when the same attack still lands")
+	game.reset_round()
+	player.position = Vector2(960, 700)
+	var home := boss.position
+	boss.pattern_index = 0
+	boss._blink()
+	check(boss.position != home and boss.position in boss.BLINK_SPOTS, "the teacher steps to another spot")
+	boss.pattern_index = 1
+	home = boss.position
+	boss._blink()
+	check(boss.position == home, "only before a new round of attacks")
+	boss.pattern_index = 0
+	boss.phase = 2
+	boss._blink()
+	check(boss.position == home, "never in the AI room")
 
 func last_question() -> void:
 	game.reset_round()

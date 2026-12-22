@@ -292,6 +292,14 @@ func final_blow() -> void:
 	light(pos, WHITE, 14.0, 9.0, 0.9)
 	boss_white = 1.0
 
+## Glitch step: a red smear left behind, a cyan spark where the teacher lands.
+func blink(from: Vector2) -> void:
+	for p: Vector2 in [from, boss.position]:
+		puff(stage.to_3d(p, 0.1), 0.9)
+		burst(at(p + Vector2(0, -80), p.y), RED if p == from else MINT, p != from)
+		light(at(p + Vector2(0, -80), p.y), RED if p == from else MINT, 7.0, 4.0, 0.35)
+	boss_white = 1.0
+
 ## The last question: the room goes red around the teacher.
 func last_stand() -> void:
 	screen_flash(0.3)

@@ -99,16 +99,16 @@ static func prologue(c: CanvasItem, age: float) -> void:
 		line_text(c, Vector2(420, y), words.substr(0, int(t / 0.045) + 1), 48 if teacher else 42, Color(RED if teacher else CREAM, out))
 	line_text(c, Vector2(1650, 1048), "Enter  건너뛰기", 24, Color(CREAM, 0.55 * out))
 
-static func say(c: CanvasItem, age: float, from: float, to: float, words: String) -> void:
+static func say(c: CanvasItem, age: float, from: float, to: float, words: String, y: float = 958.0) -> void:
 	if age < from or age >= to:
 		return
 	var shown := mini(words.length(), int((age - from) / 0.045) + 1)
 	var wide := maxf(800.0, FONT.get_string_size(words, HORIZONTAL_ALIGNMENT_LEFT, -1, 40).x + 84.0)
 	var x := roundf(960.0 - wide * 0.5)
-	c.draw_rect(Rect2(x, 958, wide, 104), Color(INK, 0.94))
-	c.draw_rect(Rect2(x, 958, 6, 104), RED)
-	line_text(c, Vector2(x + 38, 996), Story.TEACHER, 24, RED)
-	line_text(c, Vector2(x + 38, 1046), words.substr(0, shown), 40, CREAM)
+	c.draw_rect(Rect2(x, y, wide, 104), Color(INK, 0.94))
+	c.draw_rect(Rect2(x, y, 6, 104), RED)
+	line_text(c, Vector2(x + 38, y + 38), Story.TEACHER, 24, RED)
+	line_text(c, Vector2(x + 38, y + 88), words.substr(0, shown), 40, CREAM)
 
 static func domain(c: CanvasItem, elapsed: float, pulse: float, _body: Vector2) -> void:
 	if elapsed > 0.98 and elapsed < 3.23:

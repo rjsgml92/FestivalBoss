@@ -118,6 +118,7 @@ const FIRST_LOOK := 1.4
 const ENDING_THEME := "res://assets/audio/ending_theme.wav"
 const PLAY_LOG := "user://plays.csv"
 const FIX_HEAL := 25
+const DODGE_CONFIRM := 0.3
 
 @onready var session: GameSession = $GameSession
 @onready var night_material: ShaderMaterial = $NightLab.material
@@ -185,6 +186,10 @@ var bark_left := 0.0
 var ending_music: AudioStreamPlayer
 ## Today's winning times, read once when a round ends.
 var ranking: Array[float] = []
+## Attacks dashed through. One counts only once it is over without a hit.
+var dodges := 0
+var dodge_action := -1
+var dodge_left := 0.0
 var mode := FESTIVAL
 var pattern_hits: Dictionary = {}
 ## Empty while automated, so tests never write into the booth's record.
@@ -237,6 +242,7 @@ func _ready() -> void:
 	boss.defeated.connect(func(): session.finish_victory("정보실 실기 시험 통과"))
 	boss.phase_changed.connect(_on_phase_changed)
 	boss.fix_applied.connect(_on_fix_applied)
+	boss.blinked.connect(func(from: Vector2): stage.fx.blink(from); _play_cue(&"boss_error_arm"))
 	boss.last_stand_started.connect(_on_last_stand)
 	boss.cut_started.connect(func(): _play_cue(&"boss_rush_slice"))
 	boss.attack_sound.connect(_on_attack_cue)
@@ -270,6 +276,10 @@ func reset_round(ready_only: bool = false) -> void:
 	finish_pressed = false
 	prologue_left = 0.0
 	barks_said.clear()
+	dodges = 0
+	dodge_action = -1
+	if ready_only:
+		ranking = todays_times()
 	bark_left = 0.0
 	ending_music.stop()
 	pattern_hits.clear()
@@ -353,6 +363,7 @@ func toggle_screen() -> void:
 func set_mode(value: int) -> void:
 	mode = clampi(value, 0, MODES.size() - 1)
 	_apply_mode()
+	ranking = todays_times()
 	hud.menu.save()
 	hud.queue_redraw()
 
@@ -500,6 +511,7 @@ func _physics_process(delta: float) -> void:
 		return
 	_update_attack_feedback(delta)
 	_update_barks(delta)
+	_update_dodge(delta)
 	if boss.state == BossController.State.TRANSITION:
 		_update_domain()
 	elif domain_frozen:
@@ -597,6 +609,15 @@ func say_bark(id: StringName) -> void:
 	barks_said[id] = true
 	bark = Story.BARKS[id]
 	bark_left = Story.BARK_TIME
+
+func _update_dodge(delta: float) -> void:
+	if dodge_left <= 0.0:
+		return
+	dodge_left -= delta
+	if dodge_left <= 0.0 and not player.was_hit_by(dodge_action) and player.state != PlayerController.State.DOWN:
+		dodges += 1
+		_spawn_ring(player.get_body_center(), SignalFX.MINT, 110, "회피!")
+		_play_cue(&"dash_ready")
 
 func _update_barks(delta: float) -> void:
 	bark_left = maxf(0.0, bark_left - delta)
@@ -704,6 +725,9 @@ func _on_boss_damage_player_requested(amount: int, action_id: int, source_patter
 		last_pattern = source_pattern
 		last_hit = hud.pattern_name(source_pattern)
 		pattern_hits[source_pattern] = int(pattern_hits.get(source_pattern, 0)) + 1
+	elif player.state == PlayerController.State.DASH and dodge_action != action_id:
+		dodge_action = action_id
+		dodge_left = DODGE_CONFIRM
 	if player.apply_damage(taken, action_id):
 		_spawn_ring(player.get_body_center(), Color("ff5272"), 96, "-%d" % taken)
 
