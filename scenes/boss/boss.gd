@@ -932,6 +932,13 @@ func _check_mic_shockwave_hit() -> void:
 func is_vanished() -> bool:
 	if melee == null or state not in [State.TELEGRAPH, State.ACTIVE]:
 		return false
+	if melee.kind == &"shadow_step" and state == State.ACTIVE and melee.age < Phase2Melee.SHADOW_VANISH_TIME:
+		return true
+	if melee.kind == &"leap_slam":
+		if state == State.TELEGRAPH and melee.visual_air_height >= 20.0:
+			return true
+		if state == State.ACTIVE and melee.age < Phase2Melee.LEAP_LAND_TIME:
+			return true
 	return melee.visual_alpha <= 0.05 or melee.visual_air_height >= 80.0
 
 func is_trajectory_active() -> bool:

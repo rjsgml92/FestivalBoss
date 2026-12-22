@@ -355,19 +355,38 @@ static func _melee_floor(c: CanvasItem, m: Phase2Melee, t: float, live: bool) ->
 			var side := m.facing.orthogonal()
 			var gold_ink := Color("59320a")
 			if not live:
-				# 2s GOLDEN homing trajectory on the floor: signals parryable projectile dash!
+				# 2s GOLDEN homing trajectory that smoothly fills up (0 -> 100%) to telegraph exact parry timing!
 				var hw := Phase2Melee.REND_DIRECT_HALF_W
 				var locked := t >= 0.94
-				c.draw_line(m.start, m.finish, Color("ffe05566") if locked else Color("ffd43b3c"), hw * 2.0)
+				var fill_end := m.start.lerp(m.finish, t)
+				# 1) Translucent guide lane across the full trajectory
+				c.draw_line(m.start, m.finish, Color("ffd43b24"), hw * 2.0)
+				# 2) Progressive golden fill rising from start -> finish AND swelling inward toward full width
+				c.draw_line(m.start, fill_end, Color(1.0, 0.86, 0.25, lerpf(0.28, 0.70, t)), hw * 2.0)
+				c.draw_line(m.start, m.finish, Color(1.0, 0.90, 0.35, 0.18 + 0.34 * t), lerpf(10.0, hw * 1.85, t))
+				# 3) Outer golden lane rails + end cap
 				for s in [-1, 1]:
 					c.draw_line(m.start + side * hw * s, m.finish + side * hw * s, gold_ink, 9)
 					c.draw_line(m.start + side * hw * s, m.finish + side * hw * s, WHITE if locked else GOLD, 4)
-				for i in 6:
-					var p := m.start.lerp(m.finish, fmod((float(i) / 6.0) + t * 2.4, 1.0))
+				c.draw_line(m.finish - side * hw, m.finish + side * hw, gold_ink, 9)
+				c.draw_line(m.finish - side * hw, m.finish + side * hw, WHITE if locked else GOLD, 4)
+				# 4) Crisp rising front bar showing exact charge progress toward launch (hits finish at 100% -> PARRY!)
+				c.draw_line(fill_end - side * hw, fill_end + side * hw, gold_ink, 11)
+				c.draw_line(fill_end - side * hw, fill_end + side * hw, WHITE if t >= 0.82 else GOLD, 5)
+				for i in 5:
+					var frac := (float(i) + 0.5) / 5.0
+					if frac > t:
+						continue
+					var p := m.start.lerp(m.finish, frac)
 					for k in [-1, 1]:
-						var wing: Vector2 = p - m.facing * 26.0 + side * (28.0 * k)
-						c.draw_line(wing, p, gold_ink, 11)
-						c.draw_line(wing, p, WHITE if locked else GOLD, 5)
+						var wing: Vector2 = p - m.facing * 24.0 + side * (28.0 * k)
+						c.draw_line(wing, p, gold_ink, 10)
+						c.draw_line(wing, p, WHITE if locked else GOLD, 4)
+				if locked:
+					# Final parry-timing flash right before launch!
+					c.draw_line(m.start, m.finish, Color(1.0, 0.98, 0.85, 0.45), hw * 1.65)
+					BladeFX.glint(c, m.start, m.facing, 34.0, GOLD, 0.98)
+					BladeFX.glint(c, m.finish, m.facing, 28.0, WHITE, 0.95)
 			elif m.stage == 1:
 				var hw := Phase2Melee.REND_DIRECT_HALF_W
 				c.draw_line(m.start, m.origin, Color("ffd43baa"), hw * 2.0)
