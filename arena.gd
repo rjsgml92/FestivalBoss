@@ -71,6 +71,7 @@ const CUES := {
 	&"down_dazed": preload("res://assets/audio/down_dazed.wav"),
 	&"down_rise": preload("res://assets/audio/down_rise.wav"),
 	&"heal": preload("res://assets/audio/heal.wav"),
+	&"strike_heavy": preload("res://assets/audio/strike_heavy.wav"),
 	&"power_down": preload("res://assets/audio/power_down.wav"),
 	&"finisher_cut": preload("res://assets/audio/finisher_cut.wav"),
 	&"domain_shatter": preload("res://assets/audio/domain_shatter.wav"),
@@ -96,7 +97,9 @@ var fx_duck_remaining := 0.0
 const MUSIC_SILENT_DB := -80.0
 const PARRY_HEAL := 12
 ## Hitstop in physics ticks, for the student, the teacher, the attacks and the clock alike.
-const FREEZE_THIRD := 3
+const FREEZE_THIRD := 6
+## Every third swing is the heavy one: more damage, a longer stop, its own light and shake.
+const THIRD_DAMAGE := 1.6
 const FREEZE_HURT := 4
 const FREEZE_PARRY := 8
 const FREEZE_FIX := 12
@@ -109,9 +112,9 @@ const LOSS_ENDING := 2.0
 ## Booth difficulty (F2 outside a fight): damage taken, teacher health, and help for newcomers
 ## (first warnings 1.4 times longer, a slow first gold volley).
 const MODES := [
-	{"name": "연습", "taken": 0.6, "health": 0.8, "help": true},
-	{"name": "축제", "taken": 0.8, "health": 1.0, "help": true},
-	{"name": "도전", "taken": 1.0, "health": 1.0, "help": false},
+	{"name": "연습", "taken": 0.6, "health": 0.8, "help": true, "ease": 1.25},
+	{"name": "축제", "taken": 0.7, "health": 1.0, "help": true, "ease": 1.12},
+	{"name": "도전", "taken": 1.0, "health": 1.0, "help": false, "ease": 1.0},
 ]
 const FESTIVAL := 1
 const FIRST_LOOK := 1.4
@@ -121,6 +124,8 @@ const FIX_HEAL := 25
 const DODGE_CONFIRM := 0.3
 ## Falling in the AI room retries from there, with at least this much time, and each try in a
 ## row softens the hits a little so that everyone can reach the ending.
+const CLASH_ACTION := 900001
+const PROLOGUE_CUES := [[Memory.CAUGHT, &"lock_on"], [Memory.TONIGHT, &"boss_error_arm"], [Memory.DIVE, &"boss_lens_prime"]]
 const RESUME_TIME := 120.0
 const RESUME_SOFTER := 0.1
 const RESUME_SOFTEST := 0.3
@@ -193,6 +198,19 @@ var ending_music: AudioStreamPlayer
 var ranking: Array[float] = []
 ## Attacks dashed through. One counts only once it is over without a hit.
 var dodges := 0
+## The beam clash: seconds since it began (-1 when none), how far the beam is pushed back.
+var clash_age := -1.0
+var clash_push := 0.0
+var clash_broke := 0.0
+var clash_pressed := 0.0
+var clash_from := Vector2.ZERO
+## The self-playing demo: starts on an idle title screen, any key or click ends it.
+const DEMO_IDLE := 25.0
+const DEMO_NIGHT := 22.0
+const DEMO_AI := 26.0
+var demo: Autopilot = null
+var demo_time := 0.0
+var idle_time := 0.0
 var dev_mode := false
 var dev_safe := false
 ## A round touched by developer keys is never recorded.
@@ -256,6 +274,7 @@ func _ready() -> void:
 	boss.fix_applied.connect(_on_fix_applied)
 	boss.blinked.connect(func(from: Vector2): stage.fx.blink(from); _play_cue(&"boss_error_arm"))
 	boss.last_stand_started.connect(_on_last_stand)
+	boss.last_stand_survived.connect(_start_clash)
 	boss.cut_started.connect(func(): _play_cue(&"boss_rush_slice"))
 	boss.attack_sound.connect(_on_attack_cue)
 	session.state_changed.connect(_on_session_state_changed)
@@ -287,6 +306,8 @@ func reset_round(ready_only: bool = false) -> void:
 	finish_wait = 0.0
 	finish_pressed = false
 	prologue_left = 0.0
+	clash_age = -1.0
+	clash_broke = 0.0
 	barks_said.clear()
 	dodges = 0
 	continues = 0
@@ -352,8 +373,63 @@ func reset_round(ready_only: bool = false) -> void:
 	_redraw()
 
 func _on_focus_lost() -> void:
+	if demo != null:
+		stop_demo()
+		return
 	if pause_on_focus_loss and session.is_playing() and not paused:
 		_set_paused(true)
+
+func _input(event: InputEvent) -> void:
+	if event is InputEventMouseMotion and demo == null:
+		idle_time = 0.0
+	var key: bool = event is InputEventKey and event.pressed and not event.echo
+	if key or (event is InputEventMouseButton and event.pressed) or (event is InputEventJoypadButton and event.pressed):
+		idle_time = 0.0
+		if demo != null:
+			stop_demo()
+			get_viewport().set_input_as_handled()
+
+func start_demo() -> void:
+	reset_round()
+	demo = Autopilot.new(self)
+	demo_time = 0.0
+	dev_used = true
+	player.read_cursor = boss.get_body_center
+	player.set_controls_enabled(false)
+	boss.set_active_enabled(false)
+	intro_left = INTRO_DURATION
+	prologue_left = Story.PROLOGUE_TIME
+	_prologue_music(true)
+
+func stop_demo() -> void:
+	demo.release()
+	demo = null
+	idle_time = 0.0
+	player.read_cursor = player.get_global_mouse_position
+	reset_round(true)
+
+func _update_demo(delta: float) -> void:
+	if not session.is_playing():
+		stop_demo()
+		return
+	if prologue_left > 0.0 or intro_left > 0.0:
+		return
+	if boss.state == BossController.State.TRANSITION:
+		demo.release()
+		return
+	demo_time += delta
+	if boss.phase == 1 and demo_time > DEMO_NIGHT:
+		boss.apply_damage(boss.MAX_HP, -1)
+		return
+	if demo_time > DEMO_NIGHT + DEMO_AI:
+		stop_demo()
+		return
+	# It is a show: never let the student fall, never let the bar run out.
+	if player.hp < 45:
+		player.restore(35)
+	if boss.phase == 2:
+		boss.hp = maxi(boss.hp, 900)
+	demo.steer()
 
 func _unhandled_input(event: InputEvent) -> void:
 	if _dev_key(event):
@@ -449,6 +525,7 @@ func _apply_mode() -> void:
 	boss.damage_scale = 1.0 / float(rules.health)
 	boss.first_look = FIRST_LOOK if rules.help else 1.0
 	boss.parry_lesson = rules.help
+	boss.ai_ease = rules.ease
 
 ## "섬광 줄이기": weaker flashes and shake, no white frames, no blinking.
 func refresh_comfort() -> void:
@@ -478,6 +555,8 @@ func _cue_level(cue: StringName) -> float:
 	if cue == &"down_dazed": return -2.0
 	if cue == &"heal": return -5.0
 	if cue in SWINGS: return -9.5
+	if cue == &"strike_3": return -10.0
+	if cue == &"strike_heavy": return -8.0
 	if cue in STRIKES: return -12.5
 	return -7.0
 
@@ -543,6 +622,14 @@ func _physics_process(delta: float) -> void:
 	if paused:
 		return
 	hud.advance(delta)
+	if demo != null:
+		_update_demo(delta)
+	elif hud.menu.persistent and session.state == GameSession.State.READY and hud.menu.page == BoothMenu.Page.HOME and not start_requested:
+		idle_time += delta
+		if idle_time > DEMO_IDLE:
+			start_demo()
+	else:
+		idle_time = 0.0
 	aim_hint_time = maxf(0, aim_hint_time - delta)
 	var was_burst := burst_left > 0.0
 	burst_left = maxf(0.0, burst_left - delta)
@@ -567,14 +654,20 @@ func _physics_process(delta: float) -> void:
 				player.set_controls_enabled(false)
 				boss.set_active_enabled(false)
 				prologue_left = Story.PROLOGUE_TIME
+				_prologue_music(true)
 			if consumed_click:
 				consume_click()
 		return
 	if prologue_left > 0.0:
 		# The press that started the round must not also skip its opening.
 		var skip := prologue_left < Story.PROLOGUE_TIME - SKIP_GUARD and (Input.is_action_just_pressed("attack") or Input.is_action_just_pressed("restart"))
+		var was := Story.PROLOGUE_TIME - prologue_left
 		prologue_left = 0.0 if skip else maxf(0.0, prologue_left - delta)
+		for beat: Array in PROLOGUE_CUES:
+			if not skip and was < beat[0] and Story.PROLOGUE_TIME - prologue_left >= beat[0]:
+				_play_cue(beat[1])
 		if prologue_left <= 0.0:
+			_prologue_music(false)
 			_play_cue(&"intro")
 		return
 	if intro_left > 0.0:
@@ -589,6 +682,10 @@ func _physics_process(delta: float) -> void:
 			boss.cinematic_pose = -1
 			_unlock_player()
 			boss.set_active_enabled(true)
+		_redraw()
+		return
+	if clash_age >= 0.0:
+		_update_clash(delta)
 		_redraw()
 		return
 	_update_attack_feedback(delta)
@@ -617,6 +714,19 @@ func _physics_process(delta: float) -> void:
 		if impact_rings[i].t >= 1.0:
 			impact_rings.remove_at(i)
 	_redraw()
+
+## The pictures play over the ending's quiet theme; the exam music starts with the lab.
+func _prologue_music(on: bool) -> void:
+	if AudioServer.get_driver_name() == "Dummy" and not OS.has_feature("movie"):
+		return
+	music_on = not on
+	if on:
+		night_music.stop()
+		if ending_music.stream:
+			ending_music.play()
+	else:
+		ending_music.stop()
+		night_music.play(0.0)
 
 func ending_stamped() -> bool:
 	return ending_age >= (WIN_STAMP if session.state == GameSession.State.VICTORY else LOSS_STAMP)
@@ -654,6 +764,11 @@ func _pose_finale(before: float) -> void:
 		player.position = finish_from.lerp(finish_to, clampf((ending_age - Finale.ASK) / Finale.DASH, 0.0, 1.0))
 	if before < Finale.SHATTER and ending_age >= Finale.SHATTER:
 		_play_cue(&"domain_shatter")
+	for i in 4:
+		# The lab's sleeping screens come on one by one.
+		var at := Finale.DAWN + 0.7 + i * 0.22
+		if before < at and ending_age >= at and ending_age < at + 0.1:
+			_play_cue(&"dash_ready")
 	if before < Finale.SHATTER + 1.0 and ending_age >= Finale.SHATTER + 1.0:
 		player.cinematic_pose = -1
 		player.facing = player.position.direction_to(boss.position)
@@ -662,7 +777,7 @@ func _pose_finale(before: float) -> void:
 			ending_music.play()
 	if ending_age >= Finale.RISE:
 		# Up again, eyes closed for a moment before the last words.
-		boss.cinematic_pose = 1 if ending_age < Finale.RISE + 0.35 or (ending_age > 8.3 and ending_age < 8.5) else 0
+		boss.cinematic_pose = 1 if ending_age < Finale.RISE + 0.35 or (ending_age > 7.9 and ending_age < 8.1) else 0
 
 ## Enter or a click during the ending: the last cut, then on to the stamp, then the results.
 func advance_ending() -> void:
@@ -676,6 +791,83 @@ func advance_ending() -> void:
 			ending_age = WIN_STAMP - 0.35
 			_pose_finale(before)
 	hud.queue_redraw()
+
+func _start_clash() -> void:
+	if not session.is_playing() or player.state == PlayerController.State.DEFEATED:
+		return
+	player.stand_up()
+	clash_age = 0.0
+	clash_push = Clash.START
+	clash_broke = 0.0
+	clash_pressed = 0.0
+	clash_from = player.position
+	boss.cinematic_pose = 2
+	bark_left = 0.0
+	_play_cue(&"boss_lens_prime")
+
+func clash_blade() -> Vector2:
+	return player.get_body_center() + player.position.direction_to(boss.position) * 62.0
+
+## Everyone else holds still; only presses count, held buttons do not.
+func _update_clash(delta: float) -> void:
+	var before := clash_age
+	clash_age += delta
+	clash_pressed = move_toward(clash_pressed, 0.0, delta * 9.0)
+	boss.hold_ticks = maxi(boss.hold_ticks, 2)
+	player.hold(2)
+	var spot := Clash.stand(boss.position)
+	player.position = clash_from.lerp(spot, smoothstep(0.0, Clash.RUN * 0.8, clash_age))
+	player.facing = player.position.direction_to(boss.position)
+	player.cinematic_pose = 9
+	if clash_age < Clash.RUN:
+		return
+	if before < Clash.RUN:
+		_play_cue(&"boss_lens_launch")
+		stage.fx.kick(1.0)
+		music_duck_remaining = 0.0
+	if clash_broke > 0.0:
+		clash_broke += delta
+		if clash_broke >= Clash.BREAK:
+			_end_clash(true)
+		return
+	var fresh := false
+	for action: StringName in [&"attack", &"parry", &"dodge"]:
+		fresh = fresh or Input.is_action_just_pressed(action)
+	if fresh:
+		clash_press()
+	clash_push -= Clash.PULL[mode] * delta
+	if clash_push >= 1.0 or (clash_age - Clash.RUN >= Clash.LIMIT and clash_push >= 0.5):
+		clash_broke = 0.001
+		_play_cue(&"finisher_cut")
+		stage.fx.kick(1.4)
+	elif clash_push <= 0.0 or clash_age - Clash.RUN >= Clash.LIMIT:
+		_end_clash(false)
+
+func clash_press() -> void:
+	clash_push += Clash.PUSH
+	clash_pressed = 1.0
+	_play_cue(STRIKES[int(clash_push * 20.0) % 2])
+	stage.fx.kick(0.25 + 0.35 * clash_push)
+	boss.flinch(3)
+
+func _end_clash(won: bool) -> void:
+	clash_age = -1.0
+	clash_broke = 0.0
+	boss.cinematic_pose = -1
+	boss.hold_ticks = 0
+	player.hold_ticks = 0
+	player.cinematic_pose = -1
+	player.held_presses.clear()
+	player.wait_for_release = true
+	if won:
+		# A blow as large as the whole bar: straight to the frozen last cut.
+		boss.apply_damage(boss.MAX_HP, -1)
+		return
+	say_bark(&"clash_lost")
+	var taken := 0 if dev_safe else mini(Clash.LOSS, player.hp - 1)
+	if taken > 0:
+		player.apply_damage(taken, CLASH_ACTION)
+		_spawn_ring(player.get_body_center(), Color("ff5272"), 96, "-%d" % taken)
 
 func _on_last_stand() -> void:
 	bark_left = 0.0
@@ -776,6 +968,9 @@ func _on_player_attack_swing(action_id: int, origin: Vector2, direction: Vector2
 		return
 	var variant := posmod(action_id-1000,SWINGS.size())
 	_play_cue(SWINGS[variant])
+	var heavy := variant == 2
+	if heavy:
+		damage = roundi(damage * THIRD_DAMAGE)
 	var landed := boss.check_player_melee_hit(action_id, origin, direction, attack_range, half_angle_rad, damage)
 	if not session.is_playing():
 		return
@@ -784,12 +979,15 @@ func _on_player_attack_swing(action_id: int, origin: Vector2, direction: Vector2
 		aim_hint_time = 0.0
 		strikes += 1
 		_play_cue(STRIKES[variant])
-		_spawn_ring(boss.get_body_center(), SignalFX.WHITE if strikes%3==0 else SignalFX.MINT, 95, "-%d" % boss.dealt(damage))
+		_spawn_ring(boss.get_body_center(), SignalFX.GOLD if heavy else SignalFX.MINT, 95, ("-%d!" if heavy else "-%d") % boss.dealt(damage))
 		impact_rings.back()["normal"] = direction
 		impact_rings.back()["contact"] = boss.get_body_center().move_toward(origin,48.0)
-		if strikes % 3 == 0:
+		if heavy:
 			impact_rings.back()["accent"] = true
 			freeze(FREEZE_THIRD)
+			boss.flinch(FREEZE_THIRD + 5)
+			stage.fx.heavy_strike(direction)
+			_play_cue(&"strike_heavy")
 		else:
 			boss.flinch(2)
 	elif boss.state != BossController.State.TRANSITION:
@@ -1168,6 +1366,9 @@ func _draw_upper_hazards(canvas: CanvasItem) -> void:
 			var from := finish_from if ending_age > Finale.ASK else player.position
 			Finale.world(canvas, ending_age, finish_wait, from, finish_to, boss.position)
 		return
+	if clash_age >= 0.0:
+		Clash.world(canvas, clash_age, clash_push, clash_broke, boss.get_glasses_pos(), clash_blade())
+		return
 	if boss.state == BossController.State.TRANSITION:
 		Cinematic.domain_world(canvas,boss.position,boss.TRANSITION_TIME-boss.state_timer,DOMAIN_PULSE,DOMAIN_SPEED)
 	SignalFX.upper(canvas, boss)
@@ -1201,6 +1402,7 @@ func _draw_upper_hazards(canvas: CanvasItem) -> void:
 				at = ring.pos + Vector2(-55,-102-t*65)
 			if ring.has("guard"):
 				at = ring.pos + Vector2(-246 if ring.pos.x>1580 else 98,-114-t*60)
-			at.y = maxf(at.y,124.0)
-			canvas.draw_string_outline(hud.FONT, at, ring.caption,HORIZONTAL_ALIGNMENT_LEFT,-1,36,7,Color("17152e"))
-			canvas.draw_string(hud.FONT, at, ring.caption,HORIZONTAL_ALIGNMENT_LEFT,-1,36,Color(ring.color))
+			at.y = maxf(at.y,158.0 if ring.has("accent") else 124.0)
+			var size := 58 if ring.has("accent") else 36
+			canvas.draw_string_outline(hud.FONT, at, ring.caption,HORIZONTAL_ALIGNMENT_LEFT,-1,size,7,Color("17152e"))
+			canvas.draw_string(hud.FONT, at, ring.caption,HORIZONTAL_ALIGNMENT_LEFT,-1,size,Color(ring.color))

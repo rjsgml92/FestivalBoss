@@ -44,11 +44,13 @@ func _process(_delta: float) -> bool:
 	dodge_and_blink()
 	resume()
 	developer()
+	clash()
 	last_question()
 	story()
 	flashes()
 	buses()
 	play_log()
+	demo() # last: this whole test is one frame, so its key presses would linger
 	print("Festival rule checks %d, failed %d" % [checks, failures])
 	quit(int(failures > 0))
 	return true
@@ -82,7 +84,7 @@ func clock_and_freeze() -> void:
 		check(boss.flinch_ticks > 0, "the teacher's body reacts to hit %d" % (i + 1))
 	var left: float = game.session.remaining_time
 	var timer := boss.state_timer
-	step(3)
+	step(game.FREEZE_THIRD)
 	check(game.session.remaining_time == left and boss.state_timer == timer, "clock and teacher stop together")
 	step(1)
 	check(game.session.remaining_time < left and boss.state_timer < timer, "and start again together")
@@ -108,7 +110,7 @@ func clock_and_freeze() -> void:
 	check(boss.state == BossController.State.TELEGRAPH, "then the attack is announced")
 
 func modes() -> void:
-	var taken := [18, 24, 30]
+	var taken := [18, 21, 30]
 	var dealt := [25, 20, 20]
 	for i in 3:
 		game.set_mode(i)
@@ -231,7 +233,7 @@ func endings() -> void:
 	while game.ending_left > 0.0 and ticks < 1200:
 		step(1)
 		ticks += 1
-	check(ticks > 900 and ticks < 1000, "nobody pressing: the ending still finishes")
+	check(ticks > 1100 and ticks < 1200, "nobody pressing: the ending still finishes")
 
 func resume() -> void:
 	game.reset_round()
@@ -360,11 +362,66 @@ func last_question() -> void:
 	check(order == boss.LAST_STAND, "three attacks back to back")
 	check(boss.hp == 1 and not boss.armored and game.session.is_playing(), "it cannot fall before the opening")
 	check(game.session.remaining_time >= clock - 0.05, "the clock waits")
+	step(1)
+	check(game.clash_age > 0.0, "then the beam clash")
+	player.hp = 5
+	step(30)
+	check(player.position.distance_to(boss.position) > 300.0 and player.position == player.position.clamp(player.ARENA_MIN, player.ARENA_MAX), "face to face, inside the room")
+	step(240)
+	check(game.clash_age < 0.0 and game.session.is_playing() and player.hp == 1 and boss.state == BossController.State.FIX, "nobody pressing: pushed back, never killed by it, and the opening comes")
+	check(player.cinematic_pose == -1 and boss.cinematic_pose == -1, "poses given back")
 	boss.hp = 400
 	player.position = boss.fix_position
 	step(2)
 	check(game.session.state == GameSession.State.VICTORY, "the FIX ends it")
 	check(game.grade() in ["S", "A", "B", "C"], "graded")
+
+func demo() -> void:
+	game.reset_round(true)
+	game.start_demo()
+	check(game.demo != null and game.prologue_left > 0.0, "the demo opens with the story")
+	var ticks := 0
+	var saw_ai := false
+	while game.demo != null and ticks < 9000:
+		step(1)
+		ticks += 1
+		saw_ai = saw_ai or boss.phase == 2
+	check(saw_ai and ticks > 2400 and ticks < 9000, "it fights into the AI room and ends by itself, %d ticks" % ticks)
+	check(game.session.state == GameSession.State.READY and not Input.is_action_pressed("attack"), "back on the title, keys released")
+	game.start_demo()
+	step(60)
+	var key := InputEventKey.new()
+	key.physical_keycode = KEY_A
+	key.pressed = true
+	game._input(key)
+	check(game.demo == null and game.session.state == GameSession.State.READY, "any key returns to the title")
+
+func clash() -> void:
+	for rate in [6, 9]: # presses this many ticks apart: ten and under seven a second
+		game.reset_round()
+		boss.apply_damage(9999, 51)
+		while boss.state == BossController.State.TRANSITION:
+			step(1)
+		boss.hp = 1
+		boss.last_stand = boss.LAST_STAND.size()
+		player.position = boss.position + Vector2(0, 150)
+		player.knock_down(Vector2.DOWN, 100.0)
+		boss.last_stand_survived.emit()
+		var clock: float = game.session.remaining_time
+		var ticks := 0
+		while game.clash_age >= 0.0 and ticks < 600:
+			if game.clash_age > Clash.RUN and ticks % rate == 0 and game.clash_broke == 0.0:
+				game.clash_press()
+			step(1)
+			ticks += 1
+		check(ticks > 60 and ticks < 400 and game.session.state == GameSession.State.VICTORY, "mashing wins the clash in %d ticks" % ticks)
+		check(is_equal_approx(game.session.remaining_time, clock) and game.finish_wait == 0.0, "off the clock, then the last cut")
+	game.reset_round()
+	boss.last_stand_survived.emit()
+	step(20)
+	game.reset_round()
+	step(2)
+	check(game.clash_age < 0.0 and player.cinematic_pose == -1, "a restart clears it")
 
 func story() -> void:
 	game.reset_round(true)

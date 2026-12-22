@@ -154,6 +154,19 @@ def heal():
     return buf
 
 
+def strike_heavy():
+    """Weight under the third blow: a falling low drum and a short crack. Kept below 400 Hz
+    after the first 30 ms, so attack warnings stay clear above it."""
+    t = seconds(0.34)
+    pitch = 46 + 104 * np.exp(-t * 26)
+    drum = np.sin(2 * np.pi * np.cumsum(pitch) / RATE) * np.exp(-t * 11)
+    drum = np.tanh(drum * 2.2)
+    buf = 0.8 * fade(drum, 0.001, 0.05)
+    crack = band(np.random.default_rng(77).standard_normal(len(seconds(0.03))), 900, 4200) * np.exp(-seconds(0.03) * 130)
+    place(buf, 0.0, peak(crack, -5), 1.0)
+    return peak(buf, -3)
+
+
 def write(name, data):
     OUT.mkdir(parents=True, exist_ok=True)
     with wave.open(str(OUT / (name + '.wav')), 'wb') as w:
@@ -168,3 +181,4 @@ if __name__ == '__main__':
     write('down_dazed', dazed())
     write('down_rise', rise())
     write('heal', heal())
+    write('strike_heavy', strike_heavy())

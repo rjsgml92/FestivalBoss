@@ -280,7 +280,7 @@ func test_blade() -> void:
 		player.trigger_test_attack(Vector2.UP)
 		var spark: Dictionary = game.impact_rings.back()
 		check(spark.contact.distance_to(boss.get_body_center()) < boss.HURTBOX_RADIUS, "spark on target")
-		check(spark.has("accent") == (i==2), "third contact accent")
+		check(spark.has("accent") == (i==1), "the third swing is the heavy one")
 	player.trigger_test_dash()
 	check(player.slash_timer == 0, "dash clears slash during follow-through")
 	game.reset_round()

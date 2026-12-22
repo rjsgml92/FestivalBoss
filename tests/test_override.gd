@@ -109,7 +109,7 @@ func roar() -> void:
 func stronger() -> void:
 	var from := Vector2(960, 700)
 	begin(&"glasses_beam", from)
-	check(is_equal_approx(boss.state_duration, 0.62 * boss.AI_TELL), "warnings are shorter in the AI room")
+	check(is_equal_approx(boss.state_duration, 0.62 * boss.AI_TELL * boss.ai_ease), "warnings are shorter in the AI room")
 	check(absf(boss.beam_end_angle - boss.beam_start_angle) > deg_to_rad(139.0), "a wider sweep")
 	player.position = Vector2(158, 244)
 	var start := boss.beam_start_angle

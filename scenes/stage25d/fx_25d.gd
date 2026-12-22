@@ -52,6 +52,9 @@ var intro_seen := -1.0
 var domain_seen := -1.0
 var core_light: OmniLight3D
 var finale_seen := -1.0
+var clashing := false
+var clash_clock := 0.0
+var clash_light: OmniLight3D
 var ember_clock := 0.0
 var ring_lights: Array[OmniLight3D] = []
 
@@ -300,6 +303,19 @@ func blink(from: Vector2) -> void:
 		light(at(p + Vector2(0, -80), p.y), RED if p == from else MINT, 7.0, 4.0, 0.35)
 	boss_white = 1.0
 
+## The third blow of a string: gold sparks through the teacher, dust driven along the cut.
+func heavy_strike(dir: Vector2) -> void:
+	var contact := boss.get_body_center().move_toward(player.get_body_center(), 48.0)
+	var pos := at(contact, boss.position.y)
+	var way := Vector3(dir.x, 0.35, dir.y)
+	burst(pos, GOLD, true, way, 38.0)
+	burst(pos, WHITE, true, way, 60.0)
+	light(pos, GOLD, 8.0, 4.5, 0.32)
+	kick(0.62)
+	boss_white = 1.0
+	for i in 3:
+		puff(stage.to_3d(boss.position + dir * (50.0 + i * 34.0), 0.1), 0.45 + 0.1 * i)
+
 ## The last question: the room goes red around the teacher.
 func last_stand() -> void:
 	screen_flash(0.3)
@@ -492,6 +508,7 @@ func _process(delta: float) -> void:
 	ripple = 0.0 if calm else 0.05
 	_intro_beats()
 	_finale_beats()
+	_clash_beats(delta)
 	var domain_dim := _domain(delta)
 	var lens := boss.current_pattern != null and boss.current_pattern.pattern_id == &"glasses_beam"
 	var charging := lens and boss.state == BossController.State.TELEGRAPH
@@ -515,7 +532,7 @@ func _process(delta: float) -> void:
 		target_dim = maxf(target_dim, 0.45)
 		danger = maxf(danger, 0.45)
 		boss_red = maxf(boss_red, 0.6)
-	if finale_seen >= 0.0 and finale_seen < Finale.SHATTER:
+	if (finale_seen >= 0.0 and finale_seen < Finale.SHATTER) or clashing:
 		target_dim = 0.8
 	dim = move_toward(dim, target_dim, delta * (3.0 if target_dim > dim else 1.2))
 	boss_red = move_toward(boss_red, charge, delta * 6.0)
@@ -530,7 +547,7 @@ func _process(delta: float) -> void:
 			var q := origin + dir * t
 			b.position = stage.to_3d(q + Vector2(0, 30), 0.5)
 			b.light_energy = 2.6 * (0.95 + ripple * sin(stage.time * 47.0 + i * 1.7))
-	stage.sky_plane.visible = not boss.drop_points.is_empty() or (finale_seen > 0.0 and finale_seen < Finale.SHATTER)
+	stage.sky_plane.visible = clashing or not boss.drop_points.is_empty() or (finale_seen > 0.0 and finale_seen < Finale.SHATTER)
 	# In the AI room the floor keeps bursting where the beam has just passed.
 	ember_clock -= delta
 	if firing and boss.phase == 2 and ember_clock <= 0.0:
@@ -670,6 +687,41 @@ func _finale_beats() -> void:
 			burst(stage.to_3d(q, 0.2), [WHITE, MINT, RED, HOT][i], true, Vector3.UP, 80.0)
 			puff(stage.to_3d(q, 0.1), 0.8)
 	finale_seen = maxf(age, 0.0)
+
+## The beam clash: both of them in frame, two colors of light moving with the meeting point.
+func _clash_beats(delta: float) -> void:
+	if clash_light == null:
+		clash_light = OmniLight3D.new()
+		clash_light.omni_range = 6.5
+		clash_light.shadow_enabled = false
+		clash_light.visible = false
+		eye_light.get_parent().add_child(clash_light)
+	if arena.clash_age < 0.0:
+		if clashing:
+			clashing = false
+			clash_light.visible = false
+			if arena.session.is_playing():
+				stage.cine = Vector3.ZERO
+		return
+	clashing = true
+	var eyes := boss.get_glasses_pos()
+	var blade: Vector2 = arena.clash_blade()
+	var mid := eyes.lerp(blade, 0.5)
+	stage.cine = Vector3(mid.x, mid.y + 70.0, 2.0)
+	if arena.clash_age < Clash.RUN:
+		return
+	# One steady light that travels and changes color with the push: relighting would strobe.
+	var push: float = arena.clash_push
+	var point := Clash.meet(eyes, blade, push)
+	var pos: Vector3 = stage.to_3d(Vector2(point.x, boss.position.y), 0.7)
+	clash_light.visible = true
+	clash_light.position = pos
+	clash_light.light_color = RED.lerp(MINT, smoothstep(0.1, 0.9, push))
+	clash_light.light_energy = 6.0 * smoothstep(0.0, 0.3, arena.clash_age - Clash.RUN)
+	clash_clock -= delta
+	if clash_clock <= 0.0:
+		clash_clock = 0.15
+		burst(pos, HOT.lerp(MINT, push), false, Vector3.UP, 80.0)
 
 ## One-shot beats of the opening: the glasses catch the light, then the title slams in.
 func _intro_beats() -> void:

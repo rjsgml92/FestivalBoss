@@ -8,8 +8,9 @@ const DASH := 0.10
 const SHATTER := 1.55
 const HOME := 3.3         # the night lab is back
 const RISE := 3.9         # the teacher gets up
-const STAMP := 11.2
-const END := 13.0
+const DAWN := 8.7         # cut to the windows: the night is over
+const STAMP := 14.2
+const END := 16.4
 const PAST := 175.0       # how far beyond the teacher the cut ends
 const INK := Color("100d21")
 const CREAM := Color("fff2dc")
@@ -72,7 +73,12 @@ static func world(c: CanvasItem, age: float, wait: float, from: Vector2, to: Vec
 
 ## Screen layer: letterbox, the prompt, the breaking picture, the lines.
 static func screen(c: CanvasItem, age: float, wait: float, at: Vector2) -> void:
-	var bar := 96.0 * smoothstep(0.0, 0.35, age + wait) * (1.0 - smoothstep(STAMP - 0.4, STAMP, age))
+	if age >= DAWN - 0.3:
+		if age >= DAWN:
+			Memory.dawn(c, age - DAWN, END - DAWN)
+		# A short dip to black hides the change of picture.
+		c.draw_rect(Rect2(0, 0, 1920, 1080), Color("05050c", smoothstep(DAWN - 0.3, DAWN, age) * (1.0 - smoothstep(DAWN, DAWN + 0.6, age))))
+	var bar := 96.0 * smoothstep(0.0, 0.35, age + wait)
 	c.draw_rect(Rect2(0, 0, 1920, bar), Color("05050c"))
 	c.draw_rect(Rect2(0, 1080 - bar, 1920, bar), Color("05050c"))
 	if age <= ASK and wait > 0.0:
@@ -81,10 +87,10 @@ static func screen(c: CanvasItem, age: float, wait: float, at: Vector2) -> void:
 		_cracks(c, at, smoothstep(0.95, SHATTER - 0.05, age))
 	elif age >= SHATTER and age < SHATTER + 1.5:
 		_shards(c, at, age - SHATTER)
-	if age >= 2.9 and age < STAMP - 0.2:
-		var a := smoothstep(2.9, 3.1, age) * (1.0 - smoothstep(STAMP - 0.6, STAMP - 0.2, age))
+	if age >= 2.9 and age < DAWN:
+		var a := smoothstep(2.9, 3.1, age) * (1.0 - smoothstep(DAWN - 0.5, DAWN - 0.2, age))
 		var shown := mini(Story.CONSOLE.length(), int((age - 2.9) / 0.03))
-		Cine.line_text(c, Vector2(110, 62), Story.CONSOLE.substr(0, shown), 34, Color(MINT, a))
+		Cine.line_text(c, Vector2(110, 66), Story.CONSOLE.substr(0, shown), 34, Color(MINT, a))
 	for i in Story.VICTORY.size():
 		var from: float = Story.VICTORY[i][0]
 		var to: float = Story.VICTORY[i + 1][0] if i + 1 < Story.VICTORY.size() else STAMP - 0.2

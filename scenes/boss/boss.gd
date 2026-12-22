@@ -36,6 +36,8 @@ signal cut_started
 signal blinked(from: Vector2)
 ## The bar is almost empty: the teacher throws the last question.
 signal last_stand_started
+## All three final attacks were survived; the arena answers with the beam clash.
+signal last_stand_survived
 signal attack_sound(cue: StringName)
 const PHASE_TWO := [
 	preload("res://resources/patterns/matrix_cross.tres"),
@@ -194,6 +196,8 @@ var defeat_age := 0.0
 ## warning of each pattern lasts, and whether the slow parry lesson is on.
 var damage_scale := 1.0
 var first_look := 1.0
+## Longer warnings in the AI room for the easier booth modes.
+var ai_ease := 1.0
 var parry_lesson := false
 var seen_patterns: Dictionary = {}
 ## Stretch of the warning being shown now (1 once the pattern has been seen).
@@ -543,7 +547,7 @@ func _look() -> void:
 func telegraph_time() -> float:
 	var tempo := 1.0
 	if phase == 2:
-		tempo = AI_TELL_BY_PATTERN.get(current_pattern.pattern_id, AI_TELL)
+		tempo = AI_TELL_BY_PATTERN.get(current_pattern.pattern_id, AI_TELL) * ai_ease
 	return current_pattern.telegraph_duration * look_scale * tempo
 
 func beam_half_width() -> float:
@@ -941,9 +945,12 @@ func _update_compile() -> void:
 			# This point is 449 px from the previous candidate and stays inside the arena.
 			if fix_position.distance_to(global_position) < 158:
 				fix_position = feet + Vector2(offset,0)
-	var opening := LAST_STAND_OPENING if armored else current_pattern.recover_duration
+	var survived := armored
+	var opening := LAST_STAND_OPENING if survived else current_pattern.recover_duration
 	armored = false
 	_enter_state(State.FIX, opening, "수정 키", "민트색 FIX를 밟으세요")
+	if survived:
+		last_stand_survived.emit()
 
 func _collect_fix() -> void:
 	var start := fix_position
@@ -1219,7 +1226,7 @@ func _draw() -> void:
 		draw_set_transform(Vector2.ZERO)
 		return
 	var frame := 1 if fmod(anim_time, 2.9) < 0.12 else 0
-	if cinematic_pose >= 0 and state in [State.IDLE, State.DEFEATED]:
+	if cinematic_pose >= 0 and state in [State.IDLE, State.FIX, State.DEFEATED]:
 		frame = cinematic_pose
 	elif state == State.STUNNED or state == State.DEFEATED:
 		frame = 4

@@ -76,8 +76,12 @@ func run() -> void:
 		game.refresh_comfort()
 	for i in 60:
 		await process_frame
+	if OS.get_cmdline_user_args().has("--clash"):
+		await clash()
+		quit(0)
+		return
 	game.start_requested = true
-	await watch("opening", 7.0)
+	await watch("story and opening", 17.0)
 	game.reset_round()
 	var player: PlayerController = game.player
 	for p in [&"glasses_beam", &"error_zone", &"mic_shockwave", &"red_compile"]:
@@ -90,7 +94,7 @@ func run() -> void:
 	game.boss.apply_damage(game.boss.MAX_HP, 90001)
 	await watch("domain expansion", 6.2)
 	# Repeated, because where the two stand changes how much of the picture lights up.
-	for round in 5:
+	for round in 1 if OS.get_cmdline_user_args().has("--quick") else 5:
 		for p in [&"matrix_cross", &"red_shift", &"data_drop", &"glasses_beam", &"error_zone", &"red_compile", &"mic_shockwave"]:
 			if player.state == PlayerController.State.DEFEATED:
 				game.reset_round()
@@ -100,5 +104,15 @@ func run() -> void:
 			game.boss.force_pattern_for_test(p)
 			await watch("AI room " + p, 2.4)
 	game.boss.apply_damage(game.boss.MAX_HP, 90002)
-	await watch("kill and ending", 9.0)
+	await watch("kill, dawn, stamp", 18.0)
+	await clash()
 	quit(0)
+
+func clash() -> void:
+	game.reset_round()
+	game.boss.resume_ai_room()
+	game.boss.hp = 1
+	game.boss.last_stand = 3
+	game.boss.last_stand_survived.emit()
+	# Pressing just hard enough to stay near the middle, where the light is strongest.
+	await watch("beam clash", 6.0, func(): if game.clash_age > Clash.RUN and game.clash_push < 0.55 and game.clash_age < 5.0: game.clash_press())
