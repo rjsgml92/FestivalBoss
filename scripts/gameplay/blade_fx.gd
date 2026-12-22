@@ -40,19 +40,19 @@ static func ribbon(c: CanvasItem,p: Vector2,a: float,b: float,r: float,width: fl
 	outer.append_array(inner)
 	c.draw_colored_polygon(outer,col)
 
-static func sweep(c: CanvasItem,p: Vector2,a: float,b: float,r: float,t: float,ruby: bool = false) -> void:
-	if not ruby:
+static func sweep(c: CanvasItem,p: Vector2,a: float,b: float,r: float,t: float,ruby: bool = false,gold: bool = false) -> void:
+	if not ruby and not gold:
 		student_edge(c,p,a,b,r,t)
 		return
-	var ink := Color("4b123d")
-	var deep := Color("ad124a") if ruby else Color("2951c6")
-	var mid := FIRE if ruby else Color("00c5de")
-	var glow := Color("ff9349") if ruby else CYAN
-	var cap := Color("fff5bb") if ruby else ICE
+	var ink := Color("59320a") if gold else Color("4b123d")
+	var deep := Color("c97b10") if gold else Color("ad124a")
+	var mid := Color("ffbf26") if gold else FIRE
+	var glow := SUN if gold else Color("ff9349")
+	var cap := Color("fffdf0") if gold else Color("fff5bb")
 	var span := b-a
 	var power := 1.0-smoothstep(0.52,1.0,t)
 	if power < 0.01: return
-	var width := (74.0 if ruby else 57.0) * (1.0-t*0.54)
+	var width := 74.0 * (1.0-t*0.54)
 	ribbon(c,p,a,b,r,width+7,Color(ink,power*0.9),11)
 	ribbon(c,p,a,b,r-4,width-2,Color(deep,power),10)
 	ribbon(c,p,a+0.02*span,b,r-4,width*0.64,Color(mid,power),9)
@@ -66,7 +66,7 @@ static func sweep(c: CanvasItem,p: Vector2,a: float,b: float,r: float,t: float,r
 		var pr := p + v*(r-width*(0.28+float((i*17)%9)*0.166))
 		var tangent := v.orthogonal().rotated(0.23)
 		shard(c,pr,tangent,8+float((i*13)%21),2.8,Color(cap if i%3 else glow,power))
-	glint(c,p+Vector2.from_angle(b)*(r-8),Vector2.from_angle(b),19 if not ruby else 28,glow,power)
+	glint(c,p+Vector2.from_angle(b)*(r-8),Vector2.from_angle(b),28,glow,power)
 
 # The line shears into a few broken scan segments as it leaves the steel.
 static func student_edge(c: CanvasItem,p: Vector2,a: float,b: float,r: float,t: float) -> void:
@@ -204,6 +204,23 @@ static func red_blade(c: CanvasItem,grip: Vector2,tip: Vector2,hot: bool) -> voi
 	shard(c,mid+v*6,v,grip.distance_to(tip)*0.42,8,Color("fff9ce") if hot else Color("ff8596"))
 	glint(c,a,side,20,FIRE)
 	if hot: glint(c,tip,v,24,Color("ff8d5f"))
+
+static func gold_blade(c: CanvasItem,grip: Vector2,tip: Vector2,hot: bool) -> void:
+	var v := grip.direction_to(tip)
+	var side := v.orthogonal()
+	var a := grip+v*30
+	var b := tip-v*42
+	var mid := grip.lerp(tip,0.55)
+	c.draw_line(grip-v*25,a,Color("59320a"),16)
+	c.draw_line(grip-v*25,a,SUN,7)
+	for sign_y in [-1,1]:
+		var d: Vector2 = side*sign_y
+		c.draw_colored_polygon(PackedVector2Array([grip+v*12,a+d*26,b+d*17,tip]),Color("59320a"))
+		c.draw_colored_polygon(PackedVector2Array([a,a+d*21,b+d*12,tip-v*7]),SUN if sign_y==1 else Color("e09619"))
+		c.draw_line(a+d*17,b+d*9,Color("fff7cc"),4)
+	shard(c,mid+v*6,v,grip.distance_to(tip)*0.44,9,Color.WHITE if hot else SUN)
+	glint(c,a,side,22,SUN)
+	if hot: glint(c,tip,v,30,SUN)
 
 static func teacher_arm(c: CanvasItem,body: Vector2,rush: RedShift,live: bool,t: float) -> void:
 	var sweeping := live and rush.age>=RedShift.CUT

@@ -17,10 +17,10 @@ const START_BUTTON := Rect2(108,682,633,104)
 const RETRY_BUTTON := Rect2(620,723,680,95)
 const PATTERNS := {
 	&"red_shift": ["코드 절단", "옆으로 피한 뒤 원 밖으로"],
-	&"combo_slash": ["연속 참격", "좌우 베기 후 찌르기 회피"],
-	&"shadow_step": ["배후 습격", "등 뒤 출현 즉시 이탈"],
-	&"afterimage_rend": ["잔상 폭파", "붉은 잔상 선에서 벗어나기"],
-	&"leap_slam": ["도약 강타", "착지 원과 십자 검파 사이로"],
+	&"combo_slash": ["연속 참격", "노란 참격에 우클릭 패링"],
+	&"shadow_step": ["배후 습격", "사라진 뒤 등 뒤 출현 시 대시"],
+	&"afterimage_rend": ["잔상 폭파", "유도 궤적과 폭발 잔상 이탈"],
+	&"leap_slam": ["도약 강타", "착지 후 3연속 십자 검파 회피"],
 	&"glasses_beam": ["안경 빔", "빔을 가로질러 대시"],
 	&"code_transmission": ["코드 전송", "금색이 닿을 때 우클릭"],
 	&"red_compile": ["오류 컴파일", "빨간 선 옆으로 이동"],
@@ -290,7 +290,7 @@ func _instruction() -> void:
 		var id := boss.current_pattern.pattern_id
 		title = pattern_name(id)
 		hint = PATTERNS.get(id, ["",boss.current_pattern.counterplay_hint])[1]
-		color = GOLD if id == &"code_transmission" else ROSE
+		color = GOLD if id in [&"code_transmission", &"combo_slash"] else ROSE
 		if id == &"red_shift" and boss.rush:
 			hint = "옆으로 대시" if boss.rush.age < RedShift.RUN else "원 밖으로 이동"
 		elif id == &"red_compile" and boss.compile_cleared_screen():

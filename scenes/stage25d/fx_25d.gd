@@ -330,13 +330,74 @@ func _on_cut() -> void:
 		puff(stage.to_3d(p + Vector2.from_angle(i * TAU / 4.0) * 110.0, 0.1), 0.55)
 
 func _on_melee_impact(world_pos: Vector2, kind: StringName) -> void:
-	kick(0.75 if kind in [&"leap_slam", &"afterimage_rend"] else 0.48)
-	flash = maxf(flash, 0.16 if kind in [&"leap_slam", &"afterimage_rend"] else 0.08)
-	light(stage.to_3d(world_pos, 0.55), Color(1, 0.22, 0.34), 8.5, 6.0, 0.32)
-	burst(stage.to_3d(world_pos, 0.35), HOT, true, Vector3.UP, 130.0)
-	if kind == &"leap_slam":
-		for i in 4:
-			puff(stage.to_3d(world_pos + Vector2.from_angle(i * TAU / 4.0) * 120.0, 0.1), 0.65)
+	match kind:
+		&"melee_parry":
+			kick(1.3)
+			flash = maxf(flash, 0.28)
+			light(stage.to_3d(world_pos, 0.6), GOLD, 10.5, 6.5, 0.48)
+			burst(stage.to_3d(world_pos, 0.45), GOLD, true)
+			boss_white = 1.0
+		&"combo_slash", &"combo_thrust":
+			kick(0.75 if kind == &"combo_thrust" else 0.55)
+			flash = maxf(flash, 0.10 if kind == &"combo_thrust" else 0.05)
+			light(stage.to_3d(world_pos, 0.5), GOLD, 7.5, 5.2, 0.26)
+			burst(stage.to_3d(world_pos, 0.35), GOLD, kind == &"combo_thrust", Vector3.UP, 110.0)
+		&"shadow_vanish":
+			kick(0.45)
+			light(stage.to_3d(world_pos, 0.4), RED, 5.5, 4.0, 0.25)
+			burst(stage.to_3d(world_pos, 0.35), RED, false, Vector3.UP, 150.0)
+		&"shadow_appear":
+			kick(0.85)
+			flash = maxf(flash, 0.14)
+			light(stage.to_3d(world_pos, 0.55), RED, 8.5, 5.8, 0.32)
+			puff(stage.to_3d(world_pos, 0.1), 0.75)
+		&"shadow_step":
+			kick(1.35)
+			flash = maxf(flash, 0.20)
+			light(stage.to_3d(world_pos, 0.55), Color(1, 0.18, 0.32), 10.0, 7.0, 0.40)
+			burst(stage.to_3d(world_pos, 0.4), HOT, true, Vector3.UP, 160.0)
+		&"rend_launch":
+			kick(0.85)
+			light(stage.to_3d(world_pos, 0.45), HOT, 8.0, 5.5, 0.26)
+			puff(stage.to_3d(world_pos, 0.1), 0.7)
+		&"rend_land":
+			kick(0.95)
+			light(stage.to_3d(world_pos, 0.4), RED, 7.0, 5.0, 0.28)
+			puff(stage.to_3d(world_pos, 0.1), 0.8)
+		&"afterimage_rend":
+			kick(1.55)
+			flash = maxf(flash, 0.26)
+			if boss.melee != null:
+				for i in 5:
+					var pt := boss.melee.start.lerp(boss.melee.finish, float(i) / 4.0)
+					light(stage.to_3d(pt, 0.55), RED, 8.5, 5.5, 0.42)
+					burst(stage.to_3d(pt, 0.3), HOT, i == 2, Vector3.UP, 130.0)
+			else:
+				light(stage.to_3d(world_pos, 0.55), RED, 9.5, 6.5, 0.42)
+				burst(stage.to_3d(world_pos, 0.35), HOT, true, Vector3.UP, 140.0)
+		&"leap_land":
+			kick(1.5)
+			flash = maxf(flash, 0.22)
+			light(stage.to_3d(world_pos, 0.5), HOT, 10.5, 7.2, 0.42)
+			burst(stage.to_3d(world_pos, 0.25), HOT, true, Vector3.UP, 150.0)
+			for i in 4:
+				puff(stage.to_3d(world_pos + Vector2.from_angle(i * TAU / 4.0) * 140.0, 0.1), 0.85)
+		&"leap_wave", &"leap_wave_final":
+			var is_final := kind == &"leap_wave_final"
+			kick(1.6 if is_final else 1.2)
+			flash = maxf(flash, 0.24 if is_final else 0.14)
+			light(stage.to_3d(world_pos, 0.6), GOLD if is_final else RED, 10.0 if is_final else 8.0, 7.0, 0.38)
+			burst(stage.to_3d(world_pos, 0.3), GOLD if is_final else HOT, true, Vector3.UP, 140.0)
+			if boss.melee != null:
+				var w_idx := maxi(1, boss.melee.active_wave_index)
+				for dir in boss.melee.get_cross_dirs_for_wave(w_idx):
+					var p_mid := world_pos + dir * 320.0
+					light(stage.to_3d(p_mid, 0.45), RED, 6.5, 4.5, 0.30)
+					puff(stage.to_3d(p_mid, 0.08), 0.5)
+		_:
+			kick(0.75)
+			light(stage.to_3d(world_pos, 0.55), Color(1, 0.22, 0.34), 8.5, 6.0, 0.32)
+			burst(stage.to_3d(world_pos, 0.35), HOT, true, Vector3.UP, 130.0)
 
 func _on_boss_damaged(amount: int, _id: int) -> void:
 	var contact := boss.get_body_center().move_toward(player.get_body_center(), 48.0)

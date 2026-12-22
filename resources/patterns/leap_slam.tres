@@ -6,10 +6,10 @@
 script = ExtResource("1")
 pattern_id = &"leap_slam"
 display_name = "도약 강타"
-counterplay_hint = "착지 원과 십자 검파 사이로 이동"
+counterplay_hint = "착지 후 3연속 십자 검파 회피!"
 damage = 30
 telegraph_duration = 0.58
-active_duration = 0.98
-recover_duration = 1.00
+active_duration = 1.62
+recover_duration = 1.05
 phase = 2
 radius = 235.0

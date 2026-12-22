@@ -315,7 +315,7 @@ func _process(delta: float) -> void:
 	# Just above the tallest wall: a short path through the fog keeps the picture clear.
 	t.origin = to_3d(snapped) + Vector3(0.0, CAMERA_HEIGHT, 0.0)
 	var texel := View.TEXEL_WORLD * S
-	var steps := 0 if shake <= 0.0 else (1 if shake < 0.4 else (2 if shake < 0.8 else 3))
+	var steps := 0 if shake <= 0.0 else (1 if shake < 0.38 else (2 if shake < 0.75 else (3 if shake < 1.12 else (4 if shake < 1.45 else 5))))
 	if steps == 0:
 		shake_offset = Vector2i.ZERO
 	elif Engine.get_process_frames() % 2 == 0:

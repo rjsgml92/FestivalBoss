@@ -506,7 +506,7 @@ func _update_telegraph() -> void:
 	if current_pattern == null:
 		return
 	if melee != null and target_player != null:
-		melee.step_telegraph(get_state_progress(), target_player.global_position, target_player.facing)
+		melee.step_telegraph(get_state_progress(), global_position, target_player.global_position, target_player.facing)
 		return
 	if current_pattern.pattern_id == &"code_transmission" and state_timer > 0.16 and target_player != null:
 		var delta_vec := target_player.get_body_center() - get_glasses_pos()
@@ -651,14 +651,24 @@ func _update_active_pattern(delta: float) -> void:
 				melee = null
 				_enter_recover()
 				return
-			var res := melee.advance_active(state_duration - state_timer, global_position, target_player.global_position)
+			var res := melee.advance_active(state_duration - state_timer, global_position, target_player.global_position, target_player.facing)
 			global_position = res["boss_pos"]
 			var cue: StringName = res["cue"]
 			if cue != &"":
 				attack_sound.emit(cue)
-			if bool(res["cut_fx"]):
-				melee_impact.emit(melee.finish if melee.kind in [&"shadow_step", &"leap_slam", &"afterimage_rend"] else global_position, melee.kind)
+			var impact_kind: StringName = res["impact_kind"]
+			if impact_kind != &"":
+				melee_impact.emit(res["impact_pos"], impact_kind)
 			if bool(res["hit"]):
+				if bool(res["parryable"]) and target_player != null and target_player.is_parrying():
+					target_player.on_parry_success()
+					attack_sound.emit(&"boss_reflect_arrival")
+					melee_impact.emit(get_body_center(), &"melee_parry")
+					reflected_hit.emit()
+					apply_damage(REFLECT_DAMAGE, -1)
+					if state != State.DEFEATED:
+						_enter_stunned()
+					return
 				damage_player_requested.emit(current_pattern.damage, current_action_id + int(res["action_offset"]), current_pattern.pattern_id)
 		&"red_compile":
 			_update_compile()
@@ -969,6 +979,8 @@ func charging() -> bool:
 func _draw() -> void:
 	var air_y := melee.visual_air_height if melee != null and state in [State.TELEGRAPH, State.ACTIVE] else 0.0
 	var vis_alpha := melee.visual_alpha if melee != null and state in [State.TELEGRAPH, State.ACTIVE] else 1.0
+	if vis_alpha <= 0.01:
+		return
 	var shadow_scale := clampf(1.0 - air_y / 700.0, 0.35, 1.0)
 	draw_set_transform(Vector2.ZERO, 0.0, Vector2(shadow_scale, 0.4 * shadow_scale))
 	draw_circle(Vector2.ZERO, 71, Color("0a0c276e"))
@@ -1046,9 +1058,19 @@ func _draw() -> void:
 		draw_rect(Rect2(-12,-94,27,16),Color("ffe6d9"))
 		draw_line(Vector2(-11,-86),Vector2(9,-86),Color("9d4053"),4)
 	else:
-		if air_y > 0.5:
-			draw_set_transform(Vector2(0.0, -air_y))
-		draw_texture_rect_region(SHEET, Rect2(-96,-180,192,192), Rect2(frame*64,0,64,64), tint)
+		if melee != null and melee.kind == &"afterimage_rend" and state == State.ACTIVE and melee.stage == 1:
+			# Boss rockets like a blazing crimson projectile!
+			var dir := melee.facing
+			var ang := dir.angle()
+			BladeFX.jet(self, Vector2(0.0, -76.0), dir, 220.0, true)
+			draw_set_transform(Vector2(0.0, -76.0), ang, Vector2(1.28, 0.78))
+			draw_circle(Vector2(28, 0), 58.0, Color("ff1a4555"))
+			draw_texture_rect_region(SHEET, Rect2(-96,-96,192,192), Rect2(frame*64,0,64,64), Color("ffccd6"))
+			BladeFX.glint(self, Vector2(72, 0), Vector2.RIGHT, 34.0, SignalFX.RED, 0.95)
+		else:
+			if air_y > 0.5:
+				draw_set_transform(Vector2(0.0, -air_y))
+			draw_texture_rect_region(SHEET, Rect2(-96,-180,192,192), Rect2(frame*64,0,64,64), tint)
 	draw_set_transform(Vector2.ZERO)
 	if state == State.STUNNED:
 		draw_rect(Rect2(-75,-191,150,16), Color("120f29"))

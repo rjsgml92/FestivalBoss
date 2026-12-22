@@ -6,10 +6,10 @@
 script = ExtResource("1")
 pattern_id = &"afterimage_rend"
 display_name = "잔상 폭파"
-counterplay_hint = "돌진 선과 붉은 잔상에서 이탈"
+counterplay_hint = "유도 궤적과 폭발 잔상에서 이탈!"
 damage = 28
-telegraph_duration = 0.56
+telegraph_duration = 2.00
 active_duration = 1.24
-recover_duration = 0.92
+recover_duration = 0.95
 phase = 2
-radius = 118.0
+radius = 128.0
