@@ -97,12 +97,16 @@ func play() -> void:
 				&"red_shift":
 					saw_rush = true
 					var r := boss.rush
-					if boss.state == BossController.State.TELEGRAPH and boss.get_state_progress() < 0.05:
+					# It follows until half its warning: read the marks once they lock.
+					var locked := boss.phase == 1 or boss.get_state_progress() >= boss.AI_RUSH_LOCK
+					if boss.state == BossController.State.TELEGRAPH and not locked:
+						escape = player.position
+					elif boss.state == BossController.State.TELEGRAPH and boss.get_state_progress() < boss.AI_RUSH_LOCK + 0.06:
 						var best := INF
 						for k in 24:
 							var offset := Vector2.from_angle(k*TAU/24.0)
-							var p := (r.finish + offset * 308).clamp(player.ARENA_MIN,player.ARENA_MAX)
-							if p.distance_to(r.finish) < 286 or boss._point_to_segment_distance(p,r.start,r.finish) < r.WIDTH + 64:
+							var p := (r.finish + offset * (r.radius + 40)).clamp(player.ARENA_MIN,player.ARENA_MAX)
+							if p.distance_to(r.finish) < r.radius + 20 or boss._point_to_segment_distance(p,r.start,r.finish) < r.WIDTH + 64:
 								continue
 							var cost := p.distance_to(player.position)
 							if cost < best:
@@ -110,7 +114,11 @@ func play() -> void:
 								escape = p
 					goal = escape
 				&"mic_shockwave":
-					goal = boss.position + Vector2(0,430)
+					var out := boss.mic_radius() + 90.0
+					goal = boss.position + Vector2(0, out if boss.position.y + out < 950.0 else -out)
+					if goal.y < 250.0:
+						goal = Vector2(boss.position.x + (out if boss.position.x < 960 else -out), player.position.y)
+					dodge = boss.phase == 2 and boss.state == BossController.State.TELEGRAPH and boss.state_timer < 0.35 and delta.length() < boss.mic_radius()
 				&"glasses_beam":
 					if boss.state==BossController.State.ACTIVE:
 						var radial := boss.get_glasses_pos().direction_to(player.get_body_center())
@@ -120,6 +128,21 @@ func play() -> void:
 							dodge = true
 				&"code_transmission":
 					parry = boss.parry_contact_time() <= player.PARRY_WINDOW_DURATION and player.can_start_parry()
+				&"error_zone" when boss.phase == 2:
+					# Nearest floor outside every marked square.
+					var best := INF
+					for x in range(180, 1760, 60):
+						for y in range(260, 960, 50):
+							var p := Vector2(x, y)
+							var clear := true
+							for zone in boss.error_zones:
+								for rect: Rect2 in zone.rects:
+									if rect.grow(14).has_point(p):
+										clear = false
+							if clear and p.distance_to(player.position) < best:
+								best = p.distance_to(player.position)
+								goal = p
+					dodge = best > 190.0
 				&"error_zone":
 					if boss.get_state_progress() < 0.03:
 						escape = Vector2(1702 if player.position.x < 960 else 213, player.position.y)

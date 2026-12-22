@@ -134,6 +134,7 @@ var trace_sample := 0.0
 ## Lanes of the last 교차 삭제 while the erased floor still shows.
 var cross_trace: Array[Rect2] = []
 var cross_trace_left := 0.0
+var craters: Array[Dictionary] = []
 var authority_left := 0.0
 var authority_armed := false
 var authority_used := false
@@ -216,7 +217,7 @@ func _ready() -> void:
 	boss.phase_changed.connect(_on_phase_changed)
 	boss.fix_applied.connect(_on_fix_applied)
 	boss.cut_started.connect(func(): _play_cue(&"boss_rush_slice"))
-	boss.attack_sound.connect(_play_cue)
+	boss.attack_sound.connect(_on_attack_cue)
 	session.state_changed.connect(_on_session_state_changed)
 	get_window().focus_exited.connect(_on_focus_lost)
 	hud.bind(self)
@@ -257,6 +258,7 @@ func reset_round(ready_only: bool = false) -> void:
 	impact_rings.clear()
 	beam_traces.clear()
 	cross_trace_left = 0.0
+	craters.clear()
 	trace_sample = 0.0
 	authority_left = 0.0
 	authority_armed = false
@@ -521,12 +523,16 @@ func _update_attack_feedback(delta: float) -> void:
 		cross_trace_left = CrossFX.RESIDUE
 	else:
 		cross_trace_left = maxf(0.0,cross_trace_left-delta)
+	for i in range(craters.size()-1,-1,-1):
+		craters[i].life -= delta
+		if craters[i].life <= 0.0:
+			craters.remove_at(i)
 	for i in range(beam_traces.size()-1,-1,-1):
 		beam_traces[i].life -= delta
 		if beam_traces[i].life <= 0:
 			beam_traces.remove_at(i)
 	var lens := boss.current_pattern != null and boss.current_pattern.pattern_id == &"glasses_beam"
-	var firing := lens and boss.state == BossController.State.ACTIVE
+	var firing := lens and boss.state == BossController.State.ACTIVE and boss.beam_lit
 	var charge := boss.get_state_progress() if lens and boss.state == BossController.State.TELEGRAPH else 0.0
 	night_material.set_shader_parameter("beam_charge",1.0 if firing else charge)
 	night_material.set_shader_parameter("beam_light",0.74 + 0.03*sin(boss.anim_time*28.0) if firing else 0.0)
@@ -707,9 +713,9 @@ func _on_boss_state_changed(new_state: int, _pattern_name: String, _hint_text: S
 		authority_armed = boss.phase == 2 and id == &"code_transmission" and not authority_offered
 		if authority_armed:
 			authority_offered = true
-		# A stretched first warning stretches its sound, so both still end on the attack.
+		# A longer or shorter warning bends its sound to match, so both still end on the attack.
 		for tell: StringName in [&"boss_lens_prime",&"lock_on",&"fall",&"pulse",&"typing",&"packet",&"warning"]:
-			cue_players[tell].pitch_scale = 1.0 / boss.look_scale
+			cue_players[tell].pitch_scale = boss.current_pattern.telegraph_duration / boss.state_duration if boss.current_pattern else 1.0
 		match id:
 			&"glasses_beam": _play_cue(&"boss_lens_prime")
 			&"red_shift": _play_cue(&"lock_on")
@@ -786,6 +792,14 @@ func _log_round() -> void:
 	file.seek_end()
 	file.store_csv_line(log_row())
 	file.close()
+
+func _on_attack_cue(cue: StringName) -> void:
+	_play_cue(cue)
+	if cue == &"boss_data_land":
+		# The deep boom of the domain wave, lower and quieter, under the impact.
+		_play_cue(&"boss_cross_ignite")
+		for p in boss.drop_points:
+			craters.append({"pos": p, "radius": boss.current_pattern.radius, "life": OverrideFX.CRATER})
 
 func _stop_boss_audio() -> void:
 	for cue: StringName in cue_players:
@@ -880,6 +894,10 @@ func _draw_floor_hazards(canvas: CanvasItem) -> void:
 		SignalFX.beam_residue(canvas,beam_traces)
 		if cross_trace_left > 0.0 and boss.cross_lanes.is_empty():
 			CrossFX.residue(canvas,cross_trace,cross_trace_left)
+		var landing := boss.state == BossController.State.ACTIVE and not boss.drop_points.is_empty()
+		for crater in craters:
+			if not landing:
+				OverrideFX.crater(canvas,crater.pos,crater.radius,crater.life)
 		SignalFX.floor_marks(canvas, boss)
 		if authority_left > 0:
 			SignalFX.room_permission(canvas,authority_left)

@@ -15,6 +15,9 @@ const SHEAR := View.SHEAR
 const HEIGHT_ON_SCREEN := View.HEIGHT
 const CENTER := Vector2(960.0, 600.0)
 const UPPER_HEIGHT := 0.6
+## Light from the sky also crosses the back wall, which hides the upper layer above this line.
+const SKY_HEIGHT := 3.2
+const SKY_LINE := 184.0
 const VIEW_CENTER := View.VIEW_CENTER
 const VIEW_WORLD := View.VIEW_WORLD
 const SCREEN := Vector2(1920.0, 1080.0)
@@ -40,6 +43,7 @@ var grade: ShaderMaterial
 var room: Dictionary = {}
 var floor_view: SubViewport
 var upper_view: SubViewport
+var sky_plane: MeshInstance3D
 var actor_views: Dictionary = {}
 var actor_cards: Dictionary = {}
 var shadows: Dictionary = {}
@@ -183,6 +187,9 @@ func _build_overlays() -> void:
 	upper_view.canvas_transform = Transform2D(0.0, Vector2(0.5, 0.5), 0.0, origin)
 	_overlay_plane(floor_view.get_texture(), 0.012, 0.0, 1.7)
 	_overlay_plane(upper_view.get_texture(), UPPER_HEIGHT, 0.0, 1.9)
+	sky_plane = _overlay_plane(upper_view.get_texture(), SKY_HEIGHT, 0.0, 1.9)
+	sky_plane.material_override.set_shader_parameter("cut", (SKY_LINE - VIEW_CENTER.y) / VIEW_WORLD.y + 0.5)
+	sky_plane.visible = false
 
 func _build_actor(actor: Node2D, mask: int) -> void:
 	var v := SubViewport.new()

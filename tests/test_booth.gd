@@ -143,19 +143,25 @@ func stage() -> void:
 
 func test_rush() -> void:
 	stage()
+	var first := boss.rush.finish
+	player.position = Vector2(700,830)
+	while boss.get_state_progress() < boss.AI_RUSH_LOCK:
+		boss._physics_process(DT)
+	check(boss.rush.finish != first, "the rush follows until its marks lock")
+	boss._physics_process(DT)
 	var r := boss.rush
 	var end := r.finish
 	var original := r.start
 	var aim := r.facing
-	player.position = Vector2(654,773)
-	for i in 56:
+	player.position = Vector2(1300,400)
+	for i in 18:
 		boss._physics_process(DT)
 	check(r.finish == end and r.facing == aim and boss.position == original, "heading locked")
 	check(player.hp == 100 and boss.state == boss.State.TELEGRAPH, "fair warning")
-	for i in 73:
+	while boss.state != boss.State.RECOVER:
 		boss._physics_process(DT)
 	check(player.hp == 100 and boss.state == boss.State.RECOVER and boss.position == end, "step aside and counter")
-	check(boss.state_timer >= 1.0 and boss.rush == null, "recovery available")
+	check(boss.state_timer >= 0.9 and boss.rush == null, "recovery available")
 	stage()
 	player.position = boss.rush.start.lerp(boss.rush.finish, 0.5)
 	boss._activate_current_pattern()
@@ -165,7 +171,7 @@ func test_rush() -> void:
 	check(player.hp == 70 and game.hits == 1, "charge hits once and does not push victim away")
 	stage()
 	boss._activate_current_pattern()
-	for i in 43:
+	for i in 35:
 		boss._physics_process(DT)
 	check(player.hp == 100 and boss.position == boss.rush.finish, "outside charge, slash still winding up")
 	boss._physics_process(DT)

@@ -51,6 +51,7 @@ var beam_was_active := false
 var intro_seen := -1.0
 var domain_seen := -1.0
 var core_light: OmniLight3D
+var ember_clock := 0.0
 var ring_lights: Array[OmniLight3D] = []
 
 func setup(owner_stage: Node, view: SubViewport) -> void:
@@ -321,18 +322,32 @@ func _on_attack_cue(cue: StringName) -> void:
 			for i in 4:
 				puff(stage.to_3d(foot + Vector2.from_angle(i * TAU / 4.0) * 90.0, 0.1), 0.5)
 		&"boss_data_land":
-			kick(0.55)
-			for p in boss.drop_points:
-				light(stage.to_3d(p, 0.5), Color(1, 0.25, 0.35), 5.0, 3.2, 0.35)
-				burst(stage.to_3d(p, 0.05), HOT, false, Vector3.UP, 60.0)
-				puff(stage.to_3d(p, 0.1), 0.5)
+			kick(1.1)
+			for i in boss.drop_points.size():
+				var p := boss.drop_points[i]
+				light(stage.to_3d(p, 0.6), Color(1, 0.4, 0.2), 5.0, 3.6, 0.55)
+				burst(stage.to_3d(p, 0.05), HOT, i < 3, Vector3.UP, 65.0)
+				puff(stage.to_3d(p, 0.1), 0.9)
+		&"boss_lens_launch":
+			# The way back of the AI room's double sweep.
+			kick(0.75)
+			burst(at(boss.get_glasses_pos(), foot.y), HOT, true)
+			light(at(boss.get_glasses_pos(), foot.y), WHITE, 7.0, 5.0, 0.18)
 		&"boss_cross_ignite":
 			kick(0.6)
 			screen_flash(0.18)
 			_cross_blast()
 		&"boss_error_ignite":
-			kick(0.3)
-			for z in boss.error_zones:
+			kick(0.3 if boss.phase == 1 else 0.6)
+			if boss.phase == 2:
+				for z in boss.error_zones:
+					if z["timer"] >= z["telegraph"] and z["timer"] < z["telegraph"] + 0.05:
+						var c := Vector2.ZERO
+						for r: Rect2 in z["rects"]:
+							c += r.get_center() / z["rects"].size()
+						burst(stage.to_3d(c, 0.05), HOT, true, Vector3.UP, 75.0)
+						light(stage.to_3d(c, 0.6), RED, 5.0, 4.0, 0.35)
+			for z in boss.error_zones if boss.phase == 1 else []:
 				for r: Rect2 in z["rects"]:
 					light(stage.to_3d(r.get_center(), 0.5), RED, 3.0, 2.4, 0.3)
 					break
@@ -457,8 +472,12 @@ func _process(delta: float) -> void:
 	var domain_dim := _domain(delta)
 	var lens := boss.current_pattern != null and boss.current_pattern.pattern_id == &"glasses_beam"
 	var charging := lens and boss.state == BossController.State.TELEGRAPH
-	var firing := lens and boss.state == BossController.State.ACTIVE
+	var recharging := lens and boss.state == BossController.State.ACTIVE and not boss.beam_lit
+	var firing := lens and boss.state == BossController.State.ACTIVE and not recharging
 	var charge := boss.get_state_progress() if charging else (1.0 if firing else 0.0)
+	if recharging:
+		charging = true
+		charge = 0.5 + 0.5 * boss.beam_recharge()
 	var eyes := at(boss.get_glasses_pos(), boss.position.y)
 	eye_light.visible = charge > 0.0
 	eye_light.position = eyes + SHEAR * Vector3(0, -0.1, 0.5)
@@ -468,7 +487,7 @@ func _process(delta: float) -> void:
 		motes.position = eyes
 	# The room goes dark under the crossing beams, so they are the brightest thing in it.
 	var crossing := not boss.cross_lanes.is_empty()
-	var target_dim := maxf(0.55 if charging or firing else (0.6 if crossing else 0.0), domain_dim)
+	var target_dim := maxf(0.55 if charging or firing else (0.6 if crossing or not boss.drop_points.is_empty() else 0.0), domain_dim)
 	dim = move_toward(dim, target_dim, delta * (3.0 if target_dim > dim else 1.2))
 	boss_red = move_toward(boss_red, charge, delta * 6.0)
 	var origin := boss.get_glasses_pos()
@@ -482,6 +501,13 @@ func _process(delta: float) -> void:
 			var q := origin + dir * t
 			b.position = stage.to_3d(q + Vector2(0, 30), 0.5)
 			b.light_energy = 2.6 * (0.95 + ripple * sin(stage.time * 47.0 + i * 1.7))
+	stage.sky_plane.visible = not boss.drop_points.is_empty()
+	# In the AI room the floor keeps bursting where the beam has just passed.
+	ember_clock -= delta
+	if firing and boss.phase == 2 and ember_clock <= 0.0:
+		ember_clock = 0.07
+		var q := origin + dir * randf_range(220.0, maxf(260.0, reach - 40.0))
+		burst(stage.to_3d(q + Vector2(0, 30), 0.05), HOT, false, Vector3.UP, 40.0)
 	wall_hit.emitting = firing
 	if firing:
 		var end_q := origin + dir * reach

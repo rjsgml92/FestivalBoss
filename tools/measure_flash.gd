@@ -3,7 +3,8 @@ extends SceneTree
 ## screen, samples the finished picture every frame and counts general flashes the WCAG 2.3.1
 ## way: opposing swings of relative luminance of at least 0.1 with the darker side under 0.8,
 ## over at least a quarter of the picture's cells. Run windowed. Pass --calm for reduced flashing.
-const CELLS := Vector2i(32, 18)
+## The picture is averaged down in halves to cells of 32 px, so a shaking edge is not a flash.
+const HALVINGS := 5
 var game: Node
 
 func _initialize() -> void:
@@ -11,17 +12,18 @@ func _initialize() -> void:
 
 func sample() -> PackedFloat32Array:
 	var img := root.get_texture().get_image()
-	img.resize(CELLS.x, CELLS.y, Image.INTERPOLATE_TRILINEAR if img.has_mipmaps() else Image.INTERPOLATE_BILINEAR)
+	for i in HALVINGS:
+		img.shrink_x2()
 	var out := PackedFloat32Array()
-	for y in CELLS.y:
-		for x in CELLS.x:
+	for y in img.get_height():
+		for x in img.get_width():
 			out.append(img.get_pixel(x, y).srgb_to_linear().get_luminance())
 	return out
 
 ## Most flashes in any second: per cell, count opposing swings; a flash is a pair of them.
 func worst(frames: Array, times: PackedFloat64Array) -> int:
 	var swings: Array[PackedFloat64Array] = []
-	for c in CELLS.x * CELLS.y:
+	for c in frames[0].size():
 		var turns := PackedFloat64Array()
 		var low: float = frames[0][c]
 		var high := low
@@ -87,10 +89,12 @@ func run() -> void:
 	await watch("attack combo", 3.0, func(): if player.attack_cooldown_timer <= 0.0 and player.state == PlayerController.State.MOVE: player.trigger_test_attack(Vector2.UP))
 	game.boss.apply_damage(game.boss.MAX_HP, 90001)
 	await watch("domain expansion", 6.2)
-	for p in [&"matrix_cross", &"red_shift", &"data_drop", &"glasses_beam"]:
-		player.restore(100)
-		game.boss.force_pattern_for_test(p)
-		await watch("AI room " + p, 2.4)
+	# Repeated, because where the two stand changes how much of the picture lights up.
+	for round in 5:
+		for p in [&"matrix_cross", &"red_shift", &"data_drop", &"glasses_beam", &"error_zone", &"red_compile", &"mic_shockwave"]:
+			player.restore(100)
+			game.boss.force_pattern_for_test(p)
+			await watch("AI room " + p, 2.4)
 	game.boss.apply_damage(game.boss.MAX_HP, 90002)
 	await watch("kill", 3.4)
 	quit(0)

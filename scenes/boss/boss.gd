@@ -88,6 +88,38 @@ const LESSON_VOLLEYS := 2
 ## Pause after the domain expansion before the first AI attack is announced.
 const OVERRIDE_BREATHER := 0.6
 
+# OVERRIDE: after the domain expansion every attack is announced and recovered from faster,
+# and the night lab's own attacks come back wider.
+const AI_TELL := 0.82
+const AI_TELL_BY_PATTERN := {&"error_zone": 0.95, &"mic_shockwave": 1.0}
+const AI_RECOVER := 0.80
+## Share of the newcomers' longer first warning that is kept in the AI room.
+const AI_FIRST_LOOK := 0.4
+const AI_BEAM_SPAN := deg_to_rad(140.0)
+const AI_BEAM_HALF_WIDTH := 40.0
+## The beam sweeps, recharges (long enough for a second dash), and sweeps back.
+const AI_BEAM_SWEEP := 0.5
+const AI_BEAM_GAP := 0.3
+const AI_CODE_COUNT := 11
+const AI_CODE_STEP := deg_to_rad(10.0)
+const AI_CODE_SPEED := 1450.0
+const AI_COMPILE_LANES := 5
+const AI_COMPILE_WAVES := 4
+const AI_COMPILE_SPEED := 1450.0
+const AI_COMPILE_DELAY := 0.15
+const AI_ZONE_COUNT := 5
+const AI_ZONE_INTERVAL := 0.34
+const AI_MIC_RADIUS := 408.0
+## The roar answers hugging in the AI room too, but rarely enough to keep the attacks varied.
+const AI_MIC_CHANCE := 0.4
+const AI_RUSH_TEMPO := 1.25
+const AI_RUSH_REACH := 1.15
+## The rush follows the student for this share of its warning, then its marks lock.
+const AI_RUSH_LOCK := 0.5
+## The data strike falls again at once, on wherever the student went.
+const DROP_WAVES := 2
+const DROP_AGAIN := 0.62
+
 # Pattern 3: Error Zone (1920x1080 grid = 19x10 tiles of 96px, 3 predictive 5x5 squares)
 const GRID_ORIGIN := Vector2(48.0, 48.0)
 const GRID_TILE_SIZE: float = 96.0
@@ -156,6 +188,10 @@ var beam_sweep_dir: int = 1 # 1: left->right, -1: right->left
 var beam_start_angle: float = PI * 0.5
 var beam_end_angle: float = PI * 0.5
 var beam_current_angle: float = PI * 0.5
+## False only while the AI room beam recharges between its two sweeps.
+var beam_lit := true
+var beam_returned := false
+var drop_waves_left := 0
 
 # Pattern 2: Code Transmission (7-way fan)
 var code_projectiles: Array[Dictionary] = []
@@ -262,6 +298,8 @@ func _clear_hazards() -> void:
 	fix_position = Vector2.ZERO
 	cross_lanes.clear()
 	drop_points.clear()
+	drop_waves_left = 0
+	beam_lit = true
 	volley_parried = false
 	code_projectiles.clear()
 	error_zones.clear()
@@ -301,7 +339,8 @@ func has_reflected_code_projectile() -> bool:
 	return false
 
 func get_mic_shockwave_chance() -> float:
-	return clampf(MIC_BASE_CHANCE + close_range_time * MIC_CHANCE_PER_SEC, MIC_BASE_CHANCE, MIC_MAX_CHANCE)
+	var chance := clampf(MIC_BASE_CHANCE + close_range_time * MIC_CHANCE_PER_SEC, MIC_BASE_CHANCE, MIC_MAX_CHANCE)
+	return chance * AI_MIC_CHANCE if phase == 2 else chance
 
 func is_player_within_mic_range() -> bool:
 	if target_player == null:
@@ -371,7 +410,7 @@ func _begin_next_pattern() -> void:
 		return
 
 	# Proximity-weighted reactive anti-melee check (within 3 tiles)
-	if phase == 1 and not last_was_mic_wave and mic_pattern != null and is_player_within_mic_range():
+	if not last_was_mic_wave and mic_pattern != null and is_player_within_mic_range():
 		if rng.randf() < get_mic_shockwave_chance():
 			_start_mic_shockwave()
 			return
@@ -385,7 +424,7 @@ func _begin_next_pattern() -> void:
 
 	match current_pattern.pattern_id:
 		&"red_shift":
-			rush = RedShift.new(global_position, target_player.global_position, current_pattern.radius)
+			_aim_rush()
 		&"glasses_beam":
 			_setup_glasses_beam_telegraph()
 		&"code_transmission":
@@ -395,8 +434,9 @@ func _begin_next_pattern() -> void:
 			compile_dir = get_body_center().direction_to(target_player.get_body_center())
 			if compile_dir.is_zero_approx():
 				compile_dir = Vector2.DOWN
-			for side: int in [-1,0,1]:
-				compile_starts.append(get_body_center() + compile_dir.orthogonal() * side * COMPILE_GAP)
+			var lanes := AI_COMPILE_LANES if phase == 2 else 3
+			for i in lanes:
+				compile_starts.append(get_body_center() + compile_dir.orthogonal() * (i - lanes / 2) * COMPILE_GAP)
 		&"matrix_cross":
 			var focus := target_player.global_position
 			var width := current_pattern.radius
@@ -405,15 +445,11 @@ func _begin_next_pattern() -> void:
 				Rect2(focus.x - width, 0, 2 * width, 1080)
 			])
 		&"data_drop":
-			var focus := target_player.global_position
-			drop_points.append(focus)
-			for i in 6:
-				var p := focus + Vector2.from_angle(i * TAU / 6.0) * 465.0
-				if p == p.clamp(PlayerController.ARENA_MIN, PlayerController.ARENA_MAX):
-					drop_points.append(p)
+			drop_waves_left = DROP_WAVES - 1
+			_aim_drop()
 		&"error_zone":
 			_setup_error_zone_sequence()
-			var total_dur := telegraph_time() + current_pattern.active_duration + ERROR_ZONE_SPAWN_INTERVAL * float(ERROR_ZONE_COUNT) + 0.5
+			var total_dur := telegraph_time() + current_pattern.active_duration + zone_interval() * float(zone_count()) + 0.5
 			_enter_state(
 				State.ACTIVE,
 				total_dur,
@@ -428,11 +464,60 @@ func _begin_next_pattern() -> void:
 ## The first warning of each pattern in a round is stretched so newcomers can read it.
 func _look() -> void:
 	var id := current_pattern.pattern_id
-	look_scale = 1.0 if seen_patterns.has(id) else first_look
+	look_scale = 1.0
+	if not seen_patterns.has(id):
+		look_scale = first_look if phase == 1 else lerpf(1.0, first_look, AI_FIRST_LOOK)
 	seen_patterns[id] = true
 
 func telegraph_time() -> float:
-	return current_pattern.telegraph_duration * look_scale
+	var tempo := 1.0
+	if phase == 2:
+		tempo = AI_TELL_BY_PATTERN.get(current_pattern.pattern_id, AI_TELL)
+	return current_pattern.telegraph_duration * look_scale * tempo
+
+func beam_half_width() -> float:
+	return AI_BEAM_HALF_WIDTH if phase == 2 else BEAM_HALF_WIDTH
+
+## 0 to 1 while the beam recharges for its way back.
+func beam_recharge() -> float:
+	return clampf((state_duration - state_timer - AI_BEAM_SWEEP) / AI_BEAM_GAP, 0.0, 1.0)
+
+func compile_speed() -> float:
+	return AI_COMPILE_SPEED if phase == 2 else COMPILE_SPEED
+
+func compile_waves() -> int:
+	return AI_COMPILE_WAVES if phase == 2 else COMPILE_WAVES
+
+func compile_delay() -> float:
+	return AI_COMPILE_DELAY if phase == 2 else COMPILE_DELAY
+
+func zone_count() -> int:
+	return AI_ZONE_COUNT if phase == 2 else ERROR_ZONE_COUNT
+
+func zone_interval() -> float:
+	return AI_ZONE_INTERVAL if phase == 2 else ERROR_ZONE_SPAWN_INTERVAL
+
+func mic_radius() -> float:
+	return AI_MIC_RADIUS if phase == 2 else MIC_AOE_RADIUS
+
+func active_time() -> float:
+	if phase == 2:
+		match current_pattern.pattern_id:
+			&"glasses_beam": return AI_BEAM_SWEEP * 2.0 + AI_BEAM_GAP
+			&"red_shift": return current_pattern.active_duration / AI_RUSH_TEMPO
+	return current_pattern.active_duration
+
+func _aim_rush() -> void:
+	rush = RedShift.new(global_position, target_player.global_position, current_pattern.radius * (AI_RUSH_REACH if phase == 2 else 1.0))
+
+## One strike on the student and a ring around, where the floor allows.
+func _aim_drop() -> void:
+	var focus := target_player.global_position
+	drop_points.append(focus)
+	for i in 6:
+		var p := focus + Vector2.from_angle(i * TAU / 6.0) * 465.0
+		if p == p.clamp(PlayerController.ARENA_MIN, PlayerController.ARENA_MAX):
+			drop_points.append(p)
 
 func _start_mic_shockwave() -> void:
 	_clear_hazards()
@@ -451,7 +536,9 @@ func _start_mic_shockwave() -> void:
 func _setup_glasses_beam_telegraph() -> void:
 	var aim_pos := target_player.get_body_center() if target_player != null else Vector2(960.0, 780.0)
 	var center_angle := (aim_pos - get_glasses_pos()).angle()
-	var half_span := BEAM_SPAN_RAD * 0.5
+	var half_span := (AI_BEAM_SPAN if phase == 2 else BEAM_SPAN_RAD) * 0.5
+	beam_lit = true
+	beam_returned = false
 	if beam_sweep_dir >= 0:
 		beam_start_angle = center_angle - half_span
 		beam_end_angle = center_angle + half_span
@@ -465,8 +552,8 @@ func _setup_code_transmission_telegraph() -> void:
 	var aim_pos := target_player.get_body_center() if target_player != null else Vector2(960.0, 780.0)
 	var delta_vec := aim_pos - get_glasses_pos()
 	code_aim_dir = delta_vec.normalized() if delta_vec.length_squared() > 1.0 else Vector2.DOWN
-	code_speed = CODE_SPEED
-	if parry_lesson and not lesson_done and lesson_volleys < LESSON_VOLLEYS:
+	code_speed = AI_CODE_SPEED if phase == 2 else CODE_SPEED
+	if phase == 1 and parry_lesson and not lesson_done and lesson_volleys < LESSON_VOLLEYS:
 		lesson_volleys += 1
 		code_speed = LESSON_SPEED
 
@@ -476,7 +563,7 @@ func teaching_parry() -> bool:
 func _setup_error_zone_sequence() -> void:
 	error_zones.clear()
 	error_zones_spawned_this_pattern = 0
-	error_zones_remaining = ERROR_ZONE_COUNT
+	error_zones_remaining = zone_count()
 	error_spawn_timer = 0.0
 	_spawn_one_error_zone_at_player()
 
@@ -485,7 +572,7 @@ func _spawn_one_error_zone_at_player() -> void:
 		return
 	error_zones_remaining -= 1
 	error_zones_spawned_this_pattern += 1
-	error_spawn_timer = ERROR_ZONE_SPAWN_INTERVAL
+	error_spawn_timer = zone_interval()
 
 	var target_pos := Vector2(960.0, 720.0)
 	if target_player != null:
@@ -530,6 +617,8 @@ func _spawn_one_error_zone_at_player() -> void:
 func _update_telegraph() -> void:
 	if current_pattern == null:
 		return
+	if current_pattern.pattern_id == &"red_shift" and phase == 2 and get_state_progress() < AI_RUSH_LOCK:
+		_aim_rush()
 	if current_pattern.pattern_id == &"code_transmission" and state_timer > 0.16 and target_player != null:
 		var delta_vec := target_player.get_body_center() - get_glasses_pos()
 		if delta_vec.length_squared() > 1.0:
@@ -538,9 +627,11 @@ func _update_telegraph() -> void:
 func _get_code_fan_directions() -> Array[Vector2]:
 	var dirs: Array[Vector2] = []
 	var base_angle := code_aim_dir.angle()
-	var half_count := float(CODE_COUNT - 1) * 0.5
-	for i in range(CODE_COUNT):
-		var angle_offset := (float(i) - half_count) * CODE_FAN_STEP_RAD
+	var count := AI_CODE_COUNT if phase == 2 else CODE_COUNT
+	var step := AI_CODE_STEP if phase == 2 else CODE_FAN_STEP_RAD
+	var half_count := float(count - 1) * 0.5
+	for i in range(count):
+		var angle_offset := (float(i) - half_count) * step
 		dirs.append(Vector2.from_angle(base_angle + angle_offset))
 	return dirs
 
@@ -606,7 +697,7 @@ func _activate_current_pattern() -> void:
 
 	_enter_state(
 		State.ACTIVE,
-		current_pattern.active_duration,
+		active_time(),
 		current_pattern.display_name,
 		current_pattern.counterplay_hint
 	)
@@ -627,6 +718,8 @@ func _transition_to_ai_lab(key_hit: bool) -> void:
 	phase = 2
 	current_pattern = null
 	pattern_index = 0
+	# The attacks return changed, so each gets a first look again.
+	seen_patterns.clear()
 	close_range_time = 0.0
 	# Guarantee the first AI attack even if the player is standing nearby.
 	last_was_mic_wave = true
@@ -649,7 +742,14 @@ func _update_active_pattern(delta: float) -> void:
 		return
 	# Expired areas will not be rendered. Never hit a player entering a cleared lane.
 	if state_timer <= 0.000001 and current_pattern.pattern_id in [&"matrix_cross", &"data_drop", &"glasses_beam", &"mic_shockwave"]:
+		var again := drop_waves_left
 		_clear_hazards()
+		if again > 0:
+			drop_waves_left = again - 1
+			current_action_id += 1
+			_aim_drop()
+			_enter_state(State.TELEGRAPH, DROP_AGAIN * look_scale, current_pattern.display_name, current_pattern.counterplay_hint)
+			return
 		_enter_recover()
 		return
 	match current_pattern.pattern_id:
@@ -660,7 +760,7 @@ func _update_active_pattern(delta: float) -> void:
 				return
 			var previous := global_position
 			var old := rush.age
-			rush.age = state_duration - state_timer
+			rush.age = (state_duration - state_timer) * (AI_RUSH_TEMPO if phase == 2 else 1.0)
 			global_position = rush.at(rush.age)
 			if old < RedShift.RUN and rush.age >= RedShift.RUN:
 				attack_sound.emit(&"boss_rush_plant")
@@ -673,10 +773,30 @@ func _update_active_pattern(delta: float) -> void:
 		&"matrix_cross", &"data_drop":
 			_check_lab_hit()
 		&"glasses_beam":
+			var sweep := state_duration
+			var elapsed := state_duration - state_timer
+			if phase == 2:
+				sweep = AI_BEAM_SWEEP
+				if elapsed >= AI_BEAM_SWEEP - 0.000001 and not beam_returned:
+					# Dark while it recharges: the same fan, now read from the far side.
+					beam_returned = true
+					beam_lit = false
+					var far := beam_end_angle
+					beam_end_angle = beam_start_angle
+					beam_start_angle = far
+				if beam_returned:
+					elapsed -= AI_BEAM_SWEEP + AI_BEAM_GAP
+					if elapsed < -0.000001:
+						beam_current_angle = beam_start_angle
+						return
+					if not beam_lit:
+						beam_lit = true
+						attack_sound.emit(&"boss_lens_launch")
+						attack_sound.emit(&"boss_lens_body")
 			# Include both endpoints in the visible sweep at 60 Hz.
 			var hz := Engine.physics_ticks_per_second
-			var last := maxi(1, ceili(state_duration * hz - 0.000001) - 1)
-			var progress := clampf((state_duration - state_timer) * hz / last, 0.0, 1.0)
+			var last := maxi(1, ceili(sweep * hz - 0.000001) - 1)
+			var progress := clampf(elapsed * hz / last, 0.0, 1.0)
 			beam_current_angle = lerpf(beam_start_angle, beam_end_angle, progress)
 			_check_beam_hit()
 		&"code_transmission":
@@ -695,7 +815,7 @@ func compile_clear_distance() -> float:
 	if state != State.ACTIVE or compile_starts.is_empty():
 		return 0.0
 	# The first lane's last packet has the same progress as the other two.
-	var last_wave := (COMPILE_WAVES - 1) * compile_starts.size()
+	var last_wave := (compile_waves() - 1) * compile_starts.size()
 	if red_packets.size() <= last_wave:
 		return 0.0
 	var rear: Vector2 = red_packets[last_wave].pos
@@ -715,15 +835,15 @@ func _update_compile() -> void:
 	red_packets.clear()
 	var elapsed := state_duration - state_timer
 	var victim := target_player.get_body_center()
-	for wave in COMPILE_WAVES:
-		var age := elapsed - wave * COMPILE_DELAY
+	for wave in compile_waves():
+		var age := elapsed - wave * compile_delay()
 		if age < 0.0:
 			continue
 		if wave >= compile_announced:
 			compile_announced = wave+1
 			attack_sound.emit(&"boss_compile_shot")
 		for lane in compile_starts.size():
-			var pos := compile_starts[lane] + compile_dir * COMPILE_SPEED * age
+			var pos := compile_starts[lane] + compile_dir * compile_speed() * age
 			red_packets.append({"pos": pos, "label": (wave + lane) % 3})
 			if pos.distance_to(victim) <= current_pattern.radius + target_player.get_hurtbox_radius():
 				damage_player_requested.emit(current_pattern.damage, current_action_id, &"red_compile")
@@ -787,6 +907,8 @@ func _shortest_telegraph() -> float:
 
 func _enter_recover() -> void:
 	var rec := current_pattern.recover_duration if current_pattern != null else 0.50
+	if phase == 2:
+		rec *= AI_RECOVER
 	var title := current_pattern.display_name if current_pattern != null else "회복"
 	_enter_state(State.RECOVER, rec, title + " 종료", "공격 틈!")
 
@@ -801,7 +923,7 @@ func _check_beam_hit() -> void:
 	var origin := get_glasses_pos()
 	var end_pt := origin + Vector2.from_angle(beam_current_angle) * BEAM_LENGTH
 	var dist := _point_to_segment_distance(target_player.get_body_center(), origin, end_pt)
-	if dist <= BEAM_HALF_WIDTH + target_player.get_hurtbox_radius():
+	if dist <= beam_half_width() + target_player.get_hurtbox_radius():
 		damage_player_requested.emit(current_pattern.damage, current_action_id, &"glasses_beam")
 
 func _update_code_projectiles(delta: float) -> void:
@@ -907,7 +1029,7 @@ func _check_mic_shockwave_hit() -> void:
 	if target_player == null or current_pattern == null:
 		return
 	var boss_center := get_body_center()
-	if target_player.global_position.distance_to(boss_center) <= MIC_AOE_RADIUS:
+	if target_player.global_position.distance_to(boss_center) <= mic_radius():
 		# Push first: the hit itself starts the invulnerable grace.
 		if not mic_knockback_applied and not target_player.is_invulnerable():
 			mic_knockback_applied = true
