@@ -29,7 +29,7 @@ const MAX_HP: int = 100
 const MOVE_SPEED: float = 660.0
 const DASH_SPEED: float = 2100.0
 const DASH_DURATION: float = 0.14
-const DASH_COOLDOWN: float = 0.48
+const DASH_COOLDOWN: float = 0.70
 
 const ATTACK_DAMAGE: int = 20
 const ATTACK_RANGE: float = 225.0
@@ -39,6 +39,8 @@ const ATTACK_COOLDOWN: float = 0.20
 
 const PARRY_WINDOW_DURATION: float = 0.095
 const PARRY_COOLDOWN: float = 0.58
+## The big swings (blade, roar, red packets) also accept a press this early.
+const HEAVY_PARRY_EARLY := 0.17
 const PARRY_RADIUS: float = 42.0
 const PARRY_GRACE_DURATION: float = 0.04
 const PARRY_MOVE_SPEED := MOVE_SPEED * 0.45
@@ -56,6 +58,8 @@ const DOWN_MASH_MAX := 0.25
 const DOWN_PUSH := 240.0
 const DOWN_SKID_STEP := 80.0
 const RISE_GRACE := 0.40
+## Invulnerable, blinking, after taking a hit.
+const HIT_GRACE := 0.80
 const FRAME_HIT := 7
 const FRAME_KNEEL := 10
 const FRAME_LYING := 11
@@ -69,6 +73,8 @@ const SLASH_DURATION := 0.16
 const SHEET := preload("res://assets/sprites/duelist.png")
 var anim_time := 0.0
 var cinematic_lean := 0.0
+## A sheet frame held by the ending, or -1.
+var cinematic_pose := -1
 var obstacle: CharacterBody2D
 
 var state: int = State.MOVE
@@ -94,6 +100,10 @@ var down_skid := 0.0
 var down_mash := true
 var down_beats := PackedFloat32Array([DOWN_IMPACT, DOWN_SLIDE, DOWN_FALL, DOWN_LIE, DOWN_RISE])
 var rise_grace := 0.0
+## Physics ticks left of an impact freeze. Presses made during it act when it ends.
+var hold_ticks := 0
+var held_presses: Dictionary = {}
+var steady_grace := false
 
 var slash_timer: float = 0.0
 var slash_dir: Vector2 = Vector2.UP
@@ -103,6 +113,10 @@ var wait_for_release := false
 var read_cursor: Callable = get_global_mouse_position
 var hit_action_ids: Dictionary = {}
 var afterimages: Array[Dictionary] = []
+var since_parry := 99.0
+## The cel drawn last, for the wild mode's colored ghosts.
+var sheet_cel := Rect2()
+var sheet_flip := 1.0
 
 func _ready() -> void:
 	motion_mode = CharacterBody2D.MOTION_MODE_FLOATING
@@ -114,6 +128,7 @@ func reset_for_round(spawn_pos: Vector2) -> void:
 	state = State.MOVE
 	anim_time = 0
 	cinematic_lean = 0.0
+	cinematic_pose = -1
 	hp = MAX_HP
 	facing = Vector2.UP
 	dash_dir = Vector2.UP
@@ -129,6 +144,8 @@ func reset_for_round(spawn_pos: Vector2) -> void:
 	down_time = 0.0
 	down_push = 0.0
 	rise_grace = 0.0
+	hold_ticks = 0
+	held_presses.clear()
 	slash_timer = 0.0
 	next_attack_action_id = 1000
 	wait_for_release = Input.is_action_pressed("attack") or Input.is_action_just_pressed("attack")
@@ -142,7 +159,28 @@ func set_controls_enabled(enabled: bool) -> void:
 	if not enabled:
 		velocity = Vector2.ZERO
 
+## Hitstop: the body and every timer hold still for some physics ticks.
+func hold(ticks: int) -> void:
+	hold_ticks = maxi(hold_ticks, ticks)
+
+func _pressed(action: StringName) -> bool:
+	return Input.is_action_just_pressed(action) or held_presses.has(action)
+
 func _physics_process(delta: float) -> void:
+	if state == State.DEFEATED:
+		_update_fallen(delta)
+		return
+	if hold_ticks > 0:
+		hold_ticks -= 1
+		for action: StringName in [&"dodge", &"parry", &"attack"]:
+			if Input.is_action_just_pressed(action):
+				held_presses[action] = true
+		queue_redraw()
+		return
+	_step(delta)
+	held_presses.clear()
+
+func _step(delta: float) -> void:
 	var was_charging := dash_cooldown_timer > 0.0
 	dash_cooldown_timer = maxf(0.0, dash_cooldown_timer - delta)
 	if was_charging and dash_cooldown_timer <= 0.0 and controls_enabled and state != State.DEFEATED:
@@ -150,6 +188,7 @@ func _physics_process(delta: float) -> void:
 	attack_cooldown_timer = maxf(0.0, attack_cooldown_timer - delta)
 	parry_cooldown_timer = maxf(0.0, parry_cooldown_timer - delta)
 	parry_grace_timer = maxf(0.0, parry_grace_timer - delta)
+	since_parry += delta
 	hurt_flash_timer = maxf(0.0, hurt_flash_timer - delta)
 	parry_flash_timer = maxf(0.0, parry_flash_timer - delta)
 	slash_timer = maxf(0.0, slash_timer - delta)
@@ -184,6 +223,18 @@ func _physics_process(delta: float) -> void:
 	global_position = constrained_feet(global_position, state == State.DASH and state_timer > 0.0)
 	if state == State.DASH:
 		afterimages.append({"pos": global_position, "alpha": 0.72})
+	queue_redraw()
+
+## Out of health: thrown back a little, down, and staying down.
+func _update_fallen(delta: float) -> void:
+	hurt_flash_timer = maxf(0.0, hurt_flash_timer - delta)
+	velocity = Vector2.ZERO
+	var before := down_time
+	down_time += delta
+	var u := clampf((down_time - down_beats[0]) / down_beats[1], 0.0, 1.0)
+	global_position = constrained_feet(down_from + down_dir * down_push * (1.0 - pow(1.0 - u, 3.0)))
+	if before < _beat_end(1) and down_time >= _beat_end(1):
+		hit_floor.emit(global_position)
 	queue_redraw()
 
 func _update_down(delta: float) -> void:
@@ -243,7 +294,7 @@ func _mash_pressed() -> bool:
 
 ## 0 impact freeze, 1 thrown back, 2 toppling, 3 flat and trembling, 4 rising; -1 standing.
 func down_phase() -> int:
-	if state != State.DOWN:
+	if state != State.DOWN and state != State.DEFEATED:
 		return -1
 	for beat in 4:
 		if down_time < _beat_end(beat):
@@ -267,8 +318,8 @@ func _update_control(delta: float) -> void:
 		state = State.MOVE
 	# Defensive input takes precedence while holding the attack button.
 	if state == State.ATTACK and (
-			(Input.is_action_just_pressed("dodge") and dash_cooldown_timer <= 0.0)
-			or (Input.is_action_just_pressed("parry") and can_start_parry())):
+			(_pressed(&"dodge") and dash_cooldown_timer <= 0.0)
+			or (_pressed(&"parry") and can_start_parry())):
 		slash_timer = 0.0
 		state = State.MOVE
 	if move_input != Vector2.ZERO and state == State.MOVE:
@@ -276,12 +327,12 @@ func _update_control(delta: float) -> void:
 
 	match state:
 		State.MOVE:
-			if Input.is_action_just_pressed("dodge") and dash_cooldown_timer <= 0.0:
+			if _pressed(&"dodge") and dash_cooldown_timer <= 0.0:
 				_start_dash(move_input)
-			elif Input.is_action_just_pressed("parry") and can_start_parry():
+			elif _pressed(&"parry") and can_start_parry():
 				_start_parry()
 			elif not wait_for_release and attack_cooldown_timer <= 0.0 and (
-					Input.is_action_just_pressed("attack") or Input.is_action_pressed("attack")):
+					_pressed(&"attack") or Input.is_action_pressed("attack")):
 				_start_attack()
 			else:
 				velocity = move_input * MOVE_SPEED
@@ -346,6 +397,7 @@ func _start_parry() -> void:
 	state = State.PARRY
 	velocity = Vector2.ZERO
 	state_timer = PARRY_WINDOW_DURATION
+	since_parry = 0.0
 	parry_cooldown_timer = PARRY_COOLDOWN
 	var to_mouse: Vector2 = read_cursor.call() - get_body_center()
 	if to_mouse.length_squared() > 16.0:
@@ -367,6 +419,10 @@ func trigger_test_dash(dir: Vector2 = Vector2.RIGHT) -> void:
 func trigger_test_parry() -> void:
 	_start_parry()
 
+## Whether apply_damage would land this action now.
+func can_be_hit(action_id: int) -> bool:
+	return state != State.DEFEATED and not is_invulnerable() and not was_hit_by(action_id)
+
 func is_invulnerable() -> bool:
 	return state == State.DASH or state == State.DOWN or rise_grace > 0.0
 
@@ -376,7 +432,11 @@ func can_start_parry() -> bool:
 func is_parrying() -> bool:
 	return (state == State.PARRY and state_timer > 0.0) or parry_grace_timer > 0.0
 
+func can_block_heavy() -> bool:
+	return is_parrying() or (since_parry <= HEAVY_PARRY_EARLY and state == State.MOVE)
+
 func on_parry_success() -> void:
+	since_parry = 99.0
 	parry_cooldown_timer = 0.0
 	parry_grace_timer = PARRY_GRACE_DURATION
 	parry_flash_timer = 0.26
@@ -460,11 +520,19 @@ func apply_damage(amount: int, action_id: int) -> bool:
 		hit_action_ids[action_id] = true
 	hp = clampi(hp - amount, 0, MAX_HP)
 	hurt_flash_timer = 0.20
+	rise_grace = HIT_GRACE
 	hp_changed.emit(hp, MAX_HP)
 	damaged.emit(amount, action_id)
 	if hp <= 0:
 		state = State.DEFEATED
 		velocity = Vector2.ZERO
+		rise_grace = 0.0
+		var away := global_position - obstacle.global_position if obstacle else Vector2.DOWN
+		down_dir = away.normalized() if away.length_squared() > 1.0 else Vector2.DOWN
+		down_from = global_position
+		down_push = 120.0
+		down_time = 0.0
+		down_beats = PackedFloat32Array([0.10, 0.28, DOWN_FALL, 1000.0, 1.0])
 		defeated.emit()
 	queue_redraw()
 	return true
@@ -500,6 +568,8 @@ func _draw() -> void:
 		frame = 7
 	if hurt_flash_timer > 0.0 or state == State.DEFEATED:
 		frame = 7
+	if cinematic_pose >= 0:
+		frame = cinematic_pose
 	var flip := -1.0 if facing.x < -0.10 else 1.0
 	# Knockdown cels move in whole sprite pixels (3 world px) only.
 	var lift := 0.0
@@ -522,7 +592,7 @@ func _draw() -> void:
 				row = 0
 				flip = head
 				flat = true
-				frame = FRAME_LYING if int(down_time * 30.0) % 2 == 0 else FRAME_LYING_RAISED
+				frame = FRAME_LYING if state == State.DEFEATED or int(down_time * 30.0) % 2 == 0 else FRAME_LYING_RAISED
 			4:
 				frame = FRAME_KNEEL if u < 0.6 else 0
 	var source := Rect2(frame*48, row*48, 48,48)
@@ -553,10 +623,16 @@ func _draw() -> void:
 		attack_lean = 0.0
 	var tone := Color("ff7570") if hurt_flash_timer > 0 and beat < 0 else Color.WHITE
 	# Blink at 10 Hz while the getting-up grace lasts, so its end is visible.
-	if rise_grace > 0.0 and int(rise_grace * 20.0) % 2 == 1:
-		tone.a = 0.35
+	# With reduced flashing the body stays evenly faded instead.
+	if rise_grace > 0.0 and beat < 0:
+		if steady_grace:
+			tone.a = 0.6
+		elif int(rise_grace * 20.0) % 2 == 1:
+			tone.a = 0.35
 	draw_set_transform(follow + Vector2(0, -lift),attack_lean,Vector2(flip,1))
 	draw_texture_rect_region(SHEET, Rect2(-72,-132,144,144), source, tone)
+	sheet_cel = source
+	sheet_flip = flip
 	draw_set_transform(Vector2.ZERO)
 	if not overhead:
 		BladeFX.draw_student(self,flip)

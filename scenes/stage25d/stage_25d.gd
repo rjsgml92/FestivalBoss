@@ -15,6 +15,9 @@ const SHEAR := View.SHEAR
 const HEIGHT_ON_SCREEN := View.HEIGHT
 const CENTER := Vector2(960.0, 600.0)
 const UPPER_HEIGHT := 0.6
+## Light from the sky also crosses the back wall, which hides the upper layer above this line.
+const SKY_HEIGHT := 3.2
+const SKY_LINE := 184.0
 const VIEW_CENTER := View.VIEW_CENTER
 const VIEW_WORLD := View.VIEW_WORLD
 const SCREEN := Vector2(1920.0, 1080.0)
@@ -40,6 +43,7 @@ var grade: ShaderMaterial
 var room: Dictionary = {}
 var floor_view: SubViewport
 var upper_view: SubViewport
+var sky_plane: MeshInstance3D
 var actor_views: Dictionary = {}
 var actor_cards: Dictionary = {}
 var shadows: Dictionary = {}
@@ -183,6 +187,9 @@ func _build_overlays() -> void:
 	upper_view.canvas_transform = Transform2D(0.0, Vector2(0.5, 0.5), 0.0, origin)
 	_overlay_plane(floor_view.get_texture(), 0.012, 0.0, 1.7)
 	_overlay_plane(upper_view.get_texture(), UPPER_HEIGHT, 0.0, 1.9)
+	sky_plane = _overlay_plane(upper_view.get_texture(), SKY_HEIGHT, 0.0, 1.9)
+	sky_plane.material_override.set_shader_parameter("cut", (SKY_LINE - VIEW_CENTER.y) / VIEW_WORLD.y + 0.5)
+	sky_plane.visible = false
 
 func _build_actor(actor: Node2D, mask: int) -> void:
 	var v := SubViewport.new()
@@ -280,7 +287,7 @@ func _process(delta: float) -> void:
 	room["boot"] = intro_age
 	room["ai"] = _ai_reveal()
 	RenderingServer.global_shader_parameter_set("ai_wipe", room["ai"])
-	if arena.boss.state == BossController.State.TRANSITION or room["ai"] <= 0.0:
+	if arena.boss.state in [BossController.State.TRANSITION, BossController.State.DEFEATED] or room["ai"] <= 0.0:
 		RenderingServer.global_shader_parameter_set("ai_origin", to_3d(arena.boss.position, 0.0))
 	Classroom.animate(room, arena, time, delta)
 	var ai: float = room["ai"]
@@ -336,6 +343,9 @@ func _process(delta: float) -> void:
 		white = 0.85
 	grade.set_shader_parameter("cut", white)
 
+func set_wild(on: bool) -> void:
+	grade.set_shader_parameter("wild", 1.0 if on else 0.0)
+
 ## The nearest scale at which one texel covers a whole number of window pixels (at least 2),
 ## so the picture stays crisp in a maximized window, at 720p and at 1080p alike.
 func whole_scale(scale_wanted: float) -> float:
@@ -362,8 +372,10 @@ func _ai_reveal() -> float:
 	var boss: BossController = arena.boss
 	if boss.phase != 2:
 		return 0.0
+	if arena.session.state == GameSession.State.VICTORY:
+		return 1.0 - smoothstep(Finale.SHATTER, Finale.HOME, arena.ending_age)
 	if boss.state == BossController.State.TRANSITION:
-		return smoothstep(arena.DOMAIN_PULSE, 5.26, boss.TRANSITION_TIME - boss.state_timer)
+		return smoothstep(arena.DOMAIN_PULSE, 5.26, boss.domain_beat())
 	return 1.0
 
 ## Opening framing: (focus x, focus y in world pixels, screen pixels per world pixel).

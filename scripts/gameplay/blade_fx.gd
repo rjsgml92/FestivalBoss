@@ -9,7 +9,7 @@ const SUN := Color("ffdf71")
 const FIRE := Color("ff163c")
 
 static func shard(c: CanvasItem,p: Vector2,axis: Vector2,length: float,width: float,tone: Color) -> void:
-	if length < 0.2 or width < 0.1: return
+	if length < 1.0 or width < 0.4: return # under a pixel: invisible, and too thin to triangulate
 	var v := axis*length
 	var d := axis.orthogonal()*width
 	c.draw_colored_polygon(PackedVector2Array([p-v,p+d,p+v,p-d]),tone)
@@ -93,6 +93,11 @@ static func contact(c: CanvasItem,p: Vector2,normal: Vector2,t: float,big: bool,
 			c.draw_line(q,q+d*(8+i*3)*power,Color(ICE if i%2 else Color("658d93"),power),3)
 		return
 	var n := normal.rotated(-0.53 if big else 0.34)
+	if big:
+		# A crescent of force opening along the cut, behind the sparks.
+		var r := 40.0 + 170.0 * (1.0 - power * power)
+		for ring: Array in [[26.0, Color("5a2410"), 0.7], [15.0, SUN, 0.95], [6.0, ICE, 1.0]]:
+			c.draw_arc(p, r, normal.angle() - 1.05, normal.angle() + 1.05, 18, Color(ring[1], power * float(ring[2])), float(ring[0]) * power)
 	var tint := SUN if big or guard else CYAN
 	var deep := Color("b34a20") if big or guard else Color("0048a8")
 	for i in (14 if big else 9):
@@ -235,7 +240,8 @@ static func teacher_arm(c: CanvasItem,body: Vector2,rush: RedShift,live: bool,t:
 static func laser(c: CanvasItem,o: Vector2,v: Vector2,len: float,r: float,t: float) -> void:
 	var side := v.orthogonal()
 	var end := o+v*len
-	var swell := 0.5 + 0.5*sin(t*TAU*6)
+	# One slow swell per shot: faster pumping of a wide red beam would strobe.
+	var swell := 0.5 + 0.5*sin(t*TAU)
 	for i in 5:
 		var w := r*(5.4-i*0.46)+12*swell
 		c.draw_line(o+v*32,end,Color("ff3150",(0.035+0.022*swell)),w)

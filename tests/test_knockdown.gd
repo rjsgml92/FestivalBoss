@@ -29,6 +29,7 @@ func _process(_delta: float) -> bool:
 	if ran:
 		return true
 	ran = true
+	game.set_mode(2)
 	var player: PlayerController = game.player
 	var boss: BossController = game.boss
 
@@ -39,7 +40,7 @@ func _process(_delta: float) -> bool:
 	var hp := player.hp
 	var downed := false
 	var lay := false
-	for i in ceili(boss.TRANSITION_TIME / DT) + 2:
+	for i in ceili(boss.TRANSITION_TIME / DT) + game.FREEZE_DOMAIN + 2:
 		step(1)
 		downed = downed or player.state == PlayerController.State.DOWN
 		lay = lay or player.down_phase() == 3

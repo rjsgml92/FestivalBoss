@@ -34,10 +34,14 @@ func enter_phase() -> void:
 	var before_push := player.position
 	step(100)
 	verify(player.position==before_push and not player.controls_enabled,"fall and cut-in lock movement")
-	step(188)
+	while boss.domain_beat() < 4.8:
+		step(1)
 	verify(player.position.distance_to(before_push)>80 and player.hp==100,"cinematic push deals no damage")
-	step(47)
-	verify(player.hp==100 and game.session.remaining_time < left-5.5,"timer runs and player safe during swap")
+	while boss.state == BossController.State.TRANSITION:
+		step(1)
+	verify(player.hp==100 and game.session.remaining_time > left-0.06,"clock waits and player safe during swap")
+	verify(boss.state==BossController.State.IDLE and boss.current_pattern==null,"a breather before the first AI attack")
+	step(ceili(boss.OVERRIDE_BREATHER*60.0))
 	verify(player.controls_enabled,"controls return before first active attack")
 	verify(boss.current_pattern.pattern_id==&"matrix_cross" and boss.state==BossController.State.TELEGRAPH,"predictable first attack")
 	verify(boss.cross_lanes.size()==2 and boss.cross_lanes[0].has_point(player.position) and boss.cross_lanes[1].has_point(player.position),"cross aims at feet")
@@ -46,6 +50,7 @@ func run() -> void:
 	change_scene_to_file("res://arena.tscn")
 	await scene_changed
 	game = current_scene
+	game.set_mode(2)
 	boss = game.boss
 	player = game.player
 	step(360)
@@ -56,7 +61,7 @@ func run() -> void:
 	step(38)
 	verify(player.hp==70,"one cross hit at intersection")
 	verify(boss.cross_lanes.is_empty(),"cross removed")
-	step(50)
+	step(50+game.FREEZE_HURT)
 	verify(boss.current_pattern.pattern_id==&"code_transmission","code after cross")
 	enter_phase()
 	player.position -= Vector2(225,225)

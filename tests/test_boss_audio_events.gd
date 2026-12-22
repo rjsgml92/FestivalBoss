@@ -42,6 +42,7 @@ func run() -> void:
 	change_scene_to_file("res://arena.tscn")
 	await scene_changed
 	game = current_scene
+	game.set_mode(2)
 	boss = game.boss
 	boss.attack_sound.connect(track)
 	boss.cut_started.connect(func(): track(&"cut"))
@@ -55,16 +56,21 @@ func run() -> void:
 		step(12)
 		verify(events.get(pair[1],[]) == [0], "one sound at activation for "+str(pair[0]))
 		verify(game.player.hp == 100, "sound while attack is dodged")
+	prepare(&"glasses_beam")
+	step(31)
+	verify(not boss.beam_lit and events.get(&"boss_lens_reprime",[])==[30],"beam recharge starts once with the dark gap")
+	step(29)
+	verify(boss.beam_lit and events.get(&"boss_lens_launch",[])==[60],"returning beam relights at the second launch")
 	prepare(&"red_compile")
 	step(66)
 	var shots: Array = events.get(&"boss_compile_shot",[])
-	verify(shots.size()==3,"three compile shots")
-	if shots.size()==3:
-		verify(shots[0]==0 and absi(shots[1]-11)<=1 and absi(shots[2]-22)<=1,"compile timing at 0/180/360ms")
+	verify(shots.size()==4,"four compile shots in the AI room")
+	if shots.size()==4:
+		verify(shots[0]==0 and absi(shots[1]-9)<=1 and absi(shots[2]-18)<=1 and absi(shots[3]-27)<=1,"compile timing every 150 ms")
 	prepare(&"error_zone")
-	step(125)
-	verify(events.get(&"boss_error_arm",[]).size()==3,"three error marks")
-	verify(events.get(&"boss_error_ignite",[]).size()==3,"one ignition per scheduled zone")
+	step(180)
+	verify(events.get(&"boss_error_arm",[]).size()==5,"five error marks")
+	verify(events.get(&"boss_error_ignite",[]).size()==5,"one ignition per scheduled zone")
 	prepare(&"red_shift")
 	step(53)
 	verify(events.get(&"boss_rush_drive",[])==[0],"rush starts with movement")

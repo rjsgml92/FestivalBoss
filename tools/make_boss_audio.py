@@ -62,6 +62,10 @@ render("boss_lens_body", .573, 424, lambda t,b,m,h:
        (.67*b+.58*m+.32*h + .40*tone(118*t+.15*tone(24*t))
         + .20*tone(247*t+.12*tone(19*t)))
        * (.77+.17*tone(23*t)+.10*tone(11*t)) * swell(t,.044,.07,.573),.34)
+# A short relay reset before the AI room's returning sweep.
+render("boss_lens_reprime", .285, 438, lambda t,b,m,h:
+       .52*relay(t,b,m,h,271) + swell(t,.11,.027,.285) *
+       (.43*m+.27*tone(127*t+412*t*t)+.23*tone(262*t+720*t*t)),.44)
 render("boss_lens_release", .43, 427, lambda t,b,m,h:
        (.47*b+.71*m+.39*h)*exp(-11*t) + resonance(t,((173,.50,17),(309,.30,20),(902,.18,46))),.43)
 render("boss_rush_drive", .39, 430, lambda t,b,m,h:

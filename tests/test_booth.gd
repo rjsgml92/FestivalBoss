@@ -38,6 +38,7 @@ func run() -> void:
 	change_scene_to_file("res://arena.tscn")
 	await scene_changed
 	game = current_scene
+	game.set_mode(2)
 	menu = game.hud.menu
 	player = game.player
 	boss = game.boss
@@ -83,7 +84,7 @@ func test_menus() -> void:
 	key(&"restart")
 	check(menu.music == 1 and not game.start_requested,"background Enter ignored")
 	key(&"ui_up")
-	check(menu.focus == 4, "up from no selection focuses Back")
+	check(menu.focus == 5, "up from no selection focuses Back")
 	point(Vector2(10,10))
 	key(&"ui_down")
 	check(menu.focus == 0, "down from no selection focuses music")
@@ -114,6 +115,12 @@ func test_menus() -> void:
 	key(&"restart")
 	check(game.session.is_playing() and not game.paused,"mouse hover cannot discard round on Enter")
 	game.session.finish_defeat()
+	game._physics_process(0.5)
+	key(&"restart")
+	check(not game.start_requested and game.ending_left > 0.0, "the fall cannot be skipped")
+	game._physics_process(0.5)
+	key(&"restart")
+	check(not game.start_requested and game.ending_left == 0.0, "Enter after the stamp shows the results first")
 	point(menu.RESULT_TITLE.get_center())
 	key(&"restart")
 	check(game.start_requested, "Enter retries in spite of mouse hover")
@@ -124,7 +131,9 @@ func test_menus() -> void:
 	key(&"restart")
 	click(game.hud.RETRY_BUTTON.get_center())
 	check(not game.start_requested and game.session.state == GameSession.State.VICTORY,"finishing effect gates controls")
-	game._physics_process(0.5)
+	for i in 1200:
+		if game.ending_left > 0.0:
+			game._physics_process(DT)
 	key(&"return_to_title")
 	check(game.session.state == GameSession.State.READY,"T after effect")
 
@@ -136,19 +145,25 @@ func stage() -> void:
 
 func test_rush() -> void:
 	stage()
+	var first := boss.rush.finish
+	player.position = Vector2(700,830)
+	while boss.get_state_progress() < boss.AI_RUSH_LOCK:
+		boss._physics_process(DT)
+	check(boss.rush.finish != first, "the rush follows until its marks lock")
+	boss._physics_process(DT)
 	var r := boss.rush
 	var end := r.finish
 	var original := r.start
 	var aim := r.facing
-	player.position = Vector2(654,773)
-	for i in 56:
+	player.position = Vector2(1300,400)
+	for i in 18:
 		boss._physics_process(DT)
 	check(r.finish == end and r.facing == aim and boss.position == original, "heading locked")
 	check(player.hp == 100 and boss.state == boss.State.TELEGRAPH, "fair warning")
-	for i in 73:
+	while boss.state != boss.State.RECOVER:
 		boss._physics_process(DT)
 	check(player.hp == 100 and boss.state == boss.State.RECOVER and boss.position == end, "step aside and counter")
-	check(boss.state_timer >= 1.0 and boss.rush == null, "recovery available")
+	check(boss.state_timer >= 0.9 and boss.rush == null, "recovery available")
 	stage()
 	player.position = boss.rush.start.lerp(boss.rush.finish, 0.5)
 	boss._activate_current_pattern()
@@ -158,7 +173,7 @@ func test_rush() -> void:
 	check(player.hp == 70 and game.hits == 1, "charge hits once and does not push victim away")
 	stage()
 	boss._activate_current_pattern()
-	for i in 43:
+	for i in 35:
 		boss._physics_process(DT)
 	check(player.hp == 100 and boss.position == boss.rush.finish, "outside charge, slash still winding up")
 	boss._physics_process(DT)
@@ -219,6 +234,7 @@ func test_rewards() -> void:
 	check(player.hp == 87, "FIX heals 25")
 	player.restore(25)
 	check(player.hp == 100 and game.hud.life == 100, "clamp HP and redraw")
+	player.rise_grace = 0.0
 	player.apply_damage(100,734)
 	check(player.restore(25) == 0 and player.hp == 0, "no revival after defeat")
 
@@ -227,16 +243,19 @@ func test_reflection() -> void:
 		game.reset_round()
 		if mode >= 2:
 			boss.apply_damage(boss.PHASE_THRESHOLD, 32)
-			for tick in ceili(boss.TRANSITION_TIME*60.0)+2:
+			while boss.state == BossController.State.TRANSITION:
 				game._physics_process(DT)
+				player._physics_process(DT)
 				boss._physics_process(DT)
+			game._physics_process(DT)
 		boss.force_pattern_for_test(&"code_transmission")
 		if mode == 3:
+			boss.last_stand = boss.LAST_STAND.size() # the last question is already answered
 			check(boss.apply_damage(boss.hp - 40, 33) and boss.hp == 40, "set up last hit after transition")
 		var before := boss.hp
 		boss._activate_current_pattern()
 		var checked_flash := false
-		for i in 70:
+		for i in 90:
 			if boss.parry_contact_time() <= player.PARRY_WINDOW_DURATION and player.can_start_parry():
 				player.trigger_test_parry()
 			else:
@@ -247,9 +266,9 @@ func test_reflection() -> void:
 				var ring: Dictionary = game.impact_rings.back()
 				check(ring.has("guard") and ring.contact.is_equal_approx(boss.code_projectiles[0].pos), "flash at actual packet contact")
 		check(checked_flash, "deflect flash was visible")
-		var expected := before if mode == 1 else maxi(0,before - boss.REFLECT_DAMAGE)
+		var expected := maxi(0,before - (boss.REFLECT_DAMAGE_NIGHT if mode == 1 else boss.REFLECT_DAMAGE))
 		check(game.parries == 1 and player.hp == 100, "one returning packet")
-		check(boss.hp == expected, "only a phase two return deals damage")
+		check(boss.hp == expected, "a return deals 120, or 140 in the AI room")
 		check(game.session.is_playing() if mode < 3 else game.session.state == GameSession.State.VICTORY, "returned packet can finish the fight")
 
 func test_blade() -> void:
@@ -261,7 +280,7 @@ func test_blade() -> void:
 		player.trigger_test_attack(Vector2.UP)
 		var spark: Dictionary = game.impact_rings.back()
 		check(spark.contact.distance_to(boss.get_body_center()) < boss.HURTBOX_RADIUS, "spark on target")
-		check(spark.has("accent") == (i==2), "third contact accent")
+		check(spark.has("accent") == (i==1), "the third swing is the heavy one")
 	player.trigger_test_dash()
 	check(player.slash_timer == 0, "dash clears slash during follow-through")
 	game.reset_round()
@@ -277,7 +296,7 @@ func test_feedback() -> void:
 	player.restore(25)
 	check(game.hud.heal_flash==0.0, "no feedback at full health")
 	player.trigger_test_dash(Vector2.RIGHT)
-	for tick in 29:
+	for tick in 42+game.FREEZE_HURT:
 		player._physics_process(DT)
 	check(game.hud.dash_flash>0.0 and player.dash_cooldown_timer==0.0, "dash ready fires on cooldown completion")
 	game.hud.dash_flash=0.0

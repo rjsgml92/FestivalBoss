@@ -42,6 +42,7 @@ func _run_tests(arena: Node) -> void:
 	var boss: BossController = arena.boss
 	var session: GameSession = arena.session
 	_assert_eq(session.state, GameSession.State.READY, "hold the clock until start")
+	arena.set_mode(2)
 	arena.reset_round()
 
 	# 1. Verify initial values & 1920x1080 maximized laptop-fit display config
@@ -65,9 +66,17 @@ func _run_tests(arena: Node) -> void:
 		player.trigger_test_attack(Vector2.UP)
 	_assert_eq(boss.hp, boss.PHASE_THRESHOLD, "phase threshold at half health")
 	_assert_eq(boss.state, BossController.State.TRANSITION, "enter the AI room")
-	_step_physics(arena, ceili(boss.TRANSITION_TIME*60.0)+2)
+	while boss.state == BossController.State.TRANSITION:
+		_step_physics(arena, 1)
+	_step_physics(arena, 1)
 	player.global_position = boss.global_position + Vector2(0.0, 175.0)
 	for _k in range(boss.PHASE_THRESHOLD / player.ATTACK_DAMAGE):
+		player.trigger_test_attack(Vector2.UP)
+	_assert_eq(boss.hp, boss.LAST_STAND_HP, "the last question holds the bar")
+	boss.last_stand = boss.LAST_STAND.size()
+	boss.last_stand_due = false
+	boss.armored = false
+	for _k in range(boss.LAST_STAND_HP / player.ATTACK_DAMAGE):
 		player.trigger_test_attack(Vector2.UP)
 	_assert_eq(boss.hp, 0, "boss defeated after basic attacks")
 	_assert_eq(session.state, GameSession.State.VICTORY, "victory state reached")

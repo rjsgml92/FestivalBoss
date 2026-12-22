@@ -37,7 +37,7 @@ static func portrait_panel(c: CanvasItem, portrait: Texture2D, progress: float, 
 	if dual:
 		var student_box := Rect2(90-slide,355,470,470)
 		c.draw_texture_rect_region(STUDENT,student_box,Rect2(0,0,48,48),Color(Color.WHITE,visible))
-	bars(c,visible*(0.23+0.20*pow(absf(sin(now*24)),12)),now,CREAM)
+	bars(c,visible*(0.23+0.20*pow(absf(sin(now*7.5)),12)),now,CREAM)
 	if visible > 0.48:
 		line_text(c,Vector2(155,261) if dual else Vector2(138,458),subtitle,32,MINT if dual else RED)
 		line_text(c,Vector2(142,345) if dual else Vector2(131,563),title,62 if dual else 86,CREAM)
@@ -51,8 +51,8 @@ static func intro(c: CanvasItem, age: float, duration: float) -> void:
 		c.draw_rect(Rect2(0, 0, 1920, 1080), Color(0, 0, 0, 1.0 - age / 0.55))
 	c.draw_rect(Rect2(0, 0, 1920, bar), Color("05050c"))
 	c.draw_rect(Rect2(0, 1080 - bar, 1920, bar), Color("05050c"))
-	_say(c, age, 1.95, 2.6, "...왔구나.")
-	_say(c, age, 2.6, 3.2, "마지막 실기 시험이다.")
+	say(c, age, 1.95, 2.6, "...왔구나.")
+	say(c, age, 2.6, 3.2, "마지막 실기 시험이다.")
 	if age >= 3.2 and leave < 1.0:
 		var t := age - 3.2
 		var a := clampf(t / 0.06, 0.0, 1.0) * (1.0 - leave)
@@ -82,23 +82,44 @@ static func intro(c: CanvasItem, age: float, duration: float) -> void:
 	elif age < duration - 1.0:
 		line_text(c, Vector2(1650, 1048), "Enter  건너뛰기", 24, Color(CREAM, 0.55))
 
-static func _say(c: CanvasItem, age: float, from: float, to: float, words: String) -> void:
+## Black screen before the first fight: the lines gather, the teacher's in red.
+static func prologue(c: CanvasItem, age: float) -> void:
+	c.draw_rect(Rect2(0, 0, 1920, 1080), Color("05050c"))
+	var out := 1.0 - smoothstep(Story.PROLOGUE_TIME - 0.6, Story.PROLOGUE_TIME - 0.1, age)
+	for i in Story.PROLOGUE.size():
+		var beat: Array = Story.PROLOGUE[i]
+		var t := age - float(beat[0])
+		if t < 0.0:
+			break
+		var words: String = beat[2]
+		var teacher: bool = beat[1] == Story.TEACHER
+		var y := 330.0 + i * 104.0
+		if teacher:
+			c.draw_rect(Rect2(388, y - 48, 7, 66), Color(RED, out))
+		line_text(c, Vector2(420, y), words.substr(0, int(t / 0.03) + 1), 48 if teacher else 42, Color(RED if teacher else CREAM, out))
+	line_text(c, Vector2(1650, 1048), "Enter  건너뛰기", 24, Color(CREAM, 0.55 * out))
+
+static func say(c: CanvasItem, age: float, from: float, to: float, words: String, y: float = 958.0) -> void:
 	if age < from or age >= to:
 		return
-	var shown := mini(words.length(), int((age - from) / 0.045) + 1)
-	c.draw_rect(Rect2(560, 958, 800, 104), Color(INK, 0.94))
-	c.draw_rect(Rect2(560, 958, 6, 104), RED)
-	line_text(c, Vector2(598, 996), "정보실의 절대자", 24, RED)
-	line_text(c, Vector2(598, 1046), words.substr(0, shown), 40, CREAM)
+	var shown := mini(words.length(), int((age - from) / 0.03) + 1)
+	var wide := maxf(800.0, FONT.get_string_size(words, HORIZONTAL_ALIGNMENT_LEFT, -1, 40).x + 84.0)
+	var x := roundf(960.0 - wide * 0.5)
+	c.draw_rect(Rect2(x, y, wide, 104), Color(INK, 0.94))
+	c.draw_rect(Rect2(x, y, 6, 104), RED)
+	line_text(c, Vector2(x + 38, y + 38), Story.TEACHER, 24, RED)
+	line_text(c, Vector2(x + 38, y + 88), words.substr(0, shown), 40, CREAM)
 
-static func domain(c: CanvasItem, elapsed: float, pulse: float, _body: Vector2) -> void:
-	if elapsed > 0.98 and elapsed < 3.23:
-		var alpha := smoothstep(0.98,1.18,elapsed)*(1.0-smoothstep(3.02,3.23,elapsed))
+## The lines run on real seconds, the title card on the beat clock with the effects.
+static func domain(c: CanvasItem, time: float, elapsed: float, pulse: float) -> void:
+	if time > 1.65 and time < 4.2:
+		var alpha := smoothstep(1.65,1.8,time)*(1.0-smoothstep(4.05,4.2,time))
 		c.draw_rect(Rect2(340,735,1240,160),Color(INK,alpha*0.93))
 		c.draw_rect(Rect2(340,735,7,160),Color(RED,alpha))
 		line_text(c,Vector2(392,786),"정보실의 절대자",27,Color(RED,alpha))
-		var words := "으윽… 제법이구나." if elapsed < 2.08 else "그럼, 지금부터는 실전이다."
-		line_text(c,Vector2(390,856),words,45,Color(CREAM,alpha))
+		var second := time >= 2.85
+		var words := "그럼, 지금부터는 실전이다." if second else "으윽… 제법이구나."
+		line_text(c,Vector2(390,856),words.substr(0,int((time-(2.85 if second else 1.75))/0.04)+1),45,Color(CREAM,alpha))
 	elif elapsed >= 3.25 and elapsed < pulse+0.78:
 		var alpha := smoothstep(3.25,3.62,elapsed)*(1.0-smoothstep(pulse+0.33,pulse+0.78,elapsed))
 		var x := 1920.0-824.0*alpha
