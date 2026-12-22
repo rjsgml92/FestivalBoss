@@ -212,6 +212,7 @@ var last_stand := -1
 var last_stand_due := false
 ## Cannot drop below 1 health until the last question is answered.
 var armored := false
+var blink_enabled := true
 
 # Pattern 2: Code Transmission (7-way fan)
 var code_projectiles: Array[Dictionary] = []
@@ -433,7 +434,7 @@ func _physics_process(delta: float) -> void:
 	queue_redraw()
 
 func _blink() -> void:
-	if phase != 1 or pattern_index != 0 or target_player == null:
+	if not blink_enabled or phase != 1 or pattern_index != 0 or target_player == null:
 		return
 	var free: Array[Vector2] = []
 	for spot in BLINK_SPOTS:
