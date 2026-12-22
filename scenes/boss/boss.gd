@@ -781,6 +781,7 @@ func _update_active_pattern(delta: float) -> void:
 					# Dark while it recharges: the same fan, now read from the far side.
 					beam_returned = true
 					beam_lit = false
+					attack_sound.emit(&"boss_lens_reprime")
 					var far := beam_end_angle
 					beam_end_angle = beam_start_angle
 					beam_start_angle = far

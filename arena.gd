@@ -24,6 +24,7 @@ const CUES := {
 	&"boss_lens_prime": preload("res://assets/audio/boss_lens_prime.wav"),
 	&"boss_lens_launch": preload("res://assets/audio/boss_lens_launch.wav"),
 	&"boss_lens_body": preload("res://assets/audio/boss_lens_body.wav"),
+	&"boss_lens_reprime": preload("res://assets/audio/boss_lens_reprime.wav"),
 	&"boss_lens_release": preload("res://assets/audio/boss_lens_release.wav"),
 	&"boss_rush_drive": preload("res://assets/audio/boss_rush_drive.wav"),
 	&"boss_rush_plant": preload("res://assets/audio/boss_rush_plant.wav"),
@@ -703,6 +704,7 @@ func _on_boss_state_changed(new_state: int, _pattern_name: String, _hint_text: S
 	var id := boss.current_pattern.pattern_id if boss.current_pattern else &""
 	if new_state != BossController.State.ACTIVE:
 		cue_players[&"boss_lens_body"].stop()
+		cue_players[&"boss_lens_reprime"].stop()
 	if new_state != BossController.State.TELEGRAPH:
 		cue_players[&"boss_lens_prime"].stop()
 	if new_state == BossController.State.TRANSITION or new_state == BossController.State.DEFEATED:
@@ -818,6 +820,11 @@ func _play_cue(cue: StringName) -> void:
 		fx_duck_remaining = FX_DUCK_TIME
 		if not was:
 			_apply_low_cue_volume()
+	if cue == &"boss_lens_reprime":
+		cue_players[&"boss_lens_body"].stop()
+		cue_players[&"boss_lens_launch"].stop()
+	elif cue == &"boss_lens_launch":
+		cue_players[&"boss_lens_reprime"].stop()
 	var audio: AudioStreamPlayer = cue_players[cue]
 	audio.play()
 

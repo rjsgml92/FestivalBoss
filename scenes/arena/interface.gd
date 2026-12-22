@@ -307,6 +307,13 @@ func _instruction() -> void:
 		color = GOLD if id == &"code_transmission" else ROSE
 		if id == &"red_shift" and boss.rush:
 			hint = "옆으로 대시" if boss.rush.age < RedShift.RUN else "부채꼴 밖으로 이동"
+		elif boss.phase == 2 and id == &"glasses_beam":
+			if boss.state == BossController.State.ACTIVE and not boss.beam_lit:
+				hint = "곧 반대 방향으로 돌아옵니다"
+			elif not boss.beam_returned:
+				hint = "두 번 훑어요  ·  대시로 피하기"
+		elif boss.phase == 2 and id == &"data_drop":
+			hint = "1차  ·  다음 원도 피하세요" if boss.drop_waves_left > 0 else "2차  ·  새 원 밖으로 이동"
 		elif id == &"red_compile" and boss.compile_cleared_screen():
 			hint = "잠시 후 바닥에 FIX 등장"
 			color = MINT
@@ -320,6 +327,9 @@ func _instruction() -> void:
 	_txt(1422,1041,hint,30,PALE)
 	if boss.state == BossController.State.TELEGRAPH:
 		_box(1142,1057,roundf(746*boss.get_state_progress()),5,color)
+	elif boss.state == BossController.State.ACTIVE and boss.current_pattern != null \
+		and boss.current_pattern.pattern_id == &"glasses_beam" and not boss.beam_lit:
+		_box(1142,1057,roundf(746*boss.beam_recharge()),5,ROSE)
 	elif boss.state in [BossController.State.STUNNED,BossController.State.RECOVER,BossController.State.FIX]:
 		_box(1142,1057,roundf(746*(1-boss.get_state_progress())),5,MINT)
 
