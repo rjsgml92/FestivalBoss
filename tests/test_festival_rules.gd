@@ -43,6 +43,7 @@ func _process(_delta: float) -> bool:
 	endings()
 	dodge_and_blink()
 	resume()
+	developer()
 	last_question()
 	story()
 	flashes()
@@ -260,6 +261,43 @@ func resume() -> void:
 	game.start_requested = true
 	step(1)
 	check(game.continues == 0 and boss.phase == 1, "the next visitor starts from the beginning")
+
+func dev_key(code: Key, ctrl := false) -> void:
+	var event := InputEventKey.new()
+	event.physical_keycode = code
+	event.pressed = true
+	event.ctrl_pressed = ctrl
+	game._unhandled_input(event)
+
+func developer() -> void:
+	game.reset_round()
+	dev_key(KEY_1)
+	check(boss.hp == boss.MAX_HP and not game.dev_mode, "off by default: the keys do nothing")
+	dev_key(KEY_F9)
+	check(not game.dev_mode, "F9 alone does nothing")
+	dev_key(KEY_F9, true)
+	dev_key(KEY_1)
+	check(boss.state == BossController.State.TRANSITION, "1: the domain expansion")
+	step(20)
+	dev_key(KEY_1)
+	step(20) # the wave still freezes everyone for a moment
+	check(boss.state != BossController.State.TRANSITION and boss.phase == 2 and player.state != PlayerController.State.DOWN and player.controls_enabled, "1 again: straight to the AI room")
+	dev_key(KEY_1)
+	step(12)
+	check(boss.last_stand == 0 and boss.armored, "then the last question")
+	player.rise_grace = 0.0
+	dev_key(KEY_2)
+	game._on_boss_damage_player_requested(1000, 800, &"glasses_beam")
+	check(player.hp == 100, "2: no damage")
+	dev_key(KEY_1)
+	check(game.session.state == GameSession.State.VICTORY and game.dev_used, "then the kill, unrecorded")
+	dev_key(KEY_2)
+	game.reset_round()
+	dev_key(KEY_3)
+	check(game.session.state == GameSession.State.VICTORY and boss.phase == 2, "3: the ending from phase 1")
+	dev_key(KEY_F9, true)
+	game.reset_round()
+	check(not game.dev_mode and not game.dev_safe and not game.dev_used, "off again")
 
 func dodge_and_blink() -> void:
 	game.reset_round()

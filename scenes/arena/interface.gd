@@ -371,6 +371,11 @@ func _burst_label() -> void:
 	_txt(x+153,y,"-%d" % game.burst_amount,72,PALE)
 
 func _mode_label(right: float, baseline: float) -> void:
+	if game.dev_mode:
+		var keys := "개발자  1 다음 단계   2 무적 %s   3 엔딩" % ("ON" if game.dev_safe else "OFF")
+		var wide := FONT.get_string_size(keys,HORIZONTAL_ALIGNMENT_LEFT,-1,20).x
+		_box(right-wide-16,baseline+14,wide+24,31,Color(NIGHT,0.85))
+		_txt(right-wide-4,baseline+36,keys,20,GOLD)
 	var msg := "%s 모드" % game.MODES[game.mode].name
 	if not session.is_playing():
 		msg += "  F2"
@@ -444,7 +449,7 @@ func _results() -> void:
 		var place: int = game.ranking.find(("%.1f" % session.get_elapsed_time()).to_float()) + 1
 		if game.continues > 0:
 			_txt(960, 465, "이어하기 %d회" % game.continues, 28, GOLD, true)
-		elif place > 0:
+		elif place > 0 and not game.dev_used:
 			_txt(960, 465, "오늘 %d위  /  %d명 통과" % [place, game.ranking.size()], 28, GOLD, true)
 		var grade := "이번 시험은 여기까지. 잘했다."
 		if game.authority_used:

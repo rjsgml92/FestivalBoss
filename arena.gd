@@ -193,6 +193,10 @@ var ending_music: AudioStreamPlayer
 var ranking: Array[float] = []
 ## Attacks dashed through. One counts only once it is over without a hit.
 var dodges := 0
+var dev_mode := false
+var dev_safe := false
+## A round touched by developer keys is never recorded.
+var dev_used := false
 ## Retries from the AI room in this run, and the clock when it opened.
 var continues := 0
 var room_time := 0.0
@@ -286,6 +290,7 @@ func reset_round(ready_only: bool = false) -> void:
 	barks_said.clear()
 	dodges = 0
 	continues = 0
+	dev_used = dev_safe
 	dodge_action = -1
 	if ready_only:
 		ranking = todays_times()
@@ -351,7 +356,9 @@ func _on_focus_lost() -> void:
 		_set_paused(true)
 
 func _unhandled_input(event: InputEvent) -> void:
-	if event.is_action_pressed("toggle_fullscreen"):
+	if _dev_key(event):
+		hud.queue_redraw()
+	elif event.is_action_pressed("toggle_fullscreen"):
 		toggle_screen()
 	elif event.is_action_pressed("toggle_audio"):
 		toggle_mute()
@@ -363,6 +370,55 @@ func _unhandled_input(event: InputEvent) -> void:
 		hud.menu.handle(event)
 	elif event.is_action_pressed("pause_round"):
 		_set_paused(true)
+
+## Developer mode (Ctrl+F9, always off at launch): 1 next stage, 2 no damage taken, 3 the ending.
+func _dev_key(event: InputEvent) -> bool:
+	var key := event as InputEventKey
+	if key == null or not key.pressed or key.echo:
+		return false
+	if key.physical_keycode == KEY_F9 and key.ctrl_pressed:
+		dev_mode = not dev_mode
+		dev_safe = false
+		return true
+	if not dev_mode or paused:
+		return false
+	match key.physical_keycode:
+		KEY_1, KEY_KP_1: dev_next()
+		KEY_2, KEY_KP_2:
+			dev_safe = not dev_safe
+			dev_used = dev_used or dev_safe
+		KEY_3, KEY_KP_3: dev_finish()
+		_: return false
+	return true
+
+## One huge blow, stopping at every stage: domain expansion, AI room, last question, kill.
+func dev_next() -> void:
+	if not session.is_playing() or prologue_left > 0.0 or intro_left > 0.0:
+		return
+	dev_used = true
+	if boss.state == BossController.State.TRANSITION:
+		boss.state_timer = minf(boss.state_timer, 0.05)
+	elif boss.phase == 1:
+		boss.apply_damage(boss.MAX_HP, -1)
+	elif boss.last_stand < 0:
+		boss.hp = mini(boss.hp, boss.LAST_STAND_HP + 1)
+		boss.apply_damage(100, -1)
+	else:
+		dev_finish()
+
+func dev_finish() -> void:
+	if not session.is_playing() or prologue_left > 0.0 or intro_left > 0.0:
+		return
+	dev_used = true
+	if boss.phase == 1:
+		boss.resume_ai_room()
+	elif boss.state == BossController.State.TRANSITION:
+		boss.state_timer = minf(boss.state_timer, 0.05)
+		return
+	boss.last_stand = boss.LAST_STAND.size()
+	boss.last_stand_due = false
+	boss.armored = false
+	boss.apply_damage(boss.MAX_HP, -1)
 
 func toggle_screen() -> void:
 	var mode := DisplayServer.window_get_mode()
@@ -731,7 +787,7 @@ func _on_player_attack_swing(action_id: int, origin: Vector2, direction: Vector2
 			aim_hint_time = 0.65
 
 func _on_boss_damage_player_requested(amount: int, action_id: int, source_pattern: StringName) -> void:
-	if not session.is_playing() or paused:
+	if not session.is_playing() or paused or dev_safe:
 		return
 	var taken := maxi(1, roundi(amount * float(MODES[mode].taken) * (1.0 - minf(RESUME_SOFTEST, RESUME_SOFTER * continues))))
 	if player.can_be_hit(action_id):
@@ -963,7 +1019,7 @@ func todays_times() -> Array[float]:
 	return times
 
 func _log_round() -> void:
-	if log_path == "":
+	if log_path == "" or dev_used:
 		return
 	var fresh := not FileAccess.file_exists(log_path)
 	var file := FileAccess.open(log_path, FileAccess.WRITE if fresh else FileAccess.READ_WRITE)
