@@ -6,10 +6,10 @@
 script = ExtResource("1")
 pattern_id = &"red_shift"
 display_name = "코드 절단"
-counterplay_hint = "옆으로 피하고 부채꼴 밖으로"
+counterplay_hint = "옆으로 피하고 원 밖으로"
 damage = 30
-telegraph_duration = 1.05
-active_duration = 0.98
-recover_duration = 1.22
+telegraph_duration = 0.72
+active_duration = 0.68
+recover_duration = 0.95
 phase = 2
 radius = 254.0

@@ -238,24 +238,24 @@ static func _rush_floor(c: CanvasItem, rush: RedShift, t: float, live: bool) -> 
 			var d := rush.direction.rotated(PI+(i-4)*0.26)
 			var at := rush.finish+d*(23+50*(1.0-settling))
 			BladeFX.shard(c,at,d,22*settling,3,Color("a75244",settling*0.66))
-	var wedge := rush.sector(rush.radius)
+	var ring := rush.sector(rush.radius)
 	var hit := rush.age >= RedShift.CUT
-	c.draw_colored_polygon(wedge,Color("ee174a58") if hit else Color("f526522f"))
-	c.draw_polyline(wedge, INK, 7)
-	c.draw_polyline(wedge, WHITE if hit else RED, 3)
-	if hit and rush.age < RedShift.CUT+0.095:
-		# Active everywhere on the same physics tick, the trailing sword is the follow-through.
-		var energy := 1.0-(rush.age-RedShift.CUT)/0.095
-		c.draw_colored_polygon(wedge,Color(1.0,0.24,0.12,energy*0.28))
-		for i in 13:
-			var ray := rush.facing.rotated((i/6.0-1.0)*rush.HALF_ARC)
-			BladeFX.shard(c,rush.finish+ray*rush.radius*0.66,ray,rush.radius*0.33,4*energy,Color(WHITE,energy*0.86))
+	c.draw_colored_polygon(ring,Color("ee174a58") if hit else Color("f526522f"))
+	c.draw_polyline(ring, INK, 7)
+	c.draw_polyline(ring, WHITE if hit else RED, 3)
+	if hit and rush.age < RedShift.CUT+0.11:
+		# Full 360-degree circular slash burst around the boss, matching exact hit radius.
+		var energy := 1.0-(rush.age-RedShift.CUT)/0.11
+		c.draw_colored_polygon(ring,Color(1.0,0.24,0.12,energy*0.30))
+		c.draw_arc(rush.finish,rush.radius*lerpf(0.45,1.04,1.0-energy),0,TAU,48,Color(WHITE,energy*0.9),7)
+		for i in 16:
+			var ray := rush.facing.rotated(i * TAU / 16.0)
+			BladeFX.shard(c,rush.finish+ray*rush.radius*0.64,ray,rush.radius*0.35,4.5*energy,Color(WHITE,energy*0.88))
 	if not hit:
-		var advance := lerpf(0.1,0.43,t) if not live else lerpf(0.43,1.0,rush.age / RedShift.CUT)
-		var points := rush.sector(rush.radius * advance)
-		c.draw_polyline(points, Color("ff623fbb"), 6)
-	for i in 9:
-		var v := rush.facing.rotated((i/4.0-1.0)*rush.HALF_ARC)
+		var advance := lerpf(0.12,0.46,t) if not live else lerpf(0.46,1.0,rush.age / RedShift.CUT)
+		c.draw_arc(rush.finish, rush.radius * advance, 0, TAU, 48, Color("ff623fbb"), 6)
+	for i in 12:
+		var v := rush.facing.rotated(i * TAU / 12.0)
 		var rim := rush.finish + v * (rush.radius - 14)
 		c.draw_rect(Rect2(rim-Vector2(6,6),Vector2(12,12)), WHITE if hit else RED)
 

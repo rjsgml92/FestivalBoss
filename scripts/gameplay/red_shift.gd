@@ -1,10 +1,11 @@
 class_name RedShift
 extends RefCounted
-## One locked charge and fan cut. Coordinates refer to the actors' feet.
-const RUN := 0.37
-const CUT := 0.73
+## One locked fast charge followed by a full 360-degree circular slash around the boss.
+## Coordinates refer to the actors' feet.
+const RUN := 0.24
+const CUT := 0.48
 const WIDTH := 69.0
-const HALF_ARC := 1.32
+const HALF_ARC := PI
 const LOW := Vector2(334, 340)
 const HIGH := Vector2(1586, 814)
 var start: Vector2
@@ -39,8 +40,7 @@ func at(seconds: float) -> Vector2:
 	return start.lerp(finish, smoothstep(0.0, RUN, seconds))
 
 func in_fan(foot: Vector2) -> bool:
-	var v := foot - finish
-	return v.length_squared() <= radius * radius and (v.is_zero_approx() or absf(facing.angle_to(v)) <= HALF_ARC)
+	return foot.distance_squared_to(finish) <= radius * radius
 
 func touches(foot: Vector2, previous: Vector2) -> bool:
 	if age >= CUT:
@@ -52,9 +52,9 @@ func touches(foot: Vector2, previous: Vector2) -> bool:
 	return foot.distance_to(previous + segment * u) <= WIDTH
 
 func sector(r: float, portion: float = 1.0) -> PackedVector2Array:
-	var points := PackedVector2Array([finish])
-	for i in 37:
-		var a := HALF_ARC * (-1.0 + 2.0 * portion * i / 36.0)
+	var points := PackedVector2Array()
+	var steps := 48
+	for i in steps + 1:
+		var a := -PI + TAU * portion * float(i) / float(steps)
 		points.append(finish + facing.rotated(a) * r)
-	points.append(finish)
 	return points

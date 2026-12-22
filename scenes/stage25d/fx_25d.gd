@@ -321,11 +321,12 @@ func _on_cut() -> void:
 	if boss.rush == null:
 		return
 	var p := boss.rush.finish
-	kick(0.85)
-	flash = maxf(flash, 0.14)
-	light(stage.to_3d(p + boss.rush.facing * 140.0, 0.6), Color(1, 0.2, 0.3), 9.0, 5.5, 0.35)
-	var f: Vector2 = boss.rush.facing
-	burst(stage.to_3d(p + f * 90.0, 0.5), HOT, true, Vector3(f.x, 0.3, f.y), 55.0)
+	kick(0.9)
+	flash = maxf(flash, 0.16)
+	light(stage.to_3d(p, 0.55), Color(1, 0.2, 0.3), 9.5, 6.5, 0.38)
+	burst(stage.to_3d(p, 0.35), HOT, true, Vector3.UP, 140.0)
+	for i in 4:
+		puff(stage.to_3d(p + Vector2.from_angle(i * TAU / 4.0) * 110.0, 0.1), 0.55)
 
 func _on_boss_damaged(amount: int, _id: int) -> void:
 	var contact := boss.get_body_center().move_toward(player.get_body_center(), 48.0)

@@ -28,8 +28,8 @@ static func glint(c: CanvasItem,p: Vector2,v: Vector2,r: float,tint: Color,alpha
 static func ribbon(c: CanvasItem,p: Vector2,a: float,b: float,r: float,width: float,col: Color,flame: float = 0.0) -> void:
 	var outer := PackedVector2Array()
 	var inner := PackedVector2Array()
-	for i in 29:
-		var u := i/28.0
+	for i in 45:
+		var u := i/44.0
 		var v := Vector2.from_angle(lerpf(a,b,u))
 		var scale := pow(maxf(0.0,sin(PI*u)),0.62) * (0.35+u)
 		var rip := flame*(0.45*sin(27*u)+0.55*sin(11*u))*scale
@@ -207,9 +207,9 @@ static func red_blade(c: CanvasItem,grip: Vector2,tip: Vector2,hot: bool) -> voi
 
 static func teacher_arm(c: CanvasItem,body: Vector2,rush: RedShift,live: bool,t: float) -> void:
 	var sweeping := live and rush.age>=RedShift.CUT
-	var u := clampf((rush.age-RedShift.CUT)/0.25,0,1)
+	var u := clampf((rush.age-RedShift.CUT)/0.20,0,1)
 	var start := rush.facing.angle()-RedShift.HALF_ARC
-	var angle := start + 2*RedShift.HALF_ARC*(1.0-pow(1.0-minf(1.0,0.21+u*1.28),2)) if sweeping else start
+	var angle := start + 2*RedShift.HALF_ARC*(1.0-pow(1.0-minf(1.0,0.18+u*1.22),2)) if sweeping else start
 	var outward := Vector2.from_angle(angle)
 	var sign_x := signf(outward.x)
 	if sign_x == 0: sign_x = 1.0

@@ -16,7 +16,7 @@ const MUTED := Color("abb7d9")
 const START_BUTTON := Rect2(108,682,633,104)
 const RETRY_BUTTON := Rect2(620,723,680,95)
 const PATTERNS := {
-	&"red_shift": ["코드 절단", "옆으로 피한 뒤 부채꼴 탈출"],
+	&"red_shift": ["코드 절단", "옆으로 피한 뒤 원 밖으로"],
 	&"glasses_beam": ["안경 빔", "빔을 가로질러 대시"],
 	&"code_transmission": ["코드 전송", "금색이 닿을 때 우클릭"],
 	&"red_compile": ["오류 컴파일", "빨간 선 옆으로 이동"],
@@ -288,7 +288,7 @@ func _instruction() -> void:
 		hint = PATTERNS.get(id, ["",boss.current_pattern.counterplay_hint])[1]
 		color = GOLD if id == &"code_transmission" else ROSE
 		if id == &"red_shift" and boss.rush:
-			hint = "옆으로 대시" if boss.rush.age < RedShift.RUN else "부채꼴 밖으로 이동"
+			hint = "옆으로 대시" if boss.rush.age < RedShift.RUN else "원 밖으로 이동"
 		elif id == &"red_compile" and boss.compile_cleared_screen():
 			hint = "잠시 후 바닥에 FIX 등장"
 			color = MINT
