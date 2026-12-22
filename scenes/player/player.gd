@@ -42,10 +42,10 @@ const ATTACK_HALF_ANGLE_RAD: float = deg_to_rad(58.0)
 const ATTACK_STATE_DURATION: float = 0.11
 const ATTACK_COOLDOWN: float = 0.20
 
-const PARRY_WINDOW_DURATION: float = 0.095
-const PARRY_COOLDOWN: float = 0.58
-const PARRY_RADIUS: float = 42.0
-const PARRY_GRACE_DURATION: float = 0.04
+const PARRY_WINDOW_DURATION: float = 0.15
+const PARRY_COOLDOWN: float = 0.46
+const PARRY_RADIUS: float = 56.0
+const PARRY_GRACE_DURATION: float = 0.05
 const PARRY_INVULN_DURATION: float = 0.35
 const PARRY_MOVE_SPEED := MOVE_SPEED * 0.45
 
