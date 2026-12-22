@@ -11,7 +11,6 @@ func run() -> void:
 	game.start_demo()
 	await frames(130)
 	await snap("demo-0")
-	game.prologue_left = 0.05
 	while game.demo_time < 2.0:
 		await physics_frame
 	await snap("demo-1")

@@ -71,7 +71,6 @@ func play() -> void:
 	while game.prologue_left > 0 or game.intro_left > 0:
 		await tick()
 	var saw_transition := false
-	var saw_clash := false
 	var saw_rush := false
 	var missed := -1
 	var escape := Vector2.ZERO
@@ -86,12 +85,6 @@ func play() -> void:
 		if pattern!=id:
 			print("t=",snappedf(game.session.get_elapsed_time(),0.1)," pattern=",id," boss=",boss.hp," player=",player.hp)
 			pattern = id
-		if game.clash_age > Clash.RUN and game.clash_broke == 0.0:
-			# Mash like a person: nine fresh presses a second.
-			saw_clash = true
-			press(&"attack", i % 7 < 3)
-			await tick()
-			continue
 		var defending := boss.state in [BossController.State.ACTIVE,BossController.State.TELEGRAPH]
 		var delta := player.position - boss.position
 		var goal := boss.position+Vector2(0,173 if boss.position.y < 707 else -176)
@@ -189,7 +182,6 @@ func play() -> void:
 	await tick()
 	print("End state=",game.session.state," boss=",boss.hp," player=",player.hp," parries=",game.parries," time=",game.session.get_elapsed_time())
 	check(saw_rush,"faced moving boss")
-	check(saw_clash,"mashed through the beam clash")
 	check(not skip_last or missed >= 0,"deliberately passed one late key")
 	check(saw_transition,"entered AI room by attacking")
 	check(game.parries>0,"right mouse reflected code")

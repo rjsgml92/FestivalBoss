@@ -76,10 +76,6 @@ func run() -> void:
 		game.refresh_comfort()
 	for i in 60:
 		await process_frame
-	if OS.get_cmdline_user_args().has("--clash"):
-		await clash()
-		quit(0)
-		return
 	game.start_requested = true
 	await watch("story and opening", 17.0)
 	game.reset_round()
@@ -112,15 +108,5 @@ func run() -> void:
 		game.boss.force_pattern_for_test(p)
 		await watch("turned back: " + p, 2.4, func(): if game.boss.parry_contact_time() <= 0.09 and player.can_start_parry(): player.trigger_test_parry())
 	game.boss.apply_damage(game.boss.MAX_HP, 90002)
-	await watch("kill, dawn, stamp", 18.0)
-	await clash()
+	await watch("kill and ending", 15.0)
 	quit(0)
-
-func clash() -> void:
-	game.reset_round()
-	game.boss.resume_ai_room()
-	game.boss.hp = 1
-	game.boss.last_stand = 3
-	game.boss.last_stand_survived.emit()
-	# Pressing just hard enough to stay near the middle, where the light is strongest.
-	await watch("beam clash", 6.0, func(): if game.clash_age > Clash.RUN and game.clash_push < 0.55 and game.clash_age < 5.0: game.clash_press())

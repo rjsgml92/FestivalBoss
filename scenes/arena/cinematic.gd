@@ -82,23 +82,22 @@ static func intro(c: CanvasItem, age: float, duration: float) -> void:
 	elif age < duration - 1.0:
 		line_text(c, Vector2(1650, 1048), "Enter  건너뛰기", 24, Color(CREAM, 0.55))
 
-## Before the first fight: the story pictures with one line at a time under them.
+## Black screen before the first fight: the lines gather, the teacher's in red.
 static func prologue(c: CanvasItem, age: float) -> void:
-	Memory.prologue(c, age)
-	var open := smoothstep(0.0, 0.7, age)
-	c.draw_rect(Rect2(0, 0, 1920, 1080), Color("05050c", 1.0 - open))
-	c.draw_rect(Rect2(0, 0, 1920, 96), Color("05050c"))
-	c.draw_rect(Rect2(0, 900, 1920, 180), Color("05050c"))
+	c.draw_rect(Rect2(0, 0, 1920, 1080), Color("05050c"))
+	var out := 1.0 - smoothstep(Story.PROLOGUE_TIME - 0.6, Story.PROLOGUE_TIME - 0.1, age)
 	for i in Story.PROLOGUE.size():
 		var beat: Array = Story.PROLOGUE[i]
-		var until: float = Story.PROLOGUE[i + 1][0] if i + 1 < Story.PROLOGUE.size() else Story.PROLOGUE_TIME - 0.5
-		if age < beat[0] or age >= until:
-			continue
+		var t := age - float(beat[0])
+		if t < 0.0:
+			break
 		var words: String = beat[2]
-		var tone := RED if beat[1] == Story.TEACHER else CREAM
-		var wide := FONT.get_string_size(words, HORIZONTAL_ALIGNMENT_LEFT, -1, 46).x
-		line_text(c, Vector2(roundf(960.0 - wide * 0.5), 1002), words.substr(0, int((age - float(beat[0])) / 0.045) + 1), 46, tone)
-	line_text(c, Vector2(1690, 66), "Enter  건너뛰기", 24, Color(CREAM, 0.55))
+		var teacher: bool = beat[1] == Story.TEACHER
+		var y := 330.0 + i * 104.0
+		if teacher:
+			c.draw_rect(Rect2(388, y - 48, 7, 66), Color(RED, out))
+		line_text(c, Vector2(420, y), words.substr(0, int(t / 0.045) + 1), 48 if teacher else 42, Color(RED if teacher else CREAM, out))
+	line_text(c, Vector2(1650, 1048), "Enter  건너뛰기", 24, Color(CREAM, 0.55 * out))
 
 static func say(c: CanvasItem, age: float, from: float, to: float, words: String, y: float = 958.0) -> void:
 	if age < from or age >= to:
@@ -117,7 +116,7 @@ static func domain(c: CanvasItem, elapsed: float, pulse: float, _body: Vector2) 
 		c.draw_rect(Rect2(340,735,1240,160),Color(INK,alpha*0.93))
 		c.draw_rect(Rect2(340,735,7,160),Color(RED,alpha))
 		line_text(c,Vector2(392,786),"정보실의 절대자",27,Color(RED,alpha))
-		var words := "으윽… 제법이구나." if elapsed < 2.08 else "그럼 보여 주마. 네가 남긴 오류의 끝을."
+		var words := "으윽… 제법이구나." if elapsed < 2.08 else "그럼, 지금부터는 실전이다."
 		line_text(c,Vector2(390,856),words,45,Color(CREAM,alpha))
 	elif elapsed >= 3.25 and elapsed < pulse+0.78:
 		var alpha := smoothstep(3.25,3.62,elapsed)*(1.0-smoothstep(pulse+0.33,pulse+0.78,elapsed))

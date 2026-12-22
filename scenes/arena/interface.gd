@@ -116,11 +116,8 @@ func _draw_screen() -> void:
 		_results()
 	elif game.prologue_left > 0.0:
 		game.Cinematic.prologue(self,Story.PROLOGUE_TIME-game.prologue_left)
-	elif session.state == GameSession.State.VICTORY:
+	elif session.state == GameSession.State.VICTORY and not game.ending_stamped():
 		Finale.screen(self,game.ending_age,game.finish_wait,_screen(boss.get_body_center()))
-		_ending()
-	elif game.clash_age >= 0.0:
-		Clash.screen(self,game.clash_age,game.clash_push,game.clash_broke,game.clash_pressed,Clash.LIMIT+Clash.RUN-game.clash_age)
 	else:
 		if game.intro_left <= 0.0 and boss.state != BossController.State.TRANSITION:
 			game.rage.screen(self)
@@ -152,8 +149,7 @@ func _wild_title() -> void:
 
 func _demo_banner() -> void:
 	var glow := 0.75 + 0.25*sin(elapsed*3.0)
-	# In the black bar over the story pictures, whose own line runs along the bottom.
-	var y := 6.0 if game.prologue_left > 0.0 else 884.0
+	var y := 884.0
 	_box(610,y,700,84,Color(NIGHT,0.92))
 	_box(610,y,700,5,GOLD)
 	_txt(960,y+56,"시연 중   ·   아무 키나 눌러 도전!",38,Color(GOLD,glow),true)

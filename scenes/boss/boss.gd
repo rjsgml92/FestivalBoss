@@ -36,8 +36,6 @@ signal cut_started
 signal blinked(from: Vector2)
 ## The bar is almost empty: the teacher throws the last question.
 signal last_stand_started
-## All three final attacks were survived; the arena answers with the beam clash.
-signal last_stand_survived
 signal attack_sound(cue: StringName)
 const PHASE_TWO := [
 	preload("res://resources/patterns/matrix_cross.tres"),
@@ -1015,7 +1013,7 @@ func _update_compile() -> void:
 		return
 	open_fix()
 
-## The opening after the compile attack; after the last question it brings on the beam clash.
+## The opening after the compile attack, longer once the last question is survived.
 func open_fix() -> void:
 	_clear_hazards()
 	# Keep the key within reach, clear of the boss, and away from the player's current feet.
@@ -1035,8 +1033,6 @@ func open_fix() -> void:
 	var opening := LAST_STAND_OPENING if survived else current_pattern.recover_duration
 	armored = false
 	_enter_state(State.FIX, opening, "수정 키", "민트색 FIX를 밟으세요")
-	if survived:
-		last_stand_survived.emit()
 
 func _collect_fix() -> void:
 	var start := fix_position
