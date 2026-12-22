@@ -66,6 +66,7 @@ var drop_points: Array[Vector2] = []
 var volley_parried := false
 ## What the last counter was worth, for the number on screen.
 var counter_damage := 0
+var fixed_stun := false
 const COMPILE_SPEED := 1180.0
 const COMPILE_GAP := 225.0
 const COMPILE_DELAY := 0.18
@@ -146,7 +147,9 @@ const LAST_STAND_HP := 400
 ## Before each new round of the four night lab attacks the teacher shows up elsewhere.
 const BLINK_SPOTS: Array[Vector2] = [Vector2(560, 344), Vector2(960, 344), Vector2(1360, 344)]
 const BLINK_CLEAR := 230.0
-const LAST_STAND: Array[StringName] = [&"matrix_cross", &"data_drop", &"red_compile"]
+const LAST_STAND: Array[StringName] = [&"matrix_cross", &"red_shift", &"data_drop", &"glasses_beam", &"red_compile"]
+## Each of them is called sooner than the one before.
+const LAST_STAND_TELL: Array[float] = [1.0, 0.94, 0.88, 0.95, 0.70]
 const LAST_STAND_CALL := 2.6
 const LAST_STAND_REST := 0.12
 const LAST_STAND_OPENING := 5.0
@@ -562,7 +565,7 @@ func _call_last_stand() -> void:
 	last_stand = 0
 	_clear_hazards()
 	current_pattern = null
-	_enter_state(State.IDLE, LAST_STAND_CALL, "마지막 문제", "세 번 버티고 끝내라")
+	_enter_state(State.IDLE, LAST_STAND_CALL, "마지막 문제", "다섯 번 버티고 끝내라")
 	last_stand_started.emit()
 
 ## The first warning of each pattern in a round is stretched so newcomers can read it.
@@ -577,6 +580,8 @@ func telegraph_time() -> float:
 	var tempo := night_ease
 	if phase == 2:
 		tempo = AI_TELL_BY_PATTERN.get(current_pattern.pattern_id, AI_TELL) * ai_ease
+	if armored and last_stand > 0:
+		tempo *= LAST_STAND_TELL[last_stand - 1]
 	return current_pattern.telegraph_duration * look_scale * tempo
 
 func beam_half_width() -> float:
@@ -1057,15 +1062,20 @@ func open_fix() -> void:
 	armored = false
 	_enter_state(State.FIX, opening, "수정 키", "민트색 FIX를 밟으세요")
 
+## The key that ends the exam, the one burning white.
+func final_fix() -> bool:
+	return last_stand == LAST_STAND.size() and hp <= LAST_STAND_HP
+
 func _collect_fix() -> void:
 	var start := fix_position
 	var before := hp
 	# The key of the last question always finishes it.
-	var finishing := last_stand == LAST_STAND.size() and hp <= LAST_STAND_HP
+	var finishing := final_fix()
 	if not apply_damage(maxi(FIX_DAMAGE, ceili(hp / damage_scale)) if finishing else FIX_DAMAGE, -1, true):
 		return
 	if state == State.FIX:
 		_enter_stunned()
+		fixed_stun = true
 	fix_applied.emit(start, before - hp)
 
 ## Freeze for an impact (hitstop) for some physics ticks, without touching any timer.
@@ -1108,6 +1118,7 @@ func _enter_recover() -> void:
 	_enter_state(State.RECOVER, rec, title + " 종료", "공격 틈!")
 
 func _enter_stunned() -> void:
+	fixed_stun = false
 	_clear_hazards()
 	_enter_state(State.STUNNED, STUN_DURATION, "패링 성공! 보스 경직", "좌클릭 기본 공격 찬스!")
 	stunned.emit(STUN_DURATION)
@@ -1420,6 +1431,6 @@ func _draw() -> void:
 	if state == State.STUNNED:
 		draw_rect(Rect2(-75,-191,150,16), Color("120f29"))
 		draw_rect(Rect2(-72,-188,144.0 * (1.0-get_state_progress()),10), Color("ffdb69"))
-		for i in 3:
+		for i in 0 if fixed_stun else 3: # a FIX brings its own light, no stars
 			var theta := i*TAU/3.0 + anim_time*6.0
 			SignalFX.spark(self, Vector2(69*cos(theta),-156+23*sin(theta)), 12, Color("ffe066"))

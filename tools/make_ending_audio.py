@@ -213,7 +213,6 @@ def write_wav(path, signal, replace):
 
 def main():
     sounds = {
-        "ending_theme": ending_theme,
         "finisher_cut": finisher_cut,
         "domain_shatter": domain_shatter,
     }

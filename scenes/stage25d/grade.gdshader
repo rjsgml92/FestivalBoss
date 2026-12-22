@@ -39,7 +39,7 @@ void fragment() {
 	float top = max(c.r, max(c.g, c.b));
 	float low = min(c.r, min(c.g, c.b));
 	float pale = 1.0 - smoothstep(0.25, 0.65, (top - low) / max(top, 0.001));
-	pale *= 1.0 - smoothstep(0.80, 0.96, top); // the white heart of a beam still burns
+	pale *= 1.0 - smoothstep(0.76, 0.88, top); // the white heart of a beam still burns
 	c *= mix(vec3(1.0), vec3(0.46, 0.34, 0.62), storm * pale);
 	c += vec3(flash);
 	c = mix(c, vec3(1.0), cut);

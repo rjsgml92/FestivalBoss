@@ -75,6 +75,8 @@ const CUES := {
 	&"down_rise": preload("res://assets/audio/down_rise.wav"),
 	&"heal": preload("res://assets/audio/heal.wav"),
 	&"strike_heavy": preload("res://assets/audio/strike_heavy.wav"),
+	&"last_breath": preload("res://assets/audio/last_breath.wav"),
+	&"final_slash": preload("res://assets/audio/final_slash.wav"),
 	&"thunder": preload("res://assets/audio/thunder.wav"),
 	&"storm_rise": preload("res://assets/audio/storm_rise.wav"),
 	&"power_down": preload("res://assets/audio/power_down.wav"),
@@ -128,6 +130,7 @@ const FIRST_LOOK := 1.4
 const ENDING_THEME := "res://assets/audio/ending_theme.wav"
 const PLAY_LOG := "user://plays.csv"
 const FIX_HEAL := 25
+const LAST_STAND_HEAL := 25
 const DODGE_CONFIRM := 0.3
 ## Falling in the AI room retries from there, with at least this much time, and each try in a
 ## row softens the hits a little so that everyone can reach the ending.
@@ -167,6 +170,7 @@ var fixes := 0
 var burst_from := Vector2.ZERO
 var burst_amount := 0
 var burst_left := 0.0
+var burst_last := false
 const BURST_DURATION := 0.78
 var paused := false
 var pause_on_focus_loss := true
@@ -244,7 +248,6 @@ func _ready() -> void:
 		cue_players[cue] = audio
 	ending_music = AudioStreamPlayer.new()
 	ending_music.bus = &"Music"
-	ending_music.volume_db = -6.0
 	if ResourceLoader.exists(ENDING_THEME):
 		ending_music.stream = load(ENDING_THEME)
 	add_child(ending_music)
@@ -556,6 +559,8 @@ func toggle_mute() -> void:
 func _cue_level(cue: StringName) -> float:
 	if cue == &"dash_ready": return -13.0
 	if cue == &"thunder": return -9.0
+	if cue == &"last_breath": return -5.0
+	if cue == &"final_slash": return -3.0
 	if cue == &"dash_step": return -9.0
 	if cue == &"boss_lens_body" or cue == &"boss_lens_release": return -9.0
 	if cue in [&"boss_lens_launch", &"boss_rush_slice", &"boss_data_land", &"student_hit_heavy"]: return -5.0
@@ -731,6 +736,10 @@ func _update_ending(delta: float) -> void:
 		finish_pressed = finish_wait >= Finale.ASK_LIMIT
 	else:
 		ending_age += delta
+	if won and ending_music.playing and ending_age > Finale.SHATTER and not stamped:
+		# The song leads: a slow frame must not make the stamp miss its chord.
+		var heard := ending_music.get_playback_position() + AudioServer.get_time_since_last_mix() - AudioServer.get_output_latency()
+		ending_age += clampf(Finale.SHATTER + heard - ending_age, -delta * 0.5, delta * 0.5)
 	ending_left = maxf(0.0, (WIN_ENDING if won else LOSS_ENDING) - ending_age)
 	if won:
 		_pose_finale(before)
@@ -747,20 +756,28 @@ func _pose_finale(before: float) -> void:
 		finish_to = Finale.landing(finish_from, boss.position)
 		player.facing = finish_from.direction_to(finish_to)
 		player.cinematic_pose = 9
+		cue_players[&"last_breath"].stop()
 		_play_cue(&"finisher_cut")
+		_play_cue(&"final_slash")
 	if ending_age > Finale.ASK and before < Finale.SHATTER:
 		player.position = finish_from.lerp(finish_to, clampf((ending_age - Finale.ASK) / Finale.DASH, 0.0, 1.0))
 	if before < Finale.SHATTER and ending_age >= Finale.SHATTER:
 		_play_cue(&"domain_shatter")
+		_ending_song(0.0)
 	if before < Finale.SHATTER + 1.0 and ending_age >= Finale.SHATTER + 1.0:
 		player.cinematic_pose = -1
 		player.facing = player.position.direction_to(boss.position)
 		player.queue_redraw()
-		if AudioServer.get_driver_name() != "Dummy" and ending_music.stream and ending_left > 0.0:
-			ending_music.play()
 	if ending_age >= Finale.RISE:
 		# Up again, eyes closed for a moment before the last words.
 		boss.cinematic_pose = 1 if ending_age < Finale.RISE + 0.35 or (ending_age > 7.4 and ending_age < 7.6) else 0
+
+## Starts as the room shatters; its last chord is written to land on the stamp.
+func _ending_song(from: float) -> void:
+	if AudioServer.get_driver_name() == "Dummy" or ending_music.stream == null:
+		return
+	ending_music.volume_db = music_db + 5.0
+	ending_music.play(from + AudioServer.get_output_latency())
 
 ## Enter or a click during the ending: the last cut, then on to the stamp, then the results.
 func advance_ending() -> void:
@@ -772,6 +789,7 @@ func advance_ending() -> void:
 		elif ending_age >= Finale.SHATTER + 1.0:
 			var before := ending_age
 			ending_age = WIN_STAMP - 0.35
+			_ending_song(ending_age - Finale.SHATTER)
 			_pose_finale(before)
 	hud.queue_redraw()
 
@@ -779,6 +797,8 @@ func _on_last_stand() -> void:
 	bark_left = 0.0
 	say_bark(&"last_stand")
 	storm_age = 0.0
+	# A breath before five attacks in a row.
+	player.restore(LAST_STAND_HEAL)
 	player.set_controls_enabled(false)
 	_play_cue(&"storm_rise")
 	stage.fx.kick(0.4)
@@ -1054,11 +1074,15 @@ func _update_domain() -> void:
 		var u := clampf((time-domain_arrival)/0.30,0,1)
 		player.position = domain_from.lerp(domain_to,1.0-pow(1.0-u,3.0))
 
+func burst_progress() -> float:
+	return 1.0 - burst_left / (BURST_DURATION * (1.5 if burst_last else 1.0))
+
 func _on_fix_applied(from: Vector2, amount: int) -> void:
 	fixes += 1
 	burst_from = from
 	burst_amount = amount
-	burst_left = BURST_DURATION
+	burst_last = boss.state == BossController.State.DEFEATED
+	burst_left = BURST_DURATION * (1.5 if burst_last else 1.0)
 	impact_rings.clear()
 	if session.is_playing():
 		player.restore(FIX_HEAL)
@@ -1124,7 +1148,7 @@ func _on_session_state_changed(new_state: int, _reason: String) -> void:
 			boss.flinch(roundi(Finale.ASK * Engine.physics_ticks_per_second))
 			player.hold(1)
 			stage.fx.final_blow()
-			_play_cue(&"burst")
+			_play_cue(&"last_breath")
 		_log_round()
 		ranking = todays_times()
 	_redraw()
@@ -1313,7 +1337,7 @@ func _draw_floor_hazards(canvas: CanvasItem) -> void:
 func _draw_upper_hazards(canvas: CanvasItem) -> void:
 	if not session.is_playing():
 		if session.state == GameSession.State.VICTORY and burst_left > 0:
-			SignalFX.fix_burst(canvas, burst_from, boss.get_body_center(), 1.0 - burst_left/BURST_DURATION)
+			Surge.strike(canvas, burst_from, boss.position, burst_progress(), burst_last)
 		if session.state == GameSession.State.VICTORY and ending_left > 0.0:
 			var from := finish_from if ending_age > Finale.ASK else player.position
 			Finale.world(canvas, ending_age, finish_wait, from, finish_to, boss.position)
@@ -1337,7 +1361,7 @@ func _draw_upper_hazards(canvas: CanvasItem) -> void:
 		canvas.draw_arc(foot, 19, 0, TAU, 12, SignalFX.MINT, 5)
 		canvas.draw_rect(Rect2(foot - Vector2(6,6), Vector2(12,12)), Color.WHITE)
 	if burst_left > 0:
-		SignalFX.fix_burst(canvas, burst_from, boss.get_body_center(), 1.0 - burst_left/BURST_DURATION)
+		Surge.strike(canvas, burst_from, boss.position, burst_progress(), burst_last)
 	for ring in impact_rings:
 		var t: float = ring.t
 		var col := Color(ring.color, 1.0-t)

@@ -146,7 +146,7 @@ static func _tile(c: CanvasItem, rect: Rect2, t: float, live: bool) -> void:
 
 static func upper(c: CanvasItem,b: BossController) -> void:
 	if b.state == BossController.State.FIX:
-		_fix_key(c, b.fix_position, b.FIX_RADIUS, b.get_state_progress())
+		Surge.key(c, b.fix_position, b.FIX_RADIUS, b.get_state_progress(), b.final_fix(), b.anim_time)
 		return
 	if b.current_pattern == null or b.state not in [BossController.State.TELEGRAPH,BossController.State.ACTIVE]:
 		return
@@ -301,52 +301,6 @@ static func _compile_packets(c: CanvasItem, b: BossController, t: float, live: b
 		c.draw_rect(block.grow(-5),Color("9c0b31"))
 		c.draw_string(FONT,p+Vector2(-30,11),PACKET_TEXT[packet.label],HORIZONTAL_ALIGNMENT_LEFT,-1,30,WHITE)
 		diamond(c,p+b.compile_dir*39,11,INK,GOLD)
-
-static func _fix_key(c: CanvasItem,p: Vector2,r: float,t: float) -> void:
-	var dark := Color("092533")
-	var key := p + Vector2(0,-26+7*sin(t*TAU*4))
-	c.draw_circle(p,r,Color("0fb7936e"))
-	c.draw_arc(p,r,0,TAU,40,dark,12)
-	c.draw_arc(p,r,-PI/2,TAU*(1.0-t)-PI/2,48,MINT,7)
-	var face := Rect2(key-Vector2(49,30),Vector2(98,60))
-	c.draw_rect(face.grow(7),dark)
-	c.draw_rect(face,Color("0aa88d"))
-	c.draw_rect(face.grow_individual(0,0,0,-9),MINT)
-	c.draw_string(FONT,key+Vector2(-36,9),"FIX",HORIZONTAL_ALIGNMENT_LEFT,-1,36,dark)
-	for i in 6:
-		var q := p + Vector2.from_angle(t*TAU + i*TAU/6.0)*103
-		spark(c,q,13,dark)
-		diamond(c,q,9,dark,MINT)
-	var point := key - Vector2(0,51)
-	for side: int in [-1,1]:
-		var end := point + Vector2(side*21,-18)
-		c.draw_line(point,end,dark,17)
-		c.draw_line(point,end,MINT,9)
-
-static func fix_burst(c: CanvasItem, source: Vector2, target: Vector2, t: float) -> void:
-	var power := 1.0-t
-	var line := PackedVector2Array()
-	for i in 15:
-		var p := source.lerp(target,i/14.0)
-		if i>0 and i<14:
-			p.x += 33*power*sin(i*9.3)
-		line.append(p)
-	if t < 0.48:
-		c.draw_polyline(line,Color("085366"), 36*power)
-		c.draw_polyline(line,MINT,24*power)
-		c.draw_polyline(line,WHITE,11*power)
-	var ring := 50+183*(1.0-power*power)
-	c.draw_arc(target,ring,0,TAU,48,Color("053b53",power),18*power+1)
-	c.draw_arc(target,ring,0,TAU,48,Color(MINT,power),11*power+1)
-	for i in 24:
-		var direction := Vector2.from_angle(TAU*i/24.0)
-		var distance := (120+(i*61)%186)*(1.0-power*power)
-		var p := target + direction * distance
-		var color := MINT if i%3 else GOLD
-		if i%4 == 0:
-			spark(c,p,28*power,Color(WHITE,power))
-		else:
-			diamond(c,p,20*power+1,Color(INK,power),Color(color,power))
 
 static func beam_residue(c: CanvasItem, layers: Array[Dictionary]) -> void:
 	for trace in layers:

@@ -89,4 +89,6 @@ Use case: stylized-concept, character revision. Redraw the character portrait in
 
 `strike_heavy.wav`: 3타의 무게를 더하는 저음입니다(`tools/make_player_cues.py`).
 
-`ending_theme.wav`, `finisher_cut.wav`, `domain_shatter.wav`: `tools/make_ending_audio.py`로 직접 합성한 원본입니다(고정 시드, 외부 샘플 없음).
+`ending_theme.wav`, `last_breath.wav`, `final_slash.wav`: `tools/make_final_audio.py`로 보스곡과 같은 합성기를 써서 직접 만들었습니다. 엔딩 곡의 마지막 화음은 합격 도장에 맞춰져 있습니다.
+
+`finisher_cut.wav`, `domain_shatter.wav`: `tools/make_ending_audio.py`로 직접 합성한 원본입니다(고정 시드, 외부 샘플 없음).

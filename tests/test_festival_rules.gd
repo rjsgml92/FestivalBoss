@@ -363,7 +363,7 @@ func last_question() -> void:
 		ticks += 1
 		if boss.state == BossController.State.TELEGRAPH and (order.is_empty() or order[-1] != boss.current_pattern.pattern_id):
 			order.append(boss.current_pattern.pattern_id)
-	check(order == boss.LAST_STAND, "three attacks back to back")
+	check(order == boss.LAST_STAND, "five attacks back to back")
 	check(boss.hp == 1 and not boss.armored and game.session.is_playing(), "it cannot fall before the opening")
 	check(game.session.remaining_time >= clock - 0.05, "the clock waits")
 	boss.hp = 400

@@ -211,7 +211,7 @@ func _combat() -> void:
 	_txt(137,50,boss.BOSS_DISPLAY_NAME,36,PALE)
 	var awake := boss.phase == 2 and _refill() > 0.0
 	_box(426,16,126,46,RUBY if awake else Color("52213c"))
-	_txt(489,46,("최종 문제" if boss.last_stand >= 0 else "OVERRIDE") if awake else "실기 시험",24,PALE,true)
+	_txt(489,46,(("최종 %d/%d" % [clampi(boss.last_stand,1,boss.LAST_STAND.size()),boss.LAST_STAND.size()] if boss.armored else "최종 문제") if boss.last_stand >= 0 else "OVERRIDE") if awake else "실기 시험",24,PALE,true)
 	var bar := boss_bar()
 	_box(574,19,808,40,Color("a4a9bd"))
 	_box(579,24,798,30,Color("242439"))
@@ -375,7 +375,7 @@ func _instruction() -> void:
 		hint = "잠시 후 공격 재개" if rising else ""
 	elif boss.armored and boss.current_pattern == null:
 		title = "최종 문제"
-		hint = "세 번 버티면 끝낼 기회"
+		hint = "다섯 번 버티면 끝낼 기회"
 		color = GOLD
 	elif boss.state in [BossController.State.RECOVER,BossController.State.STUNNED]:
 		title = "반격 기회"
@@ -414,7 +414,7 @@ func _instruction() -> void:
 		_box(1142,1057,roundf(746*(1-boss.get_state_progress())),5,MINT)
 
 func _burst_label() -> void:
-	var t: float = 1.0 - game.burst_left / game.BURST_DURATION
+	var t: float = game.burst_progress()
 	var y := 240.0 - 45.0*t
 	var x := 364.0 if boss.position.x >= 960 else 1162.0
 	_box(x,y-72,393,90,Color("101127"))

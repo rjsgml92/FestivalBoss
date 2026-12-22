@@ -163,7 +163,6 @@ func _on_fix(from: Vector2, _amount: int) -> void:
 		bolt(from + Vector2(0, -20), body + Vector2(randf_range(-40, 40), randf_range(-50, 50)), CYAN if i % 2 else WHITE, 0.4 + i * 0.06, 18.0)
 	for i in 8:
 		pillar(game.boss.position + Vector2.from_angle(i * TAU / 8.0) * Vector2(190, 110), 420.0, CYAN, 0.7, 30.0)
-	ring(game.boss.position, 640.0, CYAN, 0.7, 40.0)
 	crack(game.boss.position, 380.0, 14)
 
 func _on_cut() -> void:
@@ -347,7 +346,7 @@ static func _draw_pillar(c: CanvasItem, item: Dictionary) -> void:
 	var w: float = float(item.wide) * (1.0 - 0.75 * u)
 	var foot: Vector2 = item.at
 	# Tongues of flame, wide at the foot and ragged on top.
-	for layer: Array in [[1.25, INK, 0.45, 1.0], [1.0, item.tone, 0.85, 0.94], [0.6, GOLD, 0.9, 0.7], [0.28, WHITE, 1.0, 0.5]]:
+	for layer: Array in [[1.25, INK, 0.45, 1.0], [1.0, item.tone, 0.85, 0.94], [0.6, item.get("inner", GOLD), 0.9, 0.7], [0.28, WHITE, 1.0, 0.5]]:
 		var half := w * float(layer[0])
 		var top := tall * float(layer[3])
 		if half < 3.0 or top < 24.0:

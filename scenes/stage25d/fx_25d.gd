@@ -304,9 +304,9 @@ func final_blow() -> void:
 	screen_flash(0.5, 2)
 	kick(1.2)
 	var pos := at(boss.get_body_center(), boss.position.y)
-	burst(pos, WHITE, true)
-	burst(pos, MINT, true)
-	light(pos, WHITE, 14.0, 9.0, 0.9)
+	light(pos, WHITE, 1.6, 8.0, 0.7)
+	for i in 5:
+		puff(stage.to_3d(boss.position + Vector2.from_angle(i * TAU / 5.0) * 70.0, 0.1), 0.8)
 	boss_white = 1.0
 
 ## Glitch step: a red smear left behind, a cyan spark where the teacher lands.
@@ -336,6 +336,15 @@ func thunder(at_floor: Vector2) -> void:
 	burst(stage.to_3d(at_floor, 0.2), VIOLET, false)
 	kick(0.3)
 
+## The storm's dusk stays for the white key and the last blow, and goes with the room.
+func _dusk() -> float:
+	if arena.storm_age >= 0.0:
+		return clampf(arena.storm_age / Storm.SLAM, 0.0, 1.0)
+	if boss.phase != 2 or not boss.final_fix():
+		return 0.0
+	var won: bool = arena.session.state == GameSession.State.VICTORY
+	return 1.0 if boss.state in [BossController.State.FIX, BossController.State.IDLE, BossController.State.STUNNED] or (won and arena.ending_age < Finale.SHATTER) else 0.0
+
 ## The last question: the room goes red around the teacher.
 func last_stand() -> void:
 	screen_flash(0.3)
@@ -361,7 +370,7 @@ func _on_boss_state(new_state: int, _name: String, _hint: String) -> void:
 		elif new_state == BossController.State.RECOVER:
 			for i in 3:
 				puff(eyes + SHEAR * Vector3(randf_range(-0.2, 0.2), 0.1 * i, 0.0), 0.6)
-	if new_state == BossController.State.STUNNED:
+	if new_state == BossController.State.STUNNED and not (boss.current_pattern and boss.current_pattern.pattern_id == &"red_compile"):
 		burst(at(boss.get_body_center(), boss.position.y), GOLD, true)
 		light(at(boss.get_body_center(), boss.position.y), GOLD, 6.0, 4.0, 0.45)
 
@@ -461,19 +470,23 @@ func _on_reflected() -> void:
 	pass
 
 func _on_fix(from: Vector2, _amount: int) -> void:
-	screen_flash(0.35, 1)
-	kick(1.0)
-	var target := at(boss.get_body_center(), boss.position.y)
-	light(stage.to_3d(from, 0.5), MINT, 10.0, 6.0, 0.7)
-	light(target, MINT, 10.0, 6.0, 0.7)
-	burst(stage.to_3d(from, 0.2), MINT, true)
-	burst(target, WHITE, true)
+	# Light and dust, no sparkles: the picture belongs to the light that runs (Surge).
+	var last := boss.state == BossController.State.DEFEATED
+	var tone := WHITE if last else MINT
+	screen_flash(0.45 if last else 0.3, 1)
+	kick(1.6 if last else 1.1)
+	light(stage.to_3d(from, 0.5), tone, 1.6 if last else 9.0, 6.0, 0.5)
+	light(at(boss.get_body_center(), boss.position.y), tone, 1.8 if last else 8.0, 8.0 if last else 6.0, 1.0 if last else 0.7)
+	for i in 6 if last else 4:
+		puff(stage.to_3d(boss.position + Vector2.from_angle(i * TAU / (6.0 if last else 4.0) + 0.4) * 80.0, 0.1), 0.9 if last else 0.65)
 	boss_white = 1.0
 
 ## Healing reads at a glance: a mint flash on the body, a light, and sparkles rising.
 func _on_healed(_amount: int, _previous: int) -> void:
 	var pos := at(player.get_body_center(), player.position.y)
 	player_heal = 1.0
+	if arena.burst_left > 0.0:
+		return # healed by a FIX, which has its own light
 	light(pos, MINT, 7.0, 4.0, 0.7)
 	burst(pos, MINT, true, Vector3.UP, 35.0)
 	burst(stage.to_3d(player.position, 0.05), Color(0.75, 1.0, 0.92), false, Vector3.UP, 20.0)
@@ -567,7 +580,7 @@ func _process(delta: float) -> void:
 			b.position = stage.to_3d(q + Vector2(0, 30), 0.5)
 			b.light_energy = 2.6 * (0.95 + ripple * sin(stage.time * 47.0 + i * 1.7))
 	# Dusk falls bolt by bolt during the call and lifts when the storm is over.
-	storm_tone = move_toward(storm_tone, clampf(arena.storm_age / Storm.SLAM, 0.0, 1.0) if arena.storm_age >= 0.0 else 0.0, delta * 2.0)
+	storm_tone = move_toward(storm_tone, _dusk(), delta * 2.0)
 	stage.grade.set_shader_parameter("storm", storm_tone)
 	# Close on the teacher while the last question is called.
 	if arena.in_call() and arena.storm_age > 0.15:
@@ -576,7 +589,7 @@ func _process(delta: float) -> void:
 	elif call_framed:
 		call_framed = false
 		stage.cine = Vector3.ZERO
-	stage.sky_plane.visible = arena.storm_age >= 0.0 or arena.wild() or not boss.drop_points.is_empty() or (finale_seen > 0.0 and finale_seen < Finale.SHATTER)
+	stage.sky_plane.visible = arena.storm_age >= 0.0 or arena.burst_left > 0.0 or boss.state == BossController.State.FIX or arena.wild() or not boss.drop_points.is_empty() or (finale_seen > 0.0 and finale_seen < Finale.SHATTER)
 	# In the AI room the floor keeps bursting where the beam has just passed.
 	ember_clock -= delta
 	if firing and boss.phase == 2 and ember_clock <= 0.0:
@@ -708,7 +721,7 @@ func _finale_beats() -> void:
 		# Wide while the room breaks, so the change is seen.
 		stage.cine = Vector3(boss.position.x, boss.position.y + 60.0, 4.0 / 3.0)
 	else:
-		stage.cine = Vector3(mid.x, mid.y - 60.0, 2.0 if gap < 420.0 else 4.0 / 3.0)
+		stage.cine = Vector3(mid.x, mid.y - 60.0, 2.0 if gap < 260.0 else 4.0 / 3.0)
 	if finale_seen <= Finale.ASK and age > Finale.ASK:
 		screen_flash(0.35)
 		kick(0.8)

@@ -7,7 +7,8 @@ extends RefCounted
 const SLAM := 2.1         # the final bolt; the song's climax starts on it
 const LINE := [0.35, 2.0]
 const STRIKES: Array = [[0.70, Vector2(-430, 90)], [1.10, Vector2(400, 60)], [1.45, Vector2(-210, -20)], [SLAM, Vector2(0, -60)]]
-const EVERY := 1.25       # seconds between bolts around the room afterwards
+const EVERY := 0.95       # seconds between bolts around the room afterwards, closing in
+const EVERY_LAST := 0.55  # to this
 const LIFE := 0.30
 const VIOLET := Color("b45cff")
 const RED := Color("ff2146")
@@ -24,13 +25,19 @@ static func bolts(age: float, boss: Vector2) -> Array:
 	var out := []
 	for strike: Array in STRIKES:
 		out.append([strike[0], boss + strike[1]])
-	var first := SLAM + 1.0
-	for k in range(maxi(0, int((age - first) / EVERY) - 1), maxi(0, int((age - first) / EVERY) + 2)):
+	var when := SLAM + 1.0
+	for k in 60:
+		if when > age + 0.1:
+			break
+		var born := when
+		when += maxf(EVERY_LAST, EVERY - 0.03 * k)
+		if born < age - 1.0:
+			continue
 		var side := k % 3
 		var at := Vector2(70.0 if side == 0 else 1850.0, 320.0 + 560.0 * _hash(k, 3))
 		if side == 2:
 			at = Vector2(260.0 + 1400.0 * _hash(k, 5), 205.0)
-		out.append([first + k * EVERY, at])
+		out.append([born, at])
 	return out
 
 static func world(c: CanvasItem, age: float, boss: Vector2) -> void:
