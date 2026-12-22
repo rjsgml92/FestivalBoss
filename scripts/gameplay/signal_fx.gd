@@ -95,23 +95,10 @@ static func floor_marks(c: CanvasItem, b: BossController) -> void:
 				for i in 3:
 					c.draw_arc(center,maxf(7,radius-i*17),0,TAU,48,Color(AMBER if i==0 else RED,(1.0-t)*0.68),8-i*2)
 		&"matrix_cross":
-			for lane in b.cross_lanes:
-				c.draw_rect(lane,Color("ed124c9c") if live else Color(0.92,0.05,0.16,0.15+0.2*t))
-				c.draw_rect(lane, INK,false,8)
-				c.draw_rect(lane, WHITE if live else RED,false,4)
-				var horizontal := lane.size.x > lane.size.y
-				var axis := Vector2.RIGHT if horizontal else Vector2.DOWN
-				var side := axis.orthogonal()
-				for i in 35:
-					var p := lane.position + axis*i*60.0 + side*side.dot(lane.size)/2
-					if live:
-						diamond(c,p,26,INK,RED)
-						spark(c,p,14,WHITE)
-					else:
-						for d: int in [-1,1]:
-							var q := p + side * d * (1.0-t) * (b.current_pattern.radius - 17)
-							c.draw_rect(Rect2(q-Vector2(7,7),Vector2(14,14)), INK)
-							c.draw_rect(Rect2(q-Vector2(4,4),Vector2(8,8)), AMBER)
+			if live:
+				CrossFX.fire(c,b.cross_lanes,t)
+			else:
+				CrossFX.warning(c,b.cross_lanes,t,b.state_duration-b.state_timer)
 		&"data_drop":
 			for point in b.drop_points:
 				_ring(c,point,b.current_pattern.radius,t,live)

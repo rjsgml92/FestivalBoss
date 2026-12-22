@@ -329,8 +329,7 @@ func _on_attack_cue(cue: StringName) -> void:
 		&"boss_cross_ignite":
 			kick(0.6)
 			screen_flash(0.18)
-			for lane in boss.cross_lanes:
-				light(stage.to_3d(lane.get_center(), 0.6), RED, 6.0, 5.0, 0.45)
+			_cross_blast()
 		&"boss_error_ignite":
 			kick(0.3)
 			for z in boss.error_zones:
@@ -349,6 +348,22 @@ func _on_attack_cue(cue: StringName) -> void:
 			burst(at(boss.get_body_center(), foot.y), GOLD, true)
 			light(at(boss.get_body_center(), foot.y), GOLD, 9.0, 5.0, 0.5)
 			boss_white = 1.0
+
+## 교차 삭제: a star at the crossing, then lights and sparks strung along all four arms.
+func _cross_blast() -> void:
+	var mid := CrossFX.crossing(boss.cross_lanes)
+	kick(0.85)
+	burst(stage.to_3d(mid, 0.1), WHITE, true, Vector3.UP, 75.0)
+	burst(stage.to_3d(mid, 0.1), HOT, true, Vector3.UP, 85.0)
+	light(stage.to_3d(mid, 0.7), HOT, 5.0, 4.5, 0.45)
+	for arm: Vector2 in [Vector2.LEFT, Vector2.RIGHT, Vector2.UP, Vector2.DOWN]:
+		for i in 2:
+			var p := mid + arm * (300.0 + i * 340.0)
+			if not ROOM.has_point(p):
+				continue
+			light(stage.to_3d(p, 0.5), RED, 3.0, 3.4, 0.5)
+			burst(stage.to_3d(p, 0.08), HOT if i == 0 else Color(1, 0.6, 0.35), false, Vector3.UP, 50.0)
+			puff(stage.to_3d(p, 0.08), 0.35)
 
 func _on_cut() -> void:
 	if boss.rush == null:
@@ -451,7 +466,9 @@ func _process(delta: float) -> void:
 	if domain_seen < 0.0:
 		motes.emitting = charging and charge < 0.92
 		motes.position = eyes
-	var target_dim := maxf(0.55 if charging or firing else 0.0, domain_dim)
+	# The room goes dark under the crossing beams, so they are the brightest thing in it.
+	var crossing := not boss.cross_lanes.is_empty()
+	var target_dim := maxf(0.55 if charging or firing else (0.6 if crossing else 0.0), domain_dim)
 	dim = move_toward(dim, target_dim, delta * (3.0 if target_dim > dim else 1.2))
 	boss_red = move_toward(boss_red, charge, delta * 6.0)
 	var origin := boss.get_glasses_pos()

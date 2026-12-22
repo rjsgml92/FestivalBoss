@@ -131,6 +131,9 @@ const FIX_HEAL := 25
 var impact_rings: Array[Dictionary] = []
 var beam_traces: Array[Dictionary] = []
 var trace_sample := 0.0
+## Lanes of the last 교차 삭제 while the erased floor still shows.
+var cross_trace: Array[Rect2] = []
+var cross_trace_left := 0.0
 var authority_left := 0.0
 var authority_armed := false
 var authority_used := false
@@ -253,6 +256,7 @@ func reset_round(ready_only: bool = false) -> void:
 	aim_hint_time = 0.0
 	impact_rings.clear()
 	beam_traces.clear()
+	cross_trace_left = 0.0
 	trace_sample = 0.0
 	authority_left = 0.0
 	authority_armed = false
@@ -512,6 +516,11 @@ func _pose_intro_boss(age: float) -> void:
 
 func _update_attack_feedback(delta: float) -> void:
 	authority_left = maxf(0,authority_left-delta)
+	if boss.state == BossController.State.ACTIVE and not boss.cross_lanes.is_empty():
+		cross_trace.assign(boss.cross_lanes)
+		cross_trace_left = CrossFX.RESIDUE
+	else:
+		cross_trace_left = maxf(0.0,cross_trace_left-delta)
 	for i in range(beam_traces.size()-1,-1,-1):
 		beam_traces[i].life -= delta
 		if beam_traces[i].life <= 0:
@@ -869,6 +878,8 @@ func _final_rush() -> void:
 func _draw_floor_hazards(canvas: CanvasItem) -> void:
 	if session.is_playing():
 		SignalFX.beam_residue(canvas,beam_traces)
+		if cross_trace_left > 0.0 and boss.cross_lanes.is_empty():
+			CrossFX.residue(canvas,cross_trace,cross_trace_left)
 		SignalFX.floor_marks(canvas, boss)
 		if authority_left > 0:
 			SignalFX.room_permission(canvas,authority_left)
@@ -881,6 +892,10 @@ func _draw_upper_hazards(canvas: CanvasItem) -> void:
 	if boss.state == BossController.State.TRANSITION:
 		Cinematic.domain_world(canvas,boss.position,boss.TRANSITION_TIME-boss.state_timer,DOMAIN_PULSE,DOMAIN_SPEED)
 	SignalFX.upper(canvas, boss)
+	if boss.state == BossController.State.ACTIVE and not boss.cross_lanes.is_empty():
+		CrossFX.curtain(canvas,boss.cross_lanes,boss.get_state_progress())
+	elif cross_trace_left > 0.0 and boss.cross_lanes.is_empty():
+		CrossFX.embers(canvas,cross_trace,cross_trace_left)
 	if authority_armed and not boss.code_projectiles.is_empty():
 		SignalFX.authority_packets(canvas,boss)
 	if boss.covers_player():
