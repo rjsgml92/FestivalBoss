@@ -47,7 +47,7 @@ func _process(_delta: float) -> bool:
 	# 64 bars at 128 BPM, and the stinger plus 48 bars at 150 BPM. Import turns loop_end -1 into the last sample.
 	check(absf(a.get_length() - 64.0 * game.NIGHT_BAR) < 0.001 and absi(a.loop_end - 5760000) <= 1, "night exam loops at the end of bar 64")
 	check(absf(b.get_length() - (game.OVERRIDE_HEAD + 48.0 * game.OVERRIDE_BAR)) < 0.001 and absi(b.loop_end - 3851520) <= 1, "override loops at the end of bar 48")
-	var cue: float = game.DOMAIN_WAVE - game.OVERRIDE_HEAD
+	var cue: float = game.DOMAIN_WAVE - game.OVERRIDE_HEAD + game.FREEZE_DOMAIN / 60.0
 	check(boss.DOMAIN_MAP.has(Vector2(game.DOMAIN_WAVE, game.DOMAIN_PULSE)), "the wave is one moment on both clocks")
 
 	# Round start: only the night exam plays (forced on: the test audio driver is silent).

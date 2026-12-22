@@ -85,6 +85,8 @@ Use case: stylized-concept, character revision. Redraw the character portrait in
 
 `instructor_rig.png`: `instructor.png`를 몸, 머리, 팔로 나눈 부품입니다. `tools/make_teacher_rig.py`가 만들며, 중간 팔과 든 팔만 같은 색으로 새로 그렸습니다. 스킬별 동작은 `scripts/gameplay/teacher_rig.gd`에 있습니다.
 
+`thunder.wav`, `storm_rise.wav`: 최종 문제의 번개와 고조음입니다. `tools/make_storm_audio.py`로 직접 합성했습니다(고정 시드, 외부 샘플 없음).
+
 `strike_heavy.wav`: 3타의 무게를 더하는 저음입니다(`tools/make_player_cues.py`).
 
 `ending_theme.wav`, `finisher_cut.wav`, `domain_shatter.wav`: `tools/make_ending_audio.py`로 직접 합성한 원본입니다(고정 시드, 외부 샘플 없음).

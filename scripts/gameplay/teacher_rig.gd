@@ -76,7 +76,7 @@ func step(delta: float, boss: BossController) -> void:
 		tone = RED
 		match boss.current_pattern.pattern_id:
 			&"glasses_beam":
-				# The arm of the original drawing, and a face going red from the cheeks up.
+				# The arm of the original drawing, and lenses heating up until they fire.
 				r = 2
 				eyes = 3
 				hot = 2.0 if live else t * 2.7
@@ -108,6 +108,17 @@ func step(delta: float, boss: BossController) -> void:
 			&"red_compile":
 				# Coding, exactly as drawn, until the last salvo has left.
 				typing = not live or age < boss.compile_delay() * (boss.compile_waves() - 1) + 0.1
+	elif boss.calling() >= 0.0:
+		# The last question: both hands to the sky, then everything thrown open with the bolt.
+		tone = RED
+		var struck := boss.calling() >= Storm.SLAM
+		l = 2 if struck else 3
+		r = l
+		al = 1.0 if struck else 0.0
+		ar = al
+		magic = 0.0 if struck else 1.0
+		seal_spot = spot(hand(3, 1.0))
+		eyes = 3
 	# The weight drops one pixel for a moment as the attack goes off.
 	var fired := live and not was_live and boss.current_pattern.pattern_id != &"error_zone"
 	was_live = live
@@ -126,6 +137,15 @@ func step(delta: float, boss: BossController) -> void:
 	aura_right = move_toward(aura_right, ar if absf(right - r) < 0.5 else 0.0, delta * 5.0)
 	seal_power = move_toward(seal_power, magic if absf(right - r) < 0.5 else 0.0, delta * (5.0 if magic > 0.0 else 14.0))
 	heat = move_toward(heat, hot, delta * (9.0 if hot > heat else 4.5))
+
+## Getting up from the floor: the upper body `sunk` pixels low over the planted shoes.
+func kneel(c: CanvasItem, sunk: int, looking: bool) -> void:
+	var shift := Vector2(0, sunk * PX)
+	_part(c, 0, 50, 14, Vector2.ZERO, Color.WHITE)
+	_part(c, 0, 0, 50, shift, Color.WHITE)
+	_part(c, 3 if looking else 4, 0, 64, shift, Color.WHITE)
+	_part(c, 5, 0, 64, shift, Color.WHITE)
+	_part(c, 9, 0, 64, shift, Color.WHITE)
 
 func draw(c: CanvasItem, tint: Color, rattle: float) -> void:
 	if typing:

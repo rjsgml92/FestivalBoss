@@ -96,13 +96,13 @@ static func prologue(c: CanvasItem, age: float) -> void:
 		var y := 330.0 + i * 104.0
 		if teacher:
 			c.draw_rect(Rect2(388, y - 48, 7, 66), Color(RED, out))
-		line_text(c, Vector2(420, y), words.substr(0, int(t / 0.045) + 1), 48 if teacher else 42, Color(RED if teacher else CREAM, out))
+		line_text(c, Vector2(420, y), words.substr(0, int(t / 0.03) + 1), 48 if teacher else 42, Color(RED if teacher else CREAM, out))
 	line_text(c, Vector2(1650, 1048), "Enter  건너뛰기", 24, Color(CREAM, 0.55 * out))
 
 static func say(c: CanvasItem, age: float, from: float, to: float, words: String, y: float = 958.0) -> void:
 	if age < from or age >= to:
 		return
-	var shown := mini(words.length(), int((age - from) / 0.045) + 1)
+	var shown := mini(words.length(), int((age - from) / 0.03) + 1)
 	var wide := maxf(800.0, FONT.get_string_size(words, HORIZONTAL_ALIGNMENT_LEFT, -1, 40).x + 84.0)
 	var x := roundf(960.0 - wide * 0.5)
 	c.draw_rect(Rect2(x, y, wide, 104), Color(INK, 0.94))
@@ -112,14 +112,14 @@ static func say(c: CanvasItem, age: float, from: float, to: float, words: String
 
 ## The lines run on real seconds, the title card on the beat clock with the effects.
 static func domain(c: CanvasItem, time: float, elapsed: float, pulse: float) -> void:
-	if time > 2.0 and time < 5.1:
-		var alpha := smoothstep(2.0,2.2,time)*(1.0-smoothstep(4.9,5.1,time))
+	if time > 1.65 and time < 4.2:
+		var alpha := smoothstep(1.65,1.8,time)*(1.0-smoothstep(4.05,4.2,time))
 		c.draw_rect(Rect2(340,735,1240,160),Color(INK,alpha*0.93))
 		c.draw_rect(Rect2(340,735,7,160),Color(RED,alpha))
 		line_text(c,Vector2(392,786),"정보실의 절대자",27,Color(RED,alpha))
-		var second := time >= 3.5
+		var second := time >= 2.85
 		var words := "그럼, 지금부터는 실전이다." if second else "으윽… 제법이구나."
-		line_text(c,Vector2(390,856),words.substr(0,int((time-(3.5 if second else 2.1))/0.05)+1),45,Color(CREAM,alpha))
+		line_text(c,Vector2(390,856),words.substr(0,int((time-(2.85 if second else 1.75))/0.04)+1),45,Color(CREAM,alpha))
 	elif elapsed >= 3.25 and elapsed < pulse+0.78:
 		var alpha := smoothstep(3.25,3.62,elapsed)*(1.0-smoothstep(pulse+0.33,pulse+0.78,elapsed))
 		var x := 1920.0-824.0*alpha

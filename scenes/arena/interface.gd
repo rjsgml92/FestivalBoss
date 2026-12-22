@@ -121,6 +121,9 @@ func _draw_screen() -> void:
 	else:
 		if game.intro_left <= 0.0 and boss.state != BossController.State.TRANSITION:
 			game.rage.screen(self)
+		if game.storm_age >= 0.0:
+			Storm.screen(self,game.storm_age)
+			game.Cinematic.say(self,game.storm_age,Storm.LINE[0],Storm.LINE[1],Story.BARKS[&"last_stand"],800.0)
 		_combat()
 		if game.burst_left > 0:
 			_burst_label()
@@ -280,6 +283,8 @@ func _screen(p: Vector2) -> Vector2:
 func _bark() -> void:
 	if game.bark_left <= 0.0 or game.authority_left > 0.0:
 		return
+	if game.storm_age >= 0.0:
+		return # the storm shows its line large
 	var age: float = Story.BARK_TIME - game.bark_left
 	var a := smoothstep(0.0, 0.1, age) * smoothstep(0.0, 0.25, game.bark_left)
 	var shown: String = game.bark.substr(0, int(age / 0.03) + 1)

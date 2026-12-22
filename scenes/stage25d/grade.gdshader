@@ -10,6 +10,8 @@ uniform float cut = 0.0;
 uniform float px_per_texel = 3.0;
 // The wild booth mode: deeper blacks, richer color, warm edges.
 uniform float wild = 0.0;
+// The last question: the white room sinks into violet dusk, while saturated warnings stay lit.
+uniform float storm = 0.0;
 
 void fragment() {
 	// Sharp-bilinear upscale: every screen pixel inside a texel samples that texel's centre;
@@ -34,6 +36,11 @@ void fragment() {
 	rich = mix(rich, rich * rich * 1.55, 0.35);
 	rich += vec3(0.16, 0.0, 0.07) * (1.0 - v);
 	c = mix(c, max(rich, vec3(0.0)), wild);
+	float top = max(c.r, max(c.g, c.b));
+	float low = min(c.r, min(c.g, c.b));
+	float pale = 1.0 - smoothstep(0.25, 0.65, (top - low) / max(top, 0.001));
+	pale *= 1.0 - smoothstep(0.80, 0.96, top); // the white heart of a beam still burns
+	c *= mix(vec3(1.0), vec3(0.46, 0.34, 0.62), storm * pale);
 	c += vec3(flash);
 	c = mix(c, vec3(1.0), cut);
 	COLOR = vec4(c, 1.0);

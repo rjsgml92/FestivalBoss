@@ -6,7 +6,7 @@ const INTRO_SKIP_TO := 0.45
 const SKIP_GUARD := 0.25
 ## On the beat clock (boss.domain_beat); DOMAIN_WAVE is the same moment in real seconds.
 const DOMAIN_PULSE := 3.94
-const DOMAIN_WAVE := 7.1
+const DOMAIN_WAVE := 6.1
 const DOMAIN_SPEED := 1520.0
 const Cinematic := preload("res://scenes/arena/cinematic.gd")
 const Stage25D := preload("res://scenes/stage25d/stage_25d.gd")
@@ -15,6 +15,7 @@ var intro_left := 0.0
 var domain_pushed := false
 var domain_arrival := 0.0
 var domain_charged := false
+var domain_held := false
 var domain_frozen := false
 var domain_from := Vector2.ZERO
 var domain_to := Vector2.ZERO
@@ -74,6 +75,8 @@ const CUES := {
 	&"down_rise": preload("res://assets/audio/down_rise.wav"),
 	&"heal": preload("res://assets/audio/heal.wav"),
 	&"strike_heavy": preload("res://assets/audio/strike_heavy.wav"),
+	&"thunder": preload("res://assets/audio/thunder.wav"),
+	&"storm_rise": preload("res://assets/audio/storm_rise.wav"),
 	&"power_down": preload("res://assets/audio/power_down.wav"),
 	&"finisher_cut": preload("res://assets/audio/finisher_cut.wav"),
 	&"domain_shatter": preload("res://assets/audio/domain_shatter.wav"),
@@ -208,6 +211,8 @@ var demo: Autopilot = null
 var rage: RageFX
 var demo_time := 0.0
 var idle_time := 0.0
+## Seconds into the last question's storm, or -1 (scripts/gameplay/storm.gd).
+var storm_age := -1.0
 var dev_mode := false
 var dev_safe := false
 ## A round touched by developer keys is never recorded.
@@ -305,6 +310,7 @@ func reset_round(ready_only: bool = false) -> void:
 	prologue_left = 0.0
 	barks_said.clear()
 	dodges = 0
+	storm_age = -1.0
 	rage.reset()
 	continues = 0
 	dev_used = dev_safe
@@ -549,6 +555,7 @@ func toggle_mute() -> void:
 
 func _cue_level(cue: StringName) -> float:
 	if cue == &"dash_ready": return -13.0
+	if cue == &"thunder": return -9.0
 	if cue == &"dash_step": return -9.0
 	if cue == &"boss_lens_body" or cue == &"boss_lens_release": return -9.0
 	if cue in [&"boss_lens_launch", &"boss_rush_slice", &"boss_data_land", &"student_hit_heavy"]: return -5.0
@@ -682,6 +689,7 @@ func _physics_process(delta: float) -> void:
 		_redraw()
 		return
 	_update_attack_feedback(delta)
+	_update_storm(delta)
 	_update_barks(delta)
 	_update_dodge(delta)
 	if boss.state == BossController.State.TRANSITION:
@@ -752,7 +760,7 @@ func _pose_finale(before: float) -> void:
 			ending_music.play()
 	if ending_age >= Finale.RISE:
 		# Up again, eyes closed for a moment before the last words.
-		boss.cinematic_pose = 1 if ending_age < Finale.RISE + 0.35 or (ending_age > 8.3 and ending_age < 8.5) else 0
+		boss.cinematic_pose = 1 if ending_age < Finale.RISE + 0.35 or (ending_age > 7.4 and ending_age < 7.6) else 0
 
 ## Enter or a click during the ending: the last cut, then on to the stamp, then the results.
 func advance_ending() -> void:
@@ -770,9 +778,42 @@ func advance_ending() -> void:
 func _on_last_stand() -> void:
 	bark_left = 0.0
 	say_bark(&"last_stand")
-	_play_cue(&"override")
-	freeze(FREEZE_DOMAIN)
-	stage.fx.last_stand()
+	storm_age = 0.0
+	player.set_controls_enabled(false)
+	_play_cue(&"storm_rise")
+	stage.fx.kick(0.4)
+
+func in_call() -> bool:
+	return storm_age >= 0.0 and storm_age < Storm.SLAM
+
+func _update_storm(delta: float) -> void:
+	if storm_age < 0.0 or freeze_ticks > 0:
+		return
+	var before := storm_age
+	storm_age += delta
+	if before < Storm.SLAM and storm_age >= Storm.SLAM:
+		cue_players[&"storm_rise"].stop()
+		_play_cue(&"override")
+		stage.fx.last_stand()
+		freeze(FREEZE_THIRD)
+		if music_on:
+			# The song comes back at its climax, on the bolt.
+			phase_music.seek(OVERRIDE_RUSH)
+			final_music.seek(OVERRIDE_RUSH)
+			music_envelope = music_db
+			final_music.volume_db = music_db
+			rush_phase = 2
+			rush_at = -1.0
+	for bolt: Array in Storm.bolts(storm_age, boss.position):
+		if before < bolt[0] and storm_age >= bolt[0]:
+			_play_cue(&"thunder")
+			stage.fx.thunder(bolt[1])
+	if before < boss.LAST_STAND_CALL and storm_age >= boss.LAST_STAND_CALL:
+		_unlock_player()
+	if not boss.armored:
+		# The third answer: the storm is over at once.
+		storm_age = -1.0
+		_play_cue(&"permission_ok")
 
 ## A line from the teacher, once a round, never while another is still up.
 func say_bark(id: StringName) -> void:
@@ -796,6 +837,8 @@ func _update_barks(delta: float) -> void:
 	if boss.state == BossController.State.TRANSITION:
 		bark_left = 0.0
 		return
+	if storm_age >= 0.0:
+		return # nothing chatty over the last question
 	if player.hp <= 30:
 		say_bark(&"hurt")
 	if session.remaining_time <= 30.0:
@@ -978,6 +1021,7 @@ func _on_phase_changed(_number: int) -> void:
 	player.knockback_velocity = Vector2.ZERO
 	player.set_controls_enabled(false)
 	domain_pushed = false
+	domain_held = false
 	domain_frozen = true
 	domain_charged = false
 	domain_from = player.position
@@ -996,11 +1040,13 @@ func _update_domain() -> void:
 	if time >= 2.79 and not domain_charged:
 		domain_charged = true
 		_play_cue(&"lock_on")
+	if time >= DOMAIN_PULSE - 0.03 and not domain_held:
+		# One held breath, and the wave leaves on the very beat the song drops.
+		domain_held = true
+		freeze(FREEZE_DOMAIN)
 	if time >= DOMAIN_PULSE and not domain_pushed:
 		domain_pushed = true
 		_play_cue(&"override")
-		# The song's drop has just landed; the wave, on the teacher's clock, waits with everyone.
-		freeze(FREEZE_DOMAIN)
 	if time >= domain_arrival:
 		# The wave throws the student down; they stand up exactly as the transition ends.
 		if player.state != PlayerController.State.DOWN and time - domain_arrival < 0.1:
@@ -1066,6 +1112,7 @@ func _on_session_state_changed(new_state: int, _reason: String) -> void:
 	boss.set_active_enabled(false)
 	_stop_boss_audio()
 	bark_left = 0.0
+	storm_age = -1.0
 	if new_state != GameSession.State.READY:
 		var won := new_state == GameSession.State.VICTORY
 		freeze_ticks = 0
@@ -1186,12 +1233,15 @@ func _update_music(delta: float) -> void:
 	var target_db := music_db
 	if not session.is_playing():
 		target_db = MUSIC_SILENT_DB
+	elif in_call():
+		target_db = MUSIC_SILENT_DB
 	elif music_duck_remaining > 0.0 and not in_domain:
 		target_db += MUSIC_DUCK_DB
 	target_db = maxf(target_db, MUSIC_SILENT_DB)
 	music_envelope = move_toward(music_envelope,target_db,122.0 * delta)
 	var time := boss.TRANSITION_TIME - boss.state_timer if in_domain else -1.0
-	var start := DOMAIN_WAVE - OVERRIDE_HEAD
+	# The held breath before the wave is part of the way to the drop.
+	var start := DOMAIN_WAVE - OVERRIDE_HEAD + FREEZE_DOMAIN / 60.0
 	if boss.phase == 1:
 		night_music.pitch_scale = 1.0
 		night_music.volume_db = music_envelope
@@ -1204,7 +1254,8 @@ func _update_music(delta: float) -> void:
 			night_music.stop()
 	if boss.phase == 2 and not phase_music.playing and session.is_playing() and (not in_domain or time >= start):
 		# Late or skipped starts land in step: the drop always meets the domain wave.
-		var at := time - start if in_domain else OVERRIDE_HEAD
+		var at := time - start + (FREEZE_DOMAIN / 60.0 if domain_held else 0.0) if in_domain else OVERRIDE_HEAD
+		at += AudioServer.get_output_latency()
 		phase_music.play(at)
 		final_music.play(at)
 	phase_music.volume_db = music_envelope
@@ -1271,6 +1322,8 @@ func _draw_upper_hazards(canvas: CanvasItem) -> void:
 		Cinematic.domain_world(canvas,boss.position,boss.domain_beat(),DOMAIN_PULSE,DOMAIN_SPEED)
 	if boss.state != BossController.State.TRANSITION:
 		rage.upper_layer(canvas)
+	if storm_age >= 0.0:
+		Storm.world(canvas, storm_age, boss.position)
 	SignalFX.upper(canvas, boss)
 	if boss.state == BossController.State.ACTIVE and not boss.cross_lanes.is_empty():
 		CrossFX.curtain(canvas,boss.cross_lanes,boss.get_state_progress())

@@ -107,6 +107,13 @@ func run() -> void:
 		player.position = game.boss.position + Vector2(0, 220)
 		game.boss.force_pattern_for_test(p)
 		await watch("turned back: " + p, 2.4, func(): if game.boss.parry_contact_time() <= 0.09 and player.can_start_parry(): player.trigger_test_parry())
-	game.boss.apply_damage(game.boss.MAX_HP, 90002)
+	player.stand_up()
+	player.restore(100)
+	game.dev_safe = true
+	game.boss.hp = 420
+	game.boss.apply_damage(60, 90003)
+	await watch("last question, the call", 3.0)
+	await watch("last question, the storm", 5.0)
+	game.dev_finish()
 	await watch("kill and ending", 15.0)
 	quit(0)

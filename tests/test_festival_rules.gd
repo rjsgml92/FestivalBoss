@@ -235,7 +235,7 @@ func endings() -> void:
 	while game.ending_left > 0.0 and ticks < 1200:
 		step(1)
 		ticks += 1
-	check(ticks > 900 and ticks < 1000, "nobody pressing: the ending still finishes")
+	check(ticks > 760 and ticks < 860, "nobody pressing: the ending still finishes")
 
 func resume() -> void:
 	game.reset_round()

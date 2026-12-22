@@ -77,7 +77,7 @@ func run() -> void:
 	verify(not music.playing and harmony.playing and finale.playing,"override replaces the night exam")
 	verify(at_level(harmony,game.MUSIC_LEVEL_DB) and at_level(finale,game.MUSIC_SILENT_DB),"final layer waits silently")
 	await domain_until(game,game.DOMAIN_WAVE-0.05)
-	var drop_gap: float = harmony.get_playback_position()-(game.boss.TRANSITION_TIME-game.boss.state_timer-(game.DOMAIN_WAVE-game.OVERRIDE_HEAD))
+	var drop_gap: float = harmony.get_playback_position()-(game.boss.TRANSITION_TIME-game.boss.state_timer-(game.DOMAIN_WAVE-game.OVERRIDE_HEAD+game.FREEZE_DOMAIN/60.0))
 	print("Drop offset from the wave ",drop_gap)
 	verify(absf(drop_gap)<0.15,"drop meets the domain wave")
 	await domain_until(game,game.DOMAIN_WAVE+0.05)
