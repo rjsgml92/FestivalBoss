@@ -46,6 +46,7 @@ const PARRY_WINDOW_DURATION: float = 0.095
 const PARRY_COOLDOWN: float = 0.58
 const PARRY_RADIUS: float = 42.0
 const PARRY_GRACE_DURATION: float = 0.04
+const PARRY_INVULN_DURATION: float = 0.35
 const PARRY_MOVE_SPEED := MOVE_SPEED * 0.45
 
 # Adrenaline gauge: charges faster near the boss, resets on taking damage.
@@ -105,6 +106,7 @@ var dash_cooldown_timer: float = 0.0
 var attack_cooldown_timer: float = 0.0
 var parry_cooldown_timer: float = 0.0
 var parry_grace_timer: float = 0.0
+var parry_invuln_timer: float = 0.0
 var hurt_flash_timer: float = 0.0
 var parry_flash_timer: float = 0.0
 var knockback_velocity: Vector2 = Vector2.ZERO
@@ -154,6 +156,7 @@ func reset_for_round(spawn_pos: Vector2) -> void:
 	attack_cooldown_timer = 0.0
 	parry_cooldown_timer = 0.0
 	parry_grace_timer = 0.0
+	parry_invuln_timer = 0.0
 	hurt_flash_timer = 0.0
 	parry_flash_timer = 0.0
 	knockback_velocity = Vector2.ZERO
@@ -187,6 +190,7 @@ func _physics_process(delta: float) -> void:
 	attack_cooldown_timer = maxf(0.0, attack_cooldown_timer - delta)
 	parry_cooldown_timer = maxf(0.0, parry_cooldown_timer - delta)
 	parry_grace_timer = maxf(0.0, parry_grace_timer - delta)
+	parry_invuln_timer = maxf(0.0, parry_invuln_timer - delta)
 	skill_cooldown_timer = maxf(0.0, skill_cooldown_timer - delta)
 	skill_impact_fx_timer = maxf(0.0, skill_impact_fx_timer - delta)
 	hurt_flash_timer = maxf(0.0, hurt_flash_timer - delta)
@@ -451,6 +455,9 @@ func trigger_test_parry() -> void:
 func is_invulnerable() -> bool:
 	return state == State.DASH or state == State.DOWN or rise_grace > 0.0
 
+func is_parry_protected() -> bool:
+	return parry_invuln_timer > 0.0
+
 func can_start_parry() -> bool:
 	return controls_enabled and state in [State.MOVE, State.ATTACK] and parry_cooldown_timer <= 0.0
 
@@ -505,6 +512,7 @@ func is_parrying() -> bool:
 func on_parry_success() -> void:
 	parry_cooldown_timer = 0.0
 	parry_grace_timer = PARRY_GRACE_DURATION
+	parry_invuln_timer = PARRY_INVULN_DURATION
 	parry_flash_timer = 0.26
 	state = State.MOVE
 	state_timer = 0.0
@@ -527,14 +535,14 @@ func get_parry_ready_ratio() -> float:
 	return clampf(1.0 - (parry_cooldown_timer / PARRY_COOLDOWN), 0.0, 1.0)
 
 func apply_knockback(impulse: Vector2) -> void:
-	if state == State.DEFEATED or is_invulnerable():
+	if state == State.DEFEATED or is_invulnerable() or is_parry_protected():
 		return
 	knockback_velocity = impulse
 
 ## Thrown off the feet along direction for push px. A cutscene that moves the body itself
 ## passes push 0 and stand_in, the seconds until it must be standing: no freeze, no mashing.
 func knock_down(direction: Vector2, push: float = DOWN_PUSH, stand_in: float = -1.0) -> void:
-	if state in [State.DEFEATED, State.DOWN] or (state == State.DASH and stand_in < 0.0):
+	if state in [State.DEFEATED, State.DOWN] or ((state == State.DASH or parry_invuln_timer > 0.0) and stand_in < 0.0):
 		return
 	down_dir = direction.normalized() if direction.length_squared() > 0.0001 else Vector2.DOWN
 	down_from = global_position

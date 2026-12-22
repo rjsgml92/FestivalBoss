@@ -506,7 +506,7 @@ func _on_player_heavy_skill_impact(action_id: int, impact_pos: Vector2, radius: 
 		_spawn_ring(impact_pos, SignalFX.MINT, 150)
 
 func _on_boss_damage_player_requested(amount: int, action_id: int, source_pattern: StringName) -> void:
-	if not session.is_playing() or paused:
+	if not session.is_playing() or paused or player.is_parry_protected():
 		return
 	if player.apply_damage(amount, action_id):
 		last_pattern = source_pattern

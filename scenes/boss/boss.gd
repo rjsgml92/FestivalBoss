@@ -644,8 +644,9 @@ func _update_active_pattern(delta: float) -> void:
 				attack_sound.emit(&"boss_rush_plant")
 			if old < RedShift.CUT and rush.age >= RedShift.CUT:
 				cut_started.emit()
-			# Golden rush charge phase (before RUN) is parryable with Right Click!
-			if rush.age < RedShift.RUN and target_player != null and target_player.is_parrying():
+			# Golden rush charge phase (including the final landing tick onto finish) is parryable with Right Click!
+			var rush_moving := rush.age < RedShift.CUT and (rush.age < RedShift.RUN or not previous.is_equal_approx(rush.finish))
+			if rush_moving and target_player != null and target_player.is_parrying() and not target_player.was_hit_by(current_action_id):
 				var pr := target_player.get_parry_radius()
 				if rush.in_dash_corridor(target_player.global_position, previous, pr, pr):
 					target_player.on_parry_success()
@@ -676,15 +677,24 @@ func _update_active_pattern(delta: float) -> void:
 			var impact_kind: StringName = res["impact_kind"]
 			if impact_kind != &"":
 				melee_impact.emit(res["impact_pos"], impact_kind)
+			var melee_action_id := current_action_id + int(res["action_offset"])
 			# Golden afterimage_rend projectile dash can also be parried with full parry radius!
 			var rend_parried := (
 				melee.kind == &"afterimage_rend"
 				and melee.stage == 1
 				and target_player != null
 				and target_player.is_parrying()
+				and not target_player.was_hit_by(current_action_id)
 				and _point_to_segment_distance(target_player.global_position, previous_melee_pos, global_position) <= Phase2Melee.REND_DIRECT_HALF_W + target_player.get_parry_radius()
 			)
-			if rend_parried or (bool(res["hit"]) and bool(res["parryable"]) and target_player != null and target_player.is_parrying()):
+			var strike_parried := (
+				bool(res["hit"])
+				and bool(res["parryable"])
+				and target_player != null
+				and target_player.is_parrying()
+				and not target_player.was_hit_by(melee_action_id)
+			)
+			if rend_parried or strike_parried:
 				target_player.on_parry_success()
 				attack_sound.emit(&"boss_reflect_arrival")
 				melee_impact.emit(get_body_center(), &"melee_parry")
@@ -694,7 +704,7 @@ func _update_active_pattern(delta: float) -> void:
 					_enter_stunned()
 				return
 			if bool(res["hit"]):
-				damage_player_requested.emit(current_pattern.damage, current_action_id + int(res["action_offset"]), current_pattern.pattern_id)
+				damage_player_requested.emit(current_pattern.damage, melee_action_id, current_pattern.pattern_id)
 		&"red_compile":
 			_update_compile()
 		&"matrix_cross", &"data_drop":

@@ -197,10 +197,25 @@ func run() -> void:
 	player.global_position = Vector2(900, 560)
 	boss.force_pattern_for_test(&"red_shift")
 	var hp_before_rush_parry := boss.hp
+	var hits_before_rush_parry: int = game.hits
 	boss._activate_current_pattern()
 	player.trigger_test_parry()
 	step(8)
-	verify(player.hp == 100 and boss.state == BossController.State.STUNNED and boss.hp == hp_before_rush_parry - boss.REFLECT_DAMAGE, "red_shift golden dash can be parried to stun boss")
+	verify(player.hp == 100 and game.hits == hits_before_rush_parry and boss.state == BossController.State.STUNNED and boss.hp == hp_before_rush_parry - boss.REFLECT_DAMAGE, "red_shift golden dash can be parried with zero damage/hits")
+	boss.damage_player_requested.emit(30, 99111, &"red_shift")
+	verify(player.is_parry_protected() and player.hp == 100 and game.hits == hits_before_rush_parry, "successful parry grants full post-parry invulnerability against boss damage")
+
+	# Even on the final landing tick of red_shift (age >= RUN while reaching finish), parrying deals 0 damage!
+	enter_p2()
+	boss.global_position = Vector2(600, 560)
+	player.global_position = Vector2(990, 560) # right at finish
+	boss.force_pattern_for_test(&"red_shift")
+	var hits_before_end_parry: int = game.hits
+	boss._activate_current_pattern()
+	step(6) # boss almost at finish
+	player.trigger_test_parry()
+	step(4) # crosses final tick 8 (age = 0.1333 >= RUN)
+	verify(player.hp == 100 and game.hits == hits_before_end_parry and boss.state == BossController.State.STUNNED, "red_shift final landing tick parry succeeds with 0 damage and 0 hits")
 
 	# Close-range afterimage_rend homing: never snaps sideways even right next to boss or near top wall, and keeps min dash distance!
 	var close_rend := Phase2Melee.make_rend(Vector2(960, 580), Vector2(990, 560), 128.0)

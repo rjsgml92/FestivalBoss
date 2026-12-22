@@ -220,26 +220,60 @@ static func upper(c: CanvasItem,b: BossController) -> void:
 
 static func _rush_floor(c: CanvasItem, rush: RedShift, t: float, live: bool) -> void:
 	if rush.age < RedShift.RUN:
-		# 2x-wide golden dash lane clearly signals that the rush itself can be parried!
+		# 2x-wide golden dash lane that progressively fills up (0 -> 100%) to telegraph exact parry timing!
 		var gold_ink := Color("59320a")
 		var base := rush.at(rush.age)
 		var side := rush.direction.orthogonal()
-		c.draw_line(base, rush.finish, Color("ffd43b5c"), rush.WIDTH * 2.0)
-		# Crisp front & rear lane bars matching the exact corridor bounds
-		c.draw_line(rush.finish - side * rush.WIDTH, rush.finish + side * rush.WIDTH, gold_ink, 10)
-		c.draw_line(rush.finish - side * rush.WIDTH, rush.finish + side * rush.WIDTH, WHITE if live else GOLD, 5)
-		c.draw_line(base - side * rush.WIDTH, base + side * rush.WIDTH, gold_ink, 8)
-		c.draw_line(base - side * rush.WIDTH, base + side * rush.WIDTH, WHITE if live else GOLD, 4)
-		for sign_x in [-1, 1]:
-			var out := side * float(sign_x) * rush.WIDTH
-			c.draw_line(base + out, rush.finish + out, gold_ink, 10)
-			c.draw_line(base + out, rush.finish + out, GOLD, 5)
-		for i in 5:
-			var p := base.lerp(rush.finish, (i + fposmod(t * 3.0, 1.0)) / 5.0)
-			for k in [-1, 1]:
-				var a: Vector2 = p - rush.direction * 38.0 + side * (58.0 * k)
-				c.draw_line(a, p, gold_ink, 12)
-				c.draw_line(a, p, WHITE if live else GOLD, 5)
+		var hw := rush.WIDTH
+		if not live:
+			var locked := t >= 0.86
+			var fill_end := rush.start.lerp(rush.finish, t)
+			# 1) Translucent guide lane across the full 2x-wide corridor
+			c.draw_line(rush.start, rush.finish, Color("ffd43b24"), hw * 2.0)
+			# 2) Progressive golden fill rising from start -> finish AND swelling inward toward full width
+			c.draw_line(rush.start, fill_end, Color(1.0, 0.86, 0.25, lerpf(0.28, 0.70, t)), hw * 2.0)
+			c.draw_line(rush.start, rush.finish, Color(1.0, 0.90, 0.35, 0.18 + 0.34 * t), lerpf(16.0, hw * 1.85, t))
+			# 3) Outer golden rails & end bars
+			for sign_x in [-1, 1]:
+				var out := side * float(sign_x) * hw
+				c.draw_line(rush.start + out, rush.finish + out, gold_ink, 10)
+				c.draw_line(rush.start + out, rush.finish + out, WHITE if locked else GOLD, 5)
+			c.draw_line(rush.finish - side * hw, rush.finish + side * hw, gold_ink, 10)
+			c.draw_line(rush.finish - side * hw, rush.finish + side * hw, WHITE if locked else GOLD, 5)
+			c.draw_line(rush.start - side * hw, rush.start + side * hw, gold_ink, 8)
+			c.draw_line(rush.start - side * hw, rush.start + side * hw, WHITE if locked else GOLD, 4)
+			# 4) Rising front charge bar showing exact launch timing (reaches finish at 100% -> PARRY!)
+			c.draw_line(fill_end - side * hw, fill_end + side * hw, gold_ink, 12)
+			c.draw_line(fill_end - side * hw, fill_end + side * hw, WHITE if t >= 0.78 else GOLD, 5)
+			for i in 5:
+				var frac := (float(i) + 0.5) / 5.0
+				if frac > t:
+					continue
+				var p := rush.start.lerp(rush.finish, frac)
+				for k in [-1, 1]:
+					var a: Vector2 = p - rush.direction * 38.0 + side * (58.0 * k)
+					c.draw_line(a, p, gold_ink, 12)
+					c.draw_line(a, p, WHITE if locked else GOLD, 5)
+			if locked:
+				c.draw_line(rush.start, rush.finish, Color(1.0, 0.98, 0.85, 0.42), hw * 1.65)
+				BladeFX.glint(c, rush.start, rush.direction, 34.0, GOLD, 0.98)
+				BladeFX.glint(c, rush.finish, rush.direction, 28.0, WHITE, 0.95)
+		else:
+			c.draw_line(base, rush.finish, Color("ffd43b70"), hw * 2.0)
+			c.draw_line(rush.finish - side * hw, rush.finish + side * hw, gold_ink, 10)
+			c.draw_line(rush.finish - side * hw, rush.finish + side * hw, WHITE, 5)
+			c.draw_line(base - side * hw, base + side * hw, gold_ink, 8)
+			c.draw_line(base - side * hw, base + side * hw, WHITE, 4)
+			for sign_x in [-1, 1]:
+				var out := side * float(sign_x) * hw
+				c.draw_line(base + out, rush.finish + out, gold_ink, 10)
+				c.draw_line(base + out, rush.finish + out, GOLD, 5)
+			for i in 5:
+				var p := base.lerp(rush.finish, (i + fposmod(t * 3.0, 1.0)) / 5.0)
+				for k in [-1, 1]:
+					var a: Vector2 = p - rush.direction * 38.0 + side * (58.0 * k)
+					c.draw_line(a, p, gold_ink, 12)
+					c.draw_line(a, p, WHITE, 5)
 	if live and rush.age >= RedShift.RUN and rush.age < RedShift.RUN+0.22:
 		var settling := 1.0-(rush.age-RedShift.RUN)/0.22
 		for i in 9:

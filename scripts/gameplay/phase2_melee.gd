@@ -292,7 +292,7 @@ func advance_active(new_age: float, boss_pos: Vector2, player_pos: Vector2, play
 					result["cue"] = &"boss_rush_drive"
 					result["impact_kind"] = &"rend_launch"
 					result["impact_pos"] = start
-				if _point_seg_dist(player_pos, start, pos) <= REND_DIRECT_HALF_W:
+				if _point_seg_dist(player_pos, boss_pos, pos) <= REND_DIRECT_HALF_W:
 					result["hit"] = true
 					result["parryable"] = true
 					result["action_offset"] = 0
