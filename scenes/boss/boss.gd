@@ -678,7 +678,14 @@ func _update_active_pattern(delta: float) -> void:
 			if impact_kind != &"":
 				melee_impact.emit(res["impact_pos"], impact_kind)
 			var melee_action_id := current_action_id + int(res["action_offset"])
-			# Golden afterimage_rend projectile dash can also be parried with full parry radius!
+			# Golden combo_slash (all 3 beats) & afterimage_rend dash use full player parry_radius!
+			var combo_parried := (
+				melee.kind == &"combo_slash"
+				and target_player != null
+				and target_player.is_parrying()
+				and not target_player.was_hit_by(melee_action_id)
+				and melee.can_parry_combo(target_player.global_position, target_player.get_parry_radius())
+			)
 			var rend_parried := (
 				melee.kind == &"afterimage_rend"
 				and melee.stage == 1
@@ -694,7 +701,7 @@ func _update_active_pattern(delta: float) -> void:
 				and target_player.is_parrying()
 				and not target_player.was_hit_by(melee_action_id)
 			)
-			if rend_parried or strike_parried:
+			if combo_parried or rend_parried or strike_parried:
 				target_player.on_parry_success()
 				attack_sound.emit(&"boss_reflect_arrival")
 				melee_impact.emit(get_body_center(), &"melee_parry")
@@ -1040,7 +1047,14 @@ func covers_player() -> bool:
 	return offset.y < 0.0 and offset.y > -180 and absf(offset.x) < 113
 
 func charging() -> bool:
-	return rush != null and state == State.ACTIVE and rush.age < RedShift.RUN
+	if rush != null and state == State.ACTIVE and rush.age < RedShift.RUN:
+		return true
+	if melee != null and state == State.ACTIVE:
+		if melee.kind == &"afterimage_rend" and melee.stage == 1:
+			return true
+		if melee.kind == &"combo_slash" and melee.stage in [1, 3, 5]:
+			return true
+	return false
 
 func _draw() -> void:
 	var air_y := melee.visual_air_height if melee != null and state in [State.TELEGRAPH, State.ACTIVE] else 0.0

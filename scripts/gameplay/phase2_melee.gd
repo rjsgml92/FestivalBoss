@@ -185,6 +185,7 @@ func advance_active(new_age: float, boss_pos: Vector2, player_pos: Vector2, play
 		&"combo_slash":
 			if age < COMBO_BEAT_1_END:
 				stage = 1
+				result["action_offset"] = 0
 				var step_t := smoothstep(0.0, 0.14, age)
 				result["boss_pos"] = start.lerp(finish, step_t)
 				origin = result["boss_pos"]
@@ -195,19 +196,20 @@ func advance_active(new_age: float, boss_pos: Vector2, player_pos: Vector2, play
 				if _in_arc(player_pos, origin, facing, radius, COMBO_SLASH_HALF_ARC):
 					result["hit"] = true
 					result["parryable"] = true
-					result["action_offset"] = 0
 			elif age < COMBO_BEAT_2_START:
-				# Crisp readable pause + Beat 2 golden preview
+				# Crisp readable pause + Beat 2 golden preview (locks 0.10s before strike)
 				if fire_once(&"beat2_preview"):
 					start = boss_pos
 					facing = _safe_dir(boss_pos, player_pos, facing)
 					finish = (boss_pos + facing * 120.0).clamp(LOW, HIGH)
 				stage = 2
 				origin = boss_pos
-				facing = _safe_dir(boss_pos, player_pos, facing)
-				finish = (boss_pos + facing * 120.0).clamp(LOW, HIGH)
+				if age < COMBO_BEAT_2_START - 0.10:
+					facing = _safe_dir(boss_pos, player_pos, facing)
+					finish = (boss_pos + facing * 120.0).clamp(LOW, HIGH)
 			elif age < COMBO_BEAT_2_END:
 				stage = 3
+				result["action_offset"] = 1
 				var local_t := age - COMBO_BEAT_2_START
 				result["boss_pos"] = start.lerp(finish, smoothstep(0.0, 0.14, local_t))
 				origin = result["boss_pos"]
@@ -218,9 +220,8 @@ func advance_active(new_age: float, boss_pos: Vector2, player_pos: Vector2, play
 				if _in_arc(player_pos, origin, facing, radius, COMBO_SLASH_HALF_ARC):
 					result["hit"] = true
 					result["parryable"] = true
-					result["action_offset"] = 1
 			elif age < COMBO_BEAT_3_START:
-				# Crisp thrust windup + golden corridor preview
+				# Crisp thrust windup + golden corridor preview (locks 0.12s before strike)
 				if fire_once(&"beat3_windup"):
 					start = boss_pos
 					facing = _safe_dir(boss_pos, player_pos, facing)
@@ -233,6 +234,7 @@ func advance_active(new_age: float, boss_pos: Vector2, player_pos: Vector2, play
 					finish = (boss_pos + facing * 170.0).clamp(LOW, HIGH)
 			else:
 				stage = 5
+				result["action_offset"] = 2
 				var local_t := age - COMBO_BEAT_3_START
 				result["boss_pos"] = start.lerp(finish, smoothstep(0.0, 0.14, local_t))
 				origin = result["boss_pos"]
@@ -242,10 +244,9 @@ func advance_active(new_age: float, boss_pos: Vector2, player_pos: Vector2, play
 					result["impact_pos"] = origin + facing * 180.0
 				if age <= COMBO_BEAT_3_END:
 					var tip := origin + facing * COMBO_THRUST_LEN
-					if _point_seg_dist(player_pos, origin, tip) <= COMBO_THRUST_HALF_W:
+					if _point_seg_dist(player_pos, start, tip) <= COMBO_THRUST_HALF_W:
 						result["hit"] = true
 						result["parryable"] = true
-						result["action_offset"] = 2
 
 		&"shadow_step":
 			if age < SHADOW_VANISH_TIME:
@@ -376,6 +377,21 @@ func advance_active(new_age: float, boss_pos: Vector2, player_pos: Vector2, play
 					active_wave_index = 0
 
 	return result
+
+func can_parry_combo(player_pos: Vector2, parry_radius: float) -> bool:
+	if kind != &"combo_slash":
+		return false
+	if stage == 1 or stage == 3:
+		var reach := radius + parry_radius
+		var half_arc := COMBO_SLASH_HALF_ARC + deg_to_rad(14.0)
+		var close_r := 135.0 + parry_radius
+		if player_pos.distance_squared_to(origin) <= close_r * close_r or player_pos.distance_squared_to(start) <= close_r * close_r:
+			return true
+		return _in_arc(player_pos, origin, facing, reach, half_arc) or _in_arc(player_pos, start, facing, reach, half_arc)
+	if stage == 5 and age <= COMBO_BEAT_3_END:
+		var tip := origin + facing * COMBO_THRUST_LEN
+		return _point_seg_dist(player_pos, start, tip) <= COMBO_THRUST_HALF_W + parry_radius
+	return false
 
 func _check_wave_hit(player_pos: Vector2, wave_idx: int, local_age: float, half_w: float) -> bool:
 	var wave_reach := LEAP_WAVE_LEN * smoothstep(0.0, 0.20, local_age)

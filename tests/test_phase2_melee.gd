@@ -56,6 +56,41 @@ func run() -> void:
 	verify(boss.state == BossController.State.STUNNED, "golden combo parry stuns boss")
 	verify(boss.hp == hp_before_parry - boss.REFLECT_DAMAGE, "golden combo parry deals counter damage")
 
+	# Edge & point-blank combo_slash parry checks (uses full player.get_parry_radius() + no blind spot behind lunge!)
+	enter_p2()
+	boss.global_position = Vector2(960, 420)
+	player.global_position = Vector2(960, 420 + 345) # 35px past slash radius (310), inside parry_radius (56)
+	boss.force_pattern_for_test(&"combo_slash")
+	boss._activate_current_pattern()
+	player.trigger_test_parry()
+	step(2)
+	verify(player.hp == 100 and boss.state == BossController.State.STUNNED, "combo beat 1 parry works at outer edge via parry_radius")
+
+	# Getting hit by Beat 1 still allows parrying Beat 2 cleanly!
+	enter_p2()
+	boss.global_position = Vector2(960, 360)
+	player.global_position = Vector2(960, 520)
+	boss.force_pattern_for_test(&"combo_slash")
+	boss._activate_current_pattern()
+	step(10) # Beat 1 hits (-25)
+	verify(player.hp == 75, "beat 1 hits when unparried before beat 2 parry test")
+	step(22) # age ~0.533s, right before Beat 2 (0.54s)
+	player.trigger_test_parry()
+	step(4) # Beat 2 parried cleanly!
+	verify(boss.state == BossController.State.STUNNED and player.hp == 87, "beat 2 can be parried cleanly even after beat 1 hit (+12 parry heal)")
+
+	# Beat 3 thrust parry works from side margin via parry_radius!
+	enter_p2()
+	boss.global_position = Vector2(960, 340)
+	player.global_position = Vector2(960, 950) # outside Beat 1 & 2, directly along Beat 3 lock line
+	boss.force_pattern_for_test(&"combo_slash")
+	boss._activate_current_pattern()
+	step(66) # age ~1.10s: Beat 3 locked straight DOWN at 1.00s; step 95px sideways (<= 60 + 56) & parry!
+	player.global_position = Vector2(960 + 95, 950)
+	player.trigger_test_parry()
+	step(4) # Beat 3 thrust parried!
+	verify(player.hp == 100 and boss.state == BossController.State.STUNNED, "combo beat 3 thrust can be parried cleanly via parry_radius")
+
 	# Unparried combo_slash: beat 1 -> gap -> beat 2 -> gap -> long beat 3 thrust
 	enter_p2()
 	boss.global_position = Vector2(960, 340)

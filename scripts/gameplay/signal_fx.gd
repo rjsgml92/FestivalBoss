@@ -313,17 +313,21 @@ static func _rush_cut(c: CanvasItem, rush: RedShift, t: float, live: bool, body:
 static func _melee_floor(c: CanvasItem, m: Phase2Melee, t: float, live: bool) -> void:
 	match m.kind:
 		&"combo_slash":
-			# Golden yellow visuals signal parryable melee strikes!
+			# Golden yellow visuals with progressive fill + parry flash on all 3 beats!
 			var gold_ink := Color("59320a")
-			var gold_fill := Color("ffd43b42")
-			var gold_hot := Color("ffe86a88")
+			var gold_guide := Color("ffd43b24")
+			var gold_hot := Color("ffe86a92")
 			if not live:
+				var locked := t >= 0.84
 				var arc := Phase2Melee.arc_polygon(m.origin, m.facing, m.radius, Phase2Melee.COMBO_SLASH_HALF_ARC)
-				c.draw_colored_polygon(arc, gold_fill)
+				var fill_arc := Phase2Melee.arc_polygon(m.origin, m.facing, m.radius * lerpf(0.18, 1.0, t), Phase2Melee.COMBO_SLASH_HALF_ARC)
+				c.draw_colored_polygon(arc, gold_guide)
+				c.draw_colored_polygon(fill_arc, Color(1.0, 0.86, 0.25, lerpf(0.28, 0.68, t)))
 				c.draw_polyline(arc, gold_ink, 7)
-				c.draw_polyline(arc, GOLD, 4)
-				var inner := Phase2Melee.arc_polygon(m.origin, m.facing, m.radius * lerpf(0.2, 1.0, t), Phase2Melee.COMBO_SLASH_HALF_ARC)
-				c.draw_polyline(inner, WHITE, 5)
+				c.draw_polyline(arc, WHITE if locked else GOLD, 4)
+				c.draw_polyline(fill_arc, WHITE if t >= 0.78 else GOLD, 5)
+				if locked:
+					BladeFX.glint(c, m.origin + m.facing * m.radius * 0.5, m.facing, 30.0, WHITE, 0.95)
 			elif m.stage == 1 or m.stage == 3:
 				var arc := Phase2Melee.arc_polygon(m.origin, m.facing, m.radius, Phase2Melee.COMBO_SLASH_HALF_ARC)
 				c.draw_colored_polygon(arc, gold_hot)
@@ -331,25 +335,40 @@ static func _melee_floor(c: CanvasItem, m: Phase2Melee, t: float, live: bool) ->
 				c.draw_polyline(arc, WHITE, 4)
 			elif m.stage == 2:
 				var p2 := clampf((m.age - Phase2Melee.COMBO_BEAT_1_END) / (Phase2Melee.COMBO_BEAT_2_START - Phase2Melee.COMBO_BEAT_1_END), 0.0, 1.0)
+				var locked2 := p2 >= 0.76
 				var arc := Phase2Melee.arc_polygon(m.origin, m.facing, m.radius, Phase2Melee.COMBO_SLASH_HALF_ARC)
-				c.draw_colored_polygon(arc, gold_fill)
+				var fill_arc := Phase2Melee.arc_polygon(m.origin, m.facing, m.radius * lerpf(0.18, 1.0, p2), Phase2Melee.COMBO_SLASH_HALF_ARC)
+				c.draw_colored_polygon(arc, gold_guide)
+				c.draw_colored_polygon(fill_arc, Color(1.0, 0.86, 0.25, lerpf(0.28, 0.68, p2)))
 				c.draw_polyline(arc, gold_ink, 7)
-				c.draw_polyline(arc, GOLD, 3)
-				var inner := Phase2Melee.arc_polygon(m.origin, m.facing, m.radius * lerpf(0.2, 1.0, p2), Phase2Melee.COMBO_SLASH_HALF_ARC)
-				c.draw_polyline(inner, WHITE, 5)
+				c.draw_polyline(arc, WHITE if locked2 else GOLD, 4)
+				c.draw_polyline(fill_arc, WHITE if locked2 else GOLD, 5)
+				if locked2:
+					BladeFX.glint(c, m.origin + m.facing * m.radius * 0.5, m.facing, 28.0, WHITE, 0.95)
 			else:
+				var base_pt := m.start if m.stage == 5 else m.origin
 				var tip := m.origin + m.facing * Phase2Melee.COMBO_THRUST_LEN
 				var side := m.facing.orthogonal() * Phase2Melee.COMBO_THRUST_HALF_W
 				var active_now := m.stage == 5 and m.age <= Phase2Melee.COMBO_BEAT_3_END
-				c.draw_line(m.origin, tip, gold_hot if active_now else gold_fill, Phase2Melee.COMBO_THRUST_HALF_W * 2.0)
-				for s in [-1, 1]:
-					c.draw_line(m.origin + side * s, tip + side * s, gold_ink, 9)
-					c.draw_line(m.origin + side * s, tip + side * s, WHITE if active_now else GOLD, 4)
 				if active_now:
-					c.draw_line(m.origin, tip, WHITE, 14)
+					c.draw_line(base_pt, tip, gold_hot, Phase2Melee.COMBO_THRUST_HALF_W * 2.0)
+					for s in [-1, 1]:
+						c.draw_line(base_pt + side * s, tip + side * s, gold_ink, 9)
+						c.draw_line(base_pt + side * s, tip + side * s, WHITE, 4)
+					c.draw_line(base_pt, tip, WHITE, 14)
 				elif m.stage == 4:
 					var p3 := clampf((m.age - Phase2Melee.COMBO_BEAT_2_END) / (Phase2Melee.COMBO_BEAT_3_START - Phase2Melee.COMBO_BEAT_2_END), 0.0, 1.0)
-					c.draw_line(m.origin, m.origin.lerp(tip, p3), Color(GOLD, 0.85), 10)
+					var locked3 := p3 >= 0.76
+					var fill_end := base_pt.lerp(tip, p3)
+					c.draw_line(base_pt, tip, gold_guide, Phase2Melee.COMBO_THRUST_HALF_W * 2.0)
+					c.draw_line(base_pt, fill_end, Color(1.0, 0.86, 0.25, lerpf(0.28, 0.70, p3)), Phase2Melee.COMBO_THRUST_HALF_W * 2.0)
+					for s in [-1, 1]:
+						c.draw_line(base_pt + side * s, tip + side * s, gold_ink, 9)
+						c.draw_line(base_pt + side * s, tip + side * s, WHITE if locked3 else GOLD, 4)
+					c.draw_line(fill_end - side, fill_end + side, gold_ink, 11)
+					c.draw_line(fill_end - side, fill_end + side, WHITE if locked3 else GOLD, 5)
+					if locked3:
+						BladeFX.glint(c, base_pt, m.facing, 30.0, GOLD, 0.98)
 		&"shadow_step":
 			if not live:
 				# 2s stationary glitch charge: crimson shards & static bars whirl around the boss
