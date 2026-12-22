@@ -205,13 +205,16 @@ func _combat() -> void:
 		_box(122+2.35*heal_from,1041,2.35*(life-heal_from),17,PALE if blink else MINT)
 	for i in range(1,4):
 		_box(121+i*59,1041,4,17,NIGHT)
-	_meter(410, "SPACE  대시", player.get_dash_ready_ratio(), MINT)
+	_meter(392, "SPACE 대시", player.get_dash_ready_ratio(), MINT, true, 152)
 	if dash_flash>0:
-		_box(410,1044,183,12,Color(PALE,dash_flash/0.23))
-	_meter(648, "우클릭  패링", player.get_parry_ready_ratio(), GOLD, player.can_start_parry())
-	_meter(886, "좌클릭  공격", 1.0-player.attack_cooldown_timer/player.ATTACK_COOLDOWN, PALE)
-	_box(1100,1004,3,57,TRACK)
+		_box(392,1044,152,12,Color(PALE,dash_flash/0.23))
+	_meter(566, "우클릭 패링", player.get_parry_ready_ratio(), GOLD, player.can_start_parry(), 152)
+	_meter(740, "좌클릭 공격", 1.0 - player.attack_cooldown_timer / player.get_attack_cooldown(), GOLD if player.is_adrenaline_active() else PALE, true, 152)
+	var r_title := "R 강타" if player.skill_cooldown_timer <= 0.0 else "R %ds" % ceili(player.skill_cooldown_timer)
+	_meter(914, r_title, player.get_skill_ready_ratio(), Color("62f7ff"), player.can_start_heavy_skill(), 158)
+	_box(1096,1004,3,57,TRACK)
 	_instruction()
+	_adrenaline_gauge()
 	_player_hint()
 	_heal_popup()
 	if game.fix_prompt and boss.state == BossController.State.FIX:
@@ -265,10 +268,32 @@ func _tag(pos: Vector2, msg: String, tone: Color) -> void:
 	_box(pos.x-width/2,y-35,width,49,NIGHT)
 	_txt(pos.x,y,msg,30,tone,true)
 
-func _meter(x: int,title: String,ratio: float,tone: Color,enabled: bool = true) -> void:
-	_txt(x,1027,title,27,tone if ratio >= 1.0 and enabled else MUTED)
-	_box(x,1044,183,12,TRACK)
-	_box(x,1044,roundf(183*ratio),12,tone if ratio >= 1.0 and enabled else MUTED)
+func _adrenaline_gauge() -> void:
+	if player.state == PlayerController.State.DEFEATED:
+		return
+	var active := player.is_adrenaline_active()
+	var ratio := player.get_adrenaline_ratio()
+	var anchor := _screen(player.global_position + Vector2(0.0, -162.0))
+	var bar_w := 104.0
+	var bar_h := 11.0
+	var x := roundf(anchor.x - bar_w * 0.5)
+	var y := roundf(anchor.y)
+	var border_col := GOLD if active else Color("2a2648")
+	var fill_col := Color("ffae24").lerp(PALE, 0.35 + 0.35 * sin(elapsed * 18.0)) if active else Color("ff7b29").lerp(GOLD, ratio)
+	_box(x - 3, y - 3, bar_w + 6, bar_h + 6, NIGHT)
+	_box(x - 1, y - 1, bar_w + 2, bar_h + 2, border_col)
+	_box(x, y, bar_w, bar_h, TRACK)
+	if ratio > 0.005:
+		_box(x, y, roundf(bar_w * ratio), bar_h, fill_col)
+	if active:
+		_txt(anchor.x, y - 8, "ADRENALINE %.1fs" % player.adrenaline_buff_timer, 20, GOLD, true)
+	elif ratio > 0.02:
+		_txt(anchor.x, y - 7, "ADR %d%%" % roundi(ratio * 100.0), 17, Color("ffc86b"), true)
+
+func _meter(x: int,title: String,ratio: float,tone: Color,enabled: bool = true,w: int = 183) -> void:
+	_txt(x,1027,title,25,tone if ratio >= 1.0 and enabled else MUTED)
+	_box(x,1044,w,12,TRACK)
+	_box(x,1044,roundf(w*clampf(ratio, 0.0, 1.0)),12,tone if ratio >= 1.0 and enabled else MUTED)
 
 func _instruction() -> void:
 	var title := "시작"

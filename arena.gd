@@ -93,6 +93,8 @@ const MUSIC_SILENT_DB := -80.0
 const PARRY_HEAL := 12
 const FIX_HEAL := 25
 
+signal heavy_slam_resolved(world_pos: Vector2, hit: bool, interrupted: bool)
+
 @onready var session: GameSession = $GameSession
 @onready var night_material: ShaderMaterial = $NightLab.material
 @onready var night_music: AudioStreamPlayer = $NightMusic
@@ -163,6 +165,9 @@ func _ready() -> void:
 	boss.reflected_hit.connect(_on_reflected_hit)
 	player.defeated.connect(func(): session.finish_defeat("체력 소진"))
 	player.attack_swing.connect(_on_player_attack_swing)
+	player.adrenaline_activated.connect(_on_player_adrenaline_activated)
+	player.heavy_skill_started.connect(func(): _play_cue(&"rush"))
+	player.heavy_skill_impact.connect(_on_player_heavy_skill_impact)
 	player.parry_succeeded.connect(_on_player_parry_succeeded)
 	player.knocked_down.connect(_on_player_knocked_down)
 	player.hit_floor.connect(func(_at: Vector2): _play_cue(&"down_thud"))
@@ -465,6 +470,34 @@ func _on_player_attack_swing(action_id: int, origin: Vector2, direction: Vector2
 		if missed_swings >= 2:
 			aim_hint = "더 가까이!" if origin.distance_to(boss.get_body_center()) > attack_range + boss.HURTBOX_RADIUS else "보스를 조준!"
 			aim_hint_time = 0.65
+
+func _on_player_adrenaline_activated() -> void:
+	if not session.is_playing() or paused:
+		return
+	_play_cue(&"permission_ok")
+	_spawn_ring(player.get_body_center(), SignalFX.GOLD, 165, "아드레날린! 10초")
+
+func _on_player_heavy_skill_impact(action_id: int, impact_pos: Vector2, radius: float, damage: int) -> void:
+	if not session.is_playing() or paused:
+		return
+	_play_cue(&"boss_data_land")
+	var res := boss.receive_heavy_skill_hit(action_id, impact_pos, radius, damage)
+	var hit := bool(res["hit"])
+	var interrupted := bool(res["interrupted"])
+	heavy_slam_resolved.emit(boss.get_body_center() if hit else impact_pos, hit, interrupted)
+	if not session.is_playing():
+		return
+	if hit:
+		_play_cue(&"boss_mic_impact")
+		_play_cue(&"strike_3")
+		if interrupted:
+			_play_cue(&"boss_reflect_arrival")
+			_spawn_ring(boss.get_body_center(), SignalFX.GOLD, 220, "스킬 차단! -%d (1.3초 기절)" % damage)
+		else:
+			_spawn_ring(boss.get_body_center(), SignalFX.MINT, 200, "강타! -%d" % damage)
+		impact_rings.back()["accent"] = true
+	else:
+		_spawn_ring(impact_pos, SignalFX.MINT, 150)
 
 func _on_boss_damage_player_requested(amount: int, action_id: int, source_pattern: StringName) -> void:
 	if not session.is_playing() or paused:

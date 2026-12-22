@@ -904,6 +904,25 @@ func _check_mic_shockwave_hit() -> void:
 			var dir := away.normalized() if away.length_squared() > 1.0 else Vector2.DOWN
 			target_player.apply_knockback(dir * MIC_KNOCKBACK_SPEED)
 
+func is_trajectory_active() -> bool:
+	return current_pattern != null and state in [State.TELEGRAPH, State.ACTIVE]
+
+func receive_heavy_skill_hit(action_id: int, impact_pos: Vector2, skill_radius: float, damage: int) -> Dictionary:
+	if state in [State.DEFEATED, State.TRANSITION]:
+		return {"hit": false, "interrupted": false}
+	var reach := skill_radius + HURTBOX_RADIUS
+	if impact_pos.distance_to(global_position) > reach and impact_pos.distance_to(get_body_center()) > reach:
+		return {"hit": false, "interrupted": false}
+	var was_trajectory := is_trajectory_active()
+	var landed := apply_damage(damage, action_id)
+	if not landed:
+		return {"hit": false, "interrupted": false}
+	var interrupted := false
+	if was_trajectory and state not in [State.DEFEATED, State.TRANSITION]:
+		interrupted = true
+		_enter_stunned()
+	return {"hit": true, "interrupted": interrupted}
+
 func check_player_melee_hit(action_id: int, origin: Vector2, direction: Vector2, attack_range: float, half_angle_rad: float, damage: int) -> bool:
 	if state == State.DEFEATED:
 		return false

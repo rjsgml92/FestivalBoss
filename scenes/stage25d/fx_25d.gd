@@ -107,6 +107,8 @@ func setup(owner_stage: Node, view: SubViewport) -> void:
 	boss.reflected_hit.connect(_on_reflected)
 	boss.fix_applied.connect(_on_fix)
 	player.damaged.connect(_on_player_damaged)
+	player.adrenaline_activated.connect(_on_adrenaline_activated)
+	arena.heavy_slam_resolved.connect(_on_heavy_slam_resolved)
 	player.parry_succeeded.connect(_on_parry)
 	player.knocked_down.connect(_on_knocked_down)
 	player.healed.connect(_on_healed)
@@ -455,6 +457,36 @@ func _on_parry(world_pos: Vector2) -> void:
 	burst(pos, GOLD, true)
 	light(pos, GOLD, 9.0, 4.5, 0.4)
 	player_white = 1.0
+
+func _on_adrenaline_activated() -> void:
+	var pos := at(player.get_body_center(), player.position.y)
+	flash = maxf(flash, 0.22)
+	kick(0.75)
+	light(pos, GOLD, 9.5, 5.5, 0.55)
+	burst(pos, GOLD, true, Vector3.UP, 140.0)
+	player_white = 1.0
+
+func _on_heavy_slam_resolved(world_pos: Vector2, hit: bool, interrupted: bool) -> void:
+	var pos3: Vector3 = stage.to_3d(world_pos, 0.35)
+	if hit:
+		# Massive "쿠궁!!" earthquake screen shake & impact explosion!
+		kick(2.5 if interrupted else 2.25)
+		stage.cut_frames = 2
+		flash = maxf(flash, 0.42 if interrupted else 0.34)
+		boss_white = 1.0
+		var col := GOLD if interrupted else MINT
+		light(pos3, col, 13.0, 9.0, 0.65)
+		burst(pos3, col, true, Vector3.UP, 160.0)
+		burst(pos3, WHITE, true, Vector3.UP, 120.0)
+		for i in 6:
+			puff(stage.to_3d(world_pos + Vector2.from_angle(i * TAU / 6.0) * 140.0, 0.12), 0.95)
+	else:
+		kick(1.35)
+		flash = maxf(flash, 0.14)
+		light(pos3, CYAN, 7.5, 5.5, 0.35)
+		burst(pos3, CYAN, false, Vector3.UP, 120.0)
+		for i in 4:
+			puff(stage.to_3d(world_pos + Vector2.from_angle(i * TAU / 4.0) * 105.0, 0.1), 0.7)
 
 func _beam_end(origin: Vector2, dir: Vector2) -> float:
 	var best := 1500.0

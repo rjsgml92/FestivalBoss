@@ -286,7 +286,8 @@ func _process(delta: float) -> void:
 	var ai: float = room["ai"]
 	grade.set_shader_parameter("vignette", lerpf(0.42, 0.22, ai))
 	grade.set_shader_parameter("shadow_tone", Vector3(0.05, 0.07, 0.16).lerp(Vector3(0.12, 0.16, 0.26), ai))
-	shake = move_toward(shake, 0.0, delta * 2.6)
+	var decay_rate := 1.9 if shake > 1.25 else 2.6
+	shake = move_toward(shake, 0.0, delta * decay_rate)
 	# Play framing: the fight floor, optionally drawn toward the student and the teacher.
 	var target := VIEW_CENTER
 	if follow > 0.0:
@@ -315,7 +316,7 @@ func _process(delta: float) -> void:
 	# Just above the tallest wall: a short path through the fog keeps the picture clear.
 	t.origin = to_3d(snapped) + Vector3(0.0, CAMERA_HEIGHT, 0.0)
 	var texel := View.TEXEL_WORLD * S
-	var steps := 0 if shake <= 0.0 else (1 if shake < 0.38 else (2 if shake < 0.75 else (3 if shake < 1.12 else (4 if shake < 1.45 else 5))))
+	var steps := 0 if shake <= 0.0 else (1 if shake < 0.38 else (2 if shake < 0.75 else (3 if shake < 1.12 else (4 if shake < 1.45 else (5 if shake < 1.80 else (6 if shake < 2.15 else 7))))))
 	if steps == 0:
 		shake_offset = Vector2i.ZERO
 	elif Engine.get_process_frames() % 2 == 0:
