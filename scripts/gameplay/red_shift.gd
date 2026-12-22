@@ -1,9 +1,9 @@
 class_name RedShift
 extends RefCounted
-## One locked fast charge followed by a full 360-degree circular slash around the boss.
+## One locked high-speed charge followed by a wide 360-degree circular slash around the boss.
 ## Coordinates refer to the actors' feet.
-const RUN := 0.24
-const CUT := 0.48
+const RUN := 0.13
+const CUT := 0.33
 const WIDTH := 69.0
 const HALF_ARC := PI
 const LOW := Vector2(334, 340)
@@ -23,13 +23,13 @@ func _init(origin: Vector2, target: Vector2, reach: float) -> void:
 		aim = start.direction_to(Vector2(960,588))
 	if aim.is_zero_approx():
 		aim = Vector2.RIGHT
-	var distance := clampf(start.distance_to(target) - 104, 310, 875)
+	var distance := clampf(start.distance_to(target) - 70, 390, 1100)
 	finish = (origin + aim * distance).clamp(LOW, HIGH)
 	# At the edge, pass across the target and slash back toward the original mark.
-	if finish.distance_to(start) < 200:
+	if finish.distance_to(start) < 250:
 		var side := aim.orthogonal()
-		var left := (origin + side * 310).clamp(LOW,HIGH)
-		var right := (origin - side * 310).clamp(LOW,HIGH)
+		var left := (origin + side * 390).clamp(LOW,HIGH)
+		var right := (origin - side * 390).clamp(LOW,HIGH)
 		finish = left if left.distance_to(start) > right.distance_to(start) else right
 	direction = start.direction_to(finish)
 	facing = finish.direction_to(target)

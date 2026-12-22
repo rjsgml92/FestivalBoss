@@ -34,14 +34,14 @@ var rush: RedShift
 signal cut_started
 signal attack_sound(cue: StringName)
 const PHASE_TWO := [
-	preload("res://resources/patterns/matrix_cross.tres"),
-	preload("res://resources/patterns/code_transmission.tres"),
 	RUSH,
-	preload("res://resources/patterns/data_drop.tres"),
-	preload("res://resources/patterns/red_compile.tres"),
-	RUSH,
-	preload("res://resources/patterns/glasses_beam.tres"),
-	preload("res://resources/patterns/error_zone.tres"),
+	# 기존 2페이즈 패턴 (추후 살릴 패턴 확정 시 주석 해제)
+	# preload("res://resources/patterns/matrix_cross.tres"),
+	# preload("res://resources/patterns/code_transmission.tres"),
+	# preload("res://resources/patterns/data_drop.tres"),
+	# preload("res://resources/patterns/red_compile.tres"),
+	# preload("res://resources/patterns/glasses_beam.tres"),
+	# preload("res://resources/patterns/error_zone.tres"),
 ]
 var phase := 1
 var transition_from_fix := false
@@ -345,8 +345,14 @@ func _begin_next_pattern() -> void:
 
 	last_was_mic_wave = false
 	var sequence: Array = PHASE_TWO if phase == 2 else patterns
-	current_pattern = sequence[pattern_index]
+	var chosen: BossPatternData = sequence[pattern_index]
 	pattern_index = (pattern_index + 1) % sequence.size()
+	_start_pattern(chosen)
+
+func _start_pattern(chosen: BossPatternData) -> void:
+	_clear_hazards()
+	last_was_mic_wave = false
+	current_pattern = chosen
 	current_action_id += 1
 
 	match current_pattern.pattern_id:
@@ -577,7 +583,7 @@ func _transition_to_ai_lab(key_hit: bool) -> void:
 	close_range_time = 0.0
 	# Guarantee the first AI attack even if the player is standing nearby.
 	last_was_mic_wave = true
-	_enter_state(State.TRANSITION, TRANSITION_TIME, "AI실 개방", "잠시 후 교차 삭제")
+	_enter_state(State.TRANSITION, TRANSITION_TIME, "AI실 개방", "잠시 후 코드 절단")
 	phase_changed.emit(phase)
 
 func _check_lab_hit() -> void:
@@ -899,6 +905,9 @@ func force_pattern_for_test(pattern_id: StringName) -> void:
 			pattern_index = i
 			_begin_next_pattern()
 			return
+	var fallback := load("res://resources/patterns/%s.tres" % String(pattern_id)) as BossPatternData
+	if fallback != null:
+		_start_pattern(fallback)
 
 func _point_to_segment_distance(point: Vector2, seg_a: Vector2, seg_b: Vector2) -> float:
 	var ab := seg_b - seg_a

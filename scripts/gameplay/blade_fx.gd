@@ -207,7 +207,7 @@ static func red_blade(c: CanvasItem,grip: Vector2,tip: Vector2,hot: bool) -> voi
 
 static func teacher_arm(c: CanvasItem,body: Vector2,rush: RedShift,live: bool,t: float) -> void:
 	var sweeping := live and rush.age>=RedShift.CUT
-	var u := clampf((rush.age-RedShift.CUT)/0.20,0,1)
+	var u := clampf((rush.age-RedShift.CUT)/0.21,0,1)
 	var start := rush.facing.angle()-RedShift.HALF_ARC
 	var angle := start + 2*RedShift.HALF_ARC*(1.0-pow(1.0-minf(1.0,0.18+u*1.22),2)) if sweeping else start
 	var outward := Vector2.from_angle(angle)
