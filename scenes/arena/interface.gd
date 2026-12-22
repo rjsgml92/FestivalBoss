@@ -372,11 +372,11 @@ func _burst_label() -> void:
 
 func _mode_label(right: float, baseline: float) -> void:
 	if game.dev_mode:
-		var keys := "개발자  1 다음 단계   2 무적 %s   3 엔딩" % ("ON" if game.dev_safe else "OFF")
+		var keys := "1 다음 단계   2 무적 %s   3 엔딩" % ("ON" if game.dev_safe else "OFF")
 		var wide := FONT.get_string_size(keys,HORIZONTAL_ALIGNMENT_LEFT,-1,20).x
 		_box(right-wide-16,baseline+14,wide+24,31,Color(NIGHT,0.85))
 		_txt(right-wide-4,baseline+36,keys,20,GOLD)
-	var msg := "%s 모드" % game.MODES[game.mode].name
+	var msg := "%s 모드" % ("개발자" if game.dev_mode else game.MODES[game.mode].name)
 	if not session.is_playing():
 		msg += "  F2"
 	var w := FONT.get_string_size(msg,HORIZONTAL_ALIGNMENT_LEFT,-1,20).x

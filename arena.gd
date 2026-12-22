@@ -365,13 +365,13 @@ func _unhandled_input(event: InputEvent) -> void:
 	elif event.is_action_pressed("cycle_mode"):
 		# Never inside a round, not even a paused one: each logged round has one mode.
 		if not session.is_playing() and ending_left <= 0.0 and not start_requested:
-			set_mode((mode + 1) % MODES.size())
+			cycle_mode()
 	elif not session.is_playing() or paused:
 		hud.menu.handle(event)
 	elif event.is_action_pressed("pause_round"):
 		_set_paused(true)
 
-## Developer mode (Ctrl+F9, always off at launch): 1 next stage, 2 no damage taken, 3 the ending.
+## Developer mode (F2 on the title or results, Ctrl+F9 anywhere; always off at launch): 1 next stage, 2 no damage taken, 3 the ending.
 func _dev_key(event: InputEvent) -> bool:
 	var key := event as InputEventKey
 	if key == null or not key.pressed or key.echo:
@@ -424,6 +424,18 @@ func toggle_screen() -> void:
 	var mode := DisplayServer.window_get_mode()
 	DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_MAXIMIZED if mode == DisplayServer.WINDOW_MODE_FULLSCREEN else DisplayServer.WINDOW_MODE_FULLSCREEN)
 	hud.queue_redraw()
+
+## F2: the three difficulties, then developer mode on festival rules (so that is what is saved).
+func cycle_mode() -> void:
+	if dev_mode:
+		dev_mode = false
+		dev_safe = false
+		set_mode(0)
+	elif mode == MODES.size() - 1:
+		dev_mode = true
+		set_mode(FESTIVAL)
+	else:
+		set_mode(mode + 1)
 
 func set_mode(value: int) -> void:
 	mode = clampi(value, 0, MODES.size() - 1)

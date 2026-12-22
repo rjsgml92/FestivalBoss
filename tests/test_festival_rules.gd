@@ -127,7 +127,9 @@ func modes() -> void:
 	check(game.mode == 2, "nor while it is paused")
 	game.reset_round(true)
 	game._unhandled_input(f2)
-	check(game.mode == 0 and is_equal_approx(boss.damage_scale, 1.25), "F2 on the title changes the mode")
+	check(game.dev_mode, "after the hardest comes developer mode")
+	game._unhandled_input(f2)
+	check(not game.dev_mode and game.mode == 0 and is_equal_approx(boss.damage_scale, 1.25), "F2 on the title changes the mode")
 
 func first_looks() -> void:
 	game.set_mode(1)
@@ -298,6 +300,14 @@ func developer() -> void:
 	dev_key(KEY_F9, true)
 	game.reset_round()
 	check(not game.dev_mode and not game.dev_safe and not game.dev_used, "off again")
+	var kept: int = game.mode
+	game.reset_round(true)
+	game.set_mode(2)
+	dev_key(KEY_F2)
+	check(game.dev_mode and game.mode == game.FESTIVAL, "F2 after the hardest: developer mode")
+	dev_key(KEY_F2)
+	check(not game.dev_mode and game.mode == 0, "F2 again: back to the first difficulty")
+	game.set_mode(kept)
 
 func dodge_and_blink() -> void:
 	game.reset_round()
