@@ -280,6 +280,7 @@ func advance_active(new_age: float, boss_pos: Vector2, player_pos: Vector2, play
 					result["impact_pos"] = start
 				if _point_seg_dist(player_pos, start, pos) <= REND_DIRECT_HALF_W:
 					result["hit"] = true
+					result["parryable"] = true
 					result["action_offset"] = 0
 			elif age < REND_DETONATE_TIME:
 				stage = 2

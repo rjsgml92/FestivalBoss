@@ -644,6 +644,18 @@ func _update_active_pattern(delta: float) -> void:
 				attack_sound.emit(&"boss_rush_plant")
 			if old < RedShift.CUT and rush.age >= RedShift.CUT:
 				cut_started.emit()
+			# Golden rush charge phase (before RUN) is parryable with Right Click!
+			if rush.age < RedShift.RUN and target_player != null and target_player.is_parrying():
+				var parry_reach := RedShift.WIDTH + target_player.get_parry_radius()
+				if _point_to_segment_distance(target_player.global_position, previous, global_position) <= parry_reach:
+					target_player.on_parry_success()
+					attack_sound.emit(&"boss_reflect_arrival")
+					melee_impact.emit(get_body_center(), &"melee_parry")
+					reflected_hit.emit()
+					apply_damage(REFLECT_DAMAGE, -1)
+					if state != State.DEFEATED:
+						_enter_stunned()
+					return
 			if rush.touches(target_player.global_position, previous):
 				damage_player_requested.emit(current_pattern.damage, current_action_id, &"red_shift")
 		&"combo_slash", &"shadow_step", &"afterimage_rend", &"leap_slam":
@@ -655,6 +667,7 @@ func _update_active_pattern(delta: float) -> void:
 				else:
 					_enter_recover()
 				return
+			var previous_melee_pos := global_position
 			var res := melee.advance_active(state_duration - state_timer, global_position, target_player.global_position, target_player.facing)
 			global_position = res["boss_pos"]
 			var cue: StringName = res["cue"]
@@ -663,16 +676,24 @@ func _update_active_pattern(delta: float) -> void:
 			var impact_kind: StringName = res["impact_kind"]
 			if impact_kind != &"":
 				melee_impact.emit(res["impact_pos"], impact_kind)
+			# Golden afterimage_rend projectile dash can also be parried with full parry radius!
+			var rend_parried := (
+				melee.kind == &"afterimage_rend"
+				and melee.stage == 1
+				and target_player != null
+				and target_player.is_parrying()
+				and _point_to_segment_distance(target_player.global_position, previous_melee_pos, global_position) <= Phase2Melee.REND_DIRECT_HALF_W + target_player.get_parry_radius()
+			)
+			if rend_parried or (bool(res["hit"]) and bool(res["parryable"]) and target_player != null and target_player.is_parrying()):
+				target_player.on_parry_success()
+				attack_sound.emit(&"boss_reflect_arrival")
+				melee_impact.emit(get_body_center(), &"melee_parry")
+				reflected_hit.emit()
+				apply_damage(REFLECT_DAMAGE, -1)
+				if state != State.DEFEATED:
+					_enter_stunned()
+				return
 			if bool(res["hit"]):
-				if bool(res["parryable"]) and target_player != null and target_player.is_parrying():
-					target_player.on_parry_success()
-					attack_sound.emit(&"boss_reflect_arrival")
-					melee_impact.emit(get_body_center(), &"melee_parry")
-					reflected_hit.emit()
-					apply_damage(REFLECT_DAMAGE, -1)
-					if state != State.DEFEATED:
-						_enter_stunned()
-					return
 				damage_player_requested.emit(current_pattern.damage, current_action_id + int(res["action_offset"]), current_pattern.pattern_id)
 		&"red_compile":
 			_update_compile()
@@ -1057,7 +1078,7 @@ func _draw() -> void:
 		var side := 1.0 if rush.direction.x >= 0 else -1.0
 		if state == State.ACTIVE and rush.age < RedShift.RUN + 0.12:
 			var distance := rush.at(rush.age-0.20).distance_to(global_position)
-			BladeFX.jet(self,Vector2(0,-67),rush.direction,distance,true)
+			BladeFX.jet(self,Vector2(0,-67),rush.direction,distance,true,true)
 		if state == State.ACTIVE and rush.age >= RedShift.RUN:
 			side = -1.0 if rush.facing.x < 0.0 else 1.0
 		var lean := -0.16 * get_state_progress() if state == State.TELEGRAPH else (0.31 if rush.age < RedShift.RUN else -0.15)
@@ -1082,14 +1103,14 @@ func _draw() -> void:
 		draw_line(Vector2(-11,-86),Vector2(9,-86),Color("9d4053"),4)
 	else:
 		if melee != null and melee.kind == &"afterimage_rend" and state == State.ACTIVE and melee.stage == 1:
-			# Boss rockets like a blazing crimson projectile!
+			# Boss rockets like a blazing GOLDEN parryable projectile!
 			var dir := melee.facing
 			var ang := dir.angle()
-			BladeFX.jet(self, Vector2(0.0, -76.0), dir, 220.0, true)
+			BladeFX.jet(self, Vector2(0.0, -76.0), dir, 220.0, true, true)
 			draw_set_transform(Vector2(0.0, -76.0), ang, Vector2(1.28, 0.78))
-			draw_circle(Vector2(28, 0), 58.0, Color("ff1a4555"))
-			draw_texture_rect_region(SHEET, Rect2(-96,-96,192,192), Rect2(frame*64,0,64,64), Color("ffccd6"))
-			BladeFX.glint(self, Vector2(72, 0), Vector2.RIGHT, 34.0, SignalFX.RED, 0.95)
+			draw_circle(Vector2(28, 0), 58.0, Color("ffcf3366"))
+			draw_texture_rect_region(SHEET, Rect2(-96,-96,192,192), Rect2(frame*64,0,64,64), Color("fff2b8"))
+			BladeFX.glint(self, Vector2(72, 0), Vector2.RIGHT, 38.0, SignalFX.GOLD, 0.98)
 		else:
 			if air_y > 0.5:
 				draw_set_transform(Vector2(0.0, -air_y))

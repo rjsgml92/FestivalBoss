@@ -16,11 +16,11 @@ const MUTED := Color("abb7d9")
 const START_BUTTON := Rect2(108,682,633,104)
 const RETRY_BUTTON := Rect2(620,723,680,95)
 const PATTERNS := {
-	&"red_shift": ["코드 절단", "옆으로 피한 뒤 원 밖으로"],
+	&"red_shift": ["코드 절단", "노란 돌진 패링 · 원 밖으로"],
 	&"combo_slash": ["연속 참격", "노란 참격에 우클릭 패링"],
 	&"shadow_step": ["배후 습격", "사라진 뒤 등 뒤 출현 시 대시"],
-	&"afterimage_rend": ["잔상 폭파", "유도 궤적과 폭발 잔상 이탈"],
-	&"leap_slam": ["도약 강타", "3초 추적 후 고정 십자 3연파"],
+	&"afterimage_rend": ["잔상 폭파", "노란 돌진 패링 · 잔상 폭발 이탈"],
+	&"leap_slam": ["도약 강타", "3초 추적 후 고정 십자 번개 회피"],
 	&"glasses_beam": ["안경 빔", "빔을 가로질러 대시"],
 	&"code_transmission": ["코드 전송", "금색이 닿을 때 우클릭"],
 	&"red_compile": ["오류 컴파일", "빨간 선 옆으로 이동"],
@@ -317,7 +317,9 @@ func _instruction() -> void:
 		hint = PATTERNS.get(id, ["",boss.current_pattern.counterplay_hint])[1]
 		color = GOLD if id in [&"code_transmission", &"combo_slash"] else ROSE
 		if id == &"red_shift" and boss.rush:
-			hint = "옆으로 대시" if boss.rush.age < RedShift.RUN else "원 밖으로 이동"
+			hint = "노란 돌진 우클릭 패링!" if boss.rush.age < RedShift.RUN else "원 밖으로 이동"
+			if boss.rush.age < RedShift.RUN:
+				color = GOLD
 		elif id == &"red_compile" and boss.compile_cleared_screen():
 			hint = "잠시 후 바닥에 FIX 등장"
 			color = MINT
@@ -355,7 +357,7 @@ func _results() -> void:
 	_txt(title_x,264,"FESTIVAL BOSS    /    RESULT",34,tone,true)
 	_txt(title_x,414,title,114,PALE,true)
 	if win:
-		var rank := RankEvaluator.evaluate(true, session.get_elapsed_time(), game.hits, game.parries, game.fixes, boss.hp, boss.MAX_HP)
+		var rank := RankEvaluator.evaluate(true, session.get_elapsed_time(), game.hits, game.parries, game.fixes, boss.hp, boss.MAX_HP, game.r_interrupts, game.adrenaline_count)
 		_draw_rank_badge(Vector2(1420, 294), rank)
 	var tenths := roundi(session.get_elapsed_time() * 10)
 	_txt(960,529,"%02d:%02d.%d      반사  %d회      FIX  %d회      피격  %d회" % [tenths/600,tenths/10%60,tenths%10,game.parries,game.fixes,game.hits],36,MUTED,true)

@@ -120,6 +120,8 @@ var music_duck_remaining := 0.0
 var parries := 0
 var hits := 0
 var fixes := 0
+var r_interrupts := 0
+var adrenaline_count := 0
 var burst_from := Vector2.ZERO
 var burst_amount := 0
 var burst_left := 0.0
@@ -199,6 +201,8 @@ func reset_round(ready_only: bool = false) -> void:
 	parries = 0
 	hits = 0
 	fixes = 0
+	r_interrupts = 0
+	adrenaline_count = 0
 	burst_left = 0.0
 	burst_amount = 0
 	burst_from = Vector2.ZERO
@@ -474,6 +478,7 @@ func _on_player_attack_swing(action_id: int, origin: Vector2, direction: Vector2
 func _on_player_adrenaline_activated() -> void:
 	if not session.is_playing() or paused:
 		return
+	adrenaline_count += 1
 	_play_cue(&"permission_ok")
 	_spawn_ring(player.get_body_center(), SignalFX.GOLD, 165, "아드레날린! 10초")
 
@@ -491,6 +496,7 @@ func _on_player_heavy_skill_impact(action_id: int, impact_pos: Vector2, radius: 
 		_play_cue(&"boss_mic_impact")
 		_play_cue(&"strike_3")
 		if interrupted:
+			r_interrupts += 1
 			_play_cue(&"boss_reflect_arrival")
 			_spawn_ring(boss.get_body_center(), SignalFX.GOLD, 220, "스킬 차단! -%d (1.3초 기절)" % damage)
 		else:

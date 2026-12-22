@@ -169,10 +169,10 @@ static func draw_student(c: PlayerController,flip: float) -> void:
 	c.draw_line(shoulder,hand,Color("393f56"),10)
 	weapon(c,hand,axis,length,active)
 
-static func jet(c: CanvasItem,base: Vector2,axis: Vector2,size: float,boss: bool) -> void:
+static func jet(c: CanvasItem,base: Vector2,axis: Vector2,size: float,boss: bool,gold: bool = false) -> void:
 	if size < 5: return
-	var mid := FIRE if boss else CYAN
-	var rim := Color("751041") if boss else Color("1743a3")
+	var mid := SUN if gold else (FIRE if boss else CYAN)
+	var rim := Color("7a490a") if gold else (Color("751041") if boss else Color("1743a3"))
 	for i in 7:
 		var length := size*(0.65+float((i*17)%5)*0.085)
 		var a := base + axis.orthogonal()*(i-3)*13.0
