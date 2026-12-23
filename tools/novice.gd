@@ -85,8 +85,5 @@ func run() -> void:
 		var won: bool = game.session.state == GameSession.State.VICTORY
 		wins += int(won)
 		print("round level=%.2f %s t=%.0f phase=%d boss=%d hits=%d parry=%d adr=%d" % [bot.level, "WIN" if won else "lose", game.session.get_elapsed_time(), game.boss.phase, game.boss.hp, game.hits, game.parries, shouts])
-		while game.ending_left > 0.0:
-			game.advance_ending()
-			await physics_frame
 	print("RESULT wins ", wins, " of ", args[1], "  ", hurt)
 	quit()

@@ -119,9 +119,9 @@ const LOSS_ENDING := 2.0
 ## Booth difficulty (F2 outside a fight): damage taken, teacher health, and help for newcomers
 ## (first warnings 1.4 times longer, a slow first gold volley).
 const MODES := [
-	{"name": "연습", "taken": 0.5, "health": 0.8, "help": true, "ease": 1.25},
+	{"name": "연습", "taken": 0.5, "health": 0.65, "help": true, "ease": 1.25},
 	# Meant for one or two winners in ten first visits.
-	{"name": "축제", "taken": 0.75, "health": 1.0, "help": true, "ease": 1.1},
+	{"name": "축제", "taken": 0.75, "health": 0.78, "help": true, "ease": 1.1},
 	# The melee AI room on its own, drenched in effects (scripts/gameplay/rage_fx.gd).
 	{"name": "폭주", "taken": 1.0, "health": 0.5, "help": false, "ease": 1.0, "night": 0.85, "rest": 0.75, "wild": true},
 ]
@@ -568,7 +568,7 @@ func _apply_mode() -> void:
 	boss.night_ease = rules.get("night", 1.0)
 	boss.rest_ease = rules.get("rest", 1.0)
 	boss.melee_only = wild()
-	player.easy_adrenaline = not wild()
+	player.has_adrenaline = wild()
 	if stage:
 		stage.set_wild(wild())
 
@@ -1398,7 +1398,7 @@ func _draw_floor_hazards(canvas: CanvasItem) -> void:
 	elif session.is_playing():
 		rage.floor_layer(canvas)
 		blows.floor_layer(canvas)
-		if not adrenaline_known:
+		if player.has_adrenaline and not adrenaline_known:
 			SignalFX.adrenaline_floor(canvas, player, boss)
 		SignalFX.beam_residue(canvas,beam_traces)
 		if cross_trace_left > 0.0 and boss.cross_lanes.is_empty():

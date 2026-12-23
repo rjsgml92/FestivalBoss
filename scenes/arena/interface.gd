@@ -332,7 +332,7 @@ func _teacher_below() -> bool:
 
 ## Under the student's feet, clear of the teacher: the gauge, why it is filling, and what it does once full.
 func _adrenaline_gauge() -> void:
-	if not session.is_playing() or boss.state == BossController.State.TRANSITION:
+	if not player.has_adrenaline or not session.is_playing() or boss.state == BossController.State.TRANSITION:
 		return
 	var lit := player.is_adrenaline_active()
 	var ratio := player.get_adrenaline_ratio()
@@ -502,7 +502,7 @@ func _results() -> void:
 	if not win:
 		var tip: String = PATTERNS.get(game.last_pattern, ["","가까이서 보스 조준 + 좌클릭 유지"])[1]
 		if seconds == 0:
-			tip = "민트색 FIX를 밟으면 최대 %d 피해!" % boss.dealt(boss.FIX_DAMAGE) if boss.phase == 1 else "보스 옆에 붙어 아드레날린을 터뜨리세요!"
+			tip = "민트색 FIX를 밟으면 최대 %d 피해!" % boss.dealt(boss.FIX_DAMAGE) if boss.phase == 1 else "공격이 끝날 때마다 붙어서 계속 때리세요!"
 		if seconds > 0:
 			_txt(960,529,"%s에 쓰러졌다" % game.last_hit if game.last_hit != "" else "",36,MUTED,true)
 		_txt(960,667,"다음엔    " + tip,36,PALE,true)

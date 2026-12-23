@@ -95,23 +95,13 @@ func run() -> void:
 	verify(boss.state_timer > 1.15 and boss.state_timer <= 1.31, "Interrupt stun duration is 1.3s")
 	verify(game.stage.shake >= 2.2, "Interrupt R slam triggers maximum earthquake shake")
 
-	# Festival rules: inside the gold circle only, half kept after a hit, a gentler boost.
-	game.set_mode(1)
+	# Wild: the big words come once a visitor. Practice and festival have none of it.
 	game.reset_round()
-	boss.set_active_enabled(false)
-	player.global_position = boss.global_position + Vector2(0, player.EASY_ZONE + 40.0)
-	step(60)
-	verify(player.adrenaline == 0.0 and not player.adrenaline_filling, "outside the circle nothing fills")
-	player.global_position = boss.global_position + Vector2(0, 170)
-	step(240)
-	var full := player.adrenaline
-	verify(player.adrenaline_filling and full > 50.0, "beside the teacher it fills")
-	player.apply_damage(10, 5556)
-	verify(absf(player.adrenaline - full * 0.5) < 0.01, "a hit costs half of it")
 	game.adrenaline_known = false
 	player.adrenaline = 99.99
+	player.global_position = boss.global_position + Vector2(0, 170)
 	player._update_adrenaline(0.05)
-	verify(player.is_adrenaline_active() and player.get_attack_damage() == 26 and game.adrenaline_shout > 0.0, "it goes off by itself and says so")
+	verify(player.is_adrenaline_active() and game.adrenaline_shout > 0.0, "it goes off by itself and says so")
 	game.adrenaline_shout = 0.0
 	player.adrenaline_buff_timer = 0.0
 	player.adrenaline = 99.99
@@ -119,7 +109,13 @@ func run() -> void:
 	verify(player.is_adrenaline_active() and game.adrenaline_shout == 0.0, "the big words come once")
 	game.reset_round(true)
 	verify(not game.adrenaline_known, "the next visitor is taught again")
-	game.reset_round()
+	for mode in [0, 1]:
+		game.set_mode(mode)
+		game.reset_round()
+		boss.set_active_enabled(false)
+		player.global_position = boss.global_position + Vector2(0, 170)
+		step(600)
+		verify(player.adrenaline == 0.0 and not player.adrenaline_filling and not player.is_adrenaline_active() and not player.slam_ready and player.get_attack_damage() == 20, "no adrenaline in mode %d" % mode)
 	game.set_mode(2)
 
 	# 7. Reset clears Adrenaline and R cooldown cleanly

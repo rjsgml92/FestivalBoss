@@ -310,7 +310,7 @@ static func adrenaline_floor(c: CanvasItem, p: PlayerController, b: BossControll
 	var turn := p.anim_time * 0.35
 	for i in 24:
 		var a := turn + i * TAU / 24.0
-		c.draw_arc(b.position, p.EASY_ZONE, a, a + TAU / 40.0, 4, Color(ORANGE, power * 0.8), 5)
+		c.draw_arc(b.position, p.CLOSE_ZONE, a, a + TAU / 40.0, 4, Color(ORANGE, power * 0.8), 5)
 	if not p.adrenaline_filling:
 		return
 	var from := b.get_body_center()

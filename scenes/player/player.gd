@@ -51,15 +51,9 @@ const PARRY_GRACE_DURATION: float = 0.05
 const PARRY_INVULN_DURATION: float = 0.35
 const PARRY_MOVE_SPEED := MOVE_SPEED * 0.45
 
-# Adrenaline: fills beside the teacher, and goes off by itself when full. The first attack after
-# that is the heavy slam. The easy rules (every mode but the wild one): it fills only inside the
-# gold circle, a hit costs half of it, and it doubles the damage instead of tripling it.
-const EASY_ZONE := 330.0
-const EASY_RATE := 14.0
-const EASY_DURATION := 8.0
-const EASY_DMG_MULT := 1.3
-const EASY_SPEED_MULT := 1.55
-const EASY_KEEP := 0.5
+# Adrenaline (the wild mode only): fills beside the teacher, and goes off by itself when full.
+# The first attack after that is the heavy slam. A hit costs all of it.
+const CLOSE_ZONE := 330.0
 const ADRENALINE_MAX: float = 100.0
 const ADRENALINE_BUFF_DURATION: float = 10.0
 const ADRENALINE_DMG_MULT: float = 1.5
@@ -144,10 +138,10 @@ var steady_grace := false
 
 var slash_timer: float = 0.0
 var slash_dir: Vector2 = Vector2.UP
+var has_adrenaline := false
 var adrenaline: float = 0.0
 var adrenaline_filling := false
 var adrenaline_buff_timer: float = 0.0
-var easy_adrenaline := true
 ## The next attack is the slam.
 var slam_ready := false
 var skill_elapsed: float = 0.0
@@ -542,25 +536,25 @@ func is_adrenaline_active() -> bool:
 
 func get_adrenaline_ratio() -> float:
 	if is_adrenaline_active():
-		return clampf(adrenaline_buff_timer / adrenaline_time(), 0.0, 1.0)
+		return clampf(adrenaline_buff_timer / ADRENALINE_BUFF_DURATION, 0.0, 1.0)
 	return clampf(adrenaline / ADRENALINE_MAX, 0.0, 1.0)
 
 func get_attack_damage() -> int:
-	return roundi(ATTACK_DAMAGE * adrenaline_power()) if is_adrenaline_active() else ATTACK_DAMAGE
+	return roundi(ATTACK_DAMAGE * ADRENALINE_DMG_MULT) if is_adrenaline_active() else ATTACK_DAMAGE
 
 func get_attack_cooldown() -> float:
 	return ATTACK_COOLDOWN / attack_pace()
 
 func get_skill_damage() -> int:
-	return roundi(SKILL_DAMAGE * adrenaline_power()) if is_adrenaline_active() else SKILL_DAMAGE
+	return roundi(SKILL_DAMAGE * ADRENALINE_DMG_MULT) if is_adrenaline_active() else SKILL_DAMAGE
 
 func _update_adrenaline(delta: float) -> void:
 	adrenaline_filling = false
-	if state == State.DEFEATED:
+	if not has_adrenaline or state == State.DEFEATED:
 		return
 	if adrenaline_buff_timer > 0.0:
 		adrenaline_buff_timer = maxf(0.0, adrenaline_buff_timer - delta)
-		adrenaline = (adrenaline_buff_timer / adrenaline_time()) * ADRENALINE_MAX
+		adrenaline = (adrenaline_buff_timer / ADRENALINE_BUFF_DURATION) * ADRENALINE_MAX
 		if adrenaline_buff_timer <= 0.0:
 			adrenaline = 0.0
 		return
@@ -570,37 +564,27 @@ func _update_adrenaline(delta: float) -> void:
 		return
 	var rate := 0.0
 	var dist := global_position.distance_to(obstacle.global_position)
-	if easy_adrenaline:
-		rate = EASY_RATE if dist <= EASY_ZONE else 0.0
-	elif dist < ADRENALINE_FAR_DIST:
+	if dist < ADRENALINE_FAR_DIST:
 		var closeness := clampf(1.0 - (dist - ADRENALINE_NEAR_DIST) / (ADRENALINE_FAR_DIST - ADRENALINE_NEAR_DIST), 0.0, 1.0)
 		rate = ADRENALINE_MAX_RATE * (0.18 + 0.82 * closeness)
-	adrenaline_filling = rate > 0.0 and dist <= EASY_ZONE
+	adrenaline_filling = rate > 0.0 and dist <= CLOSE_ZONE
 	adrenaline = minf(ADRENALINE_MAX, adrenaline + rate * delta)
 	if adrenaline >= ADRENALINE_MAX:
-		adrenaline_buff_timer = adrenaline_time()
+		adrenaline_buff_timer = ADRENALINE_BUFF_DURATION
 		slam_ready = true
 		adrenaline_activated.emit()
-
-func adrenaline_time() -> float:
-	return EASY_DURATION if easy_adrenaline else ADRENALINE_BUFF_DURATION
-
-func adrenaline_power() -> float:
-	return EASY_DMG_MULT if easy_adrenaline else ADRENALINE_DMG_MULT
 
 func attack_pace() -> float:
 	if not is_adrenaline_active():
 		return 1.0
-	return EASY_SPEED_MULT if easy_adrenaline else ADRENALINE_SPEED_MULT
+	return ADRENALINE_SPEED_MULT
 
 func _lose_adrenaline() -> void:
 	if adrenaline <= 0.0 and adrenaline_buff_timer <= 0.0:
 		return
-	var keep := EASY_KEEP if easy_adrenaline else 0.0
-	adrenaline *= keep
-	adrenaline_buff_timer *= keep
-	if keep == 0.0:
-		slam_ready = false
+	adrenaline = 0.0
+	adrenaline_buff_timer = 0.0
+	slam_ready = false
 	adrenaline_reset.emit()
 
 func is_parrying() -> bool:

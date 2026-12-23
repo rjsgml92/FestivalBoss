@@ -112,7 +112,7 @@ func clock_and_freeze() -> void:
 
 func modes() -> void:
 	var taken := [15, 23, 30]
-	var dealt := [25, 20, 40]
+	var dealt := [31, 26, 40]
 	for i in 3:
 		game.set_mode(i)
 		game.reset_round()
@@ -130,7 +130,7 @@ func modes() -> void:
 	check(game.mode == 2, "nor while it is paused")
 	game.reset_round(true)
 	game._unhandled_input(f2)
-	check(not game.dev_mode and game.mode == 0 and is_equal_approx(boss.damage_scale, 1.25), "F2 on the title changes the mode")
+	check(not game.dev_mode and game.mode == 0 and is_equal_approx(boss.damage_scale, 1.0 / 0.65), "F2 on the title changes the mode")
 
 func first_looks() -> void:
 	game.set_mode(1)
@@ -343,7 +343,7 @@ func last_blow() -> void:
 	while boss.state == BossController.State.TRANSITION:
 		step(1)
 	var id := 100
-	while boss.hp > 100:
+	while boss.hp > boss.dealt(100):
 		boss.apply_damage(100, id)
 		id += 1
 	step(12)
@@ -357,7 +357,7 @@ func last_blow() -> void:
 func wild() -> void:
 	game.set_mode(2)
 	game.reset_round()
-	check(game.wild() and boss.melee_only and not player.easy_adrenaline, "wild mode: blades only, full adrenaline")
+	check(game.wild() and boss.melee_only and player.has_adrenaline, "wild mode: blades only, full adrenaline")
 	player.position = boss.position + Vector2(0, 150)
 	for i in 9:
 		player.trigger_test_attack(Vector2.UP)
@@ -408,7 +408,7 @@ func heavy_parry() -> void:
 					step(1)
 					ticks += 1
 				if early >= 0.0:
-					check(player.hp == 100 and boss.hp == before - boss.HEAVY_PARRY_DAMAGE and game.parries == 1, "%s turned back in room %d, early %.2f" % [id, room, early])
+					check(player.hp == 100 and boss.hp == before - boss.dealt(boss.HEAVY_PARRY_DAMAGE) and game.parries == 1, "%s turned back in room %d, early %.2f" % [id, room, early])
 					check(boss.state == (BossController.State.FIX if id == &"red_compile" else BossController.State.STUNNED), "and it opens the teacher up")
 					step(60)
 					check(player.hp == 100 or boss.current_pattern.pattern_id != id, "nothing left of it lands")

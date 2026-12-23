@@ -56,12 +56,7 @@ func play() -> void:
 	change_scene_to_file("res://arena.tscn")
 	await scene_changed
 	game = current_scene
-	if wild:
-		game.set_mode(2)
-	elif OS.get_cmdline_user_args().has("--festival"):
-		game.set_mode(1)
-	else:
-		preload("res://tests/plain_rules.gd").on(game)
+	game.set_mode(2 if wild else game.FESTIVAL)
 	var pilot := Autopilot.new(game)
 	game.pause_on_focus_loss = false
 	boss = game.boss
@@ -81,7 +76,7 @@ func play() -> void:
 	var saw_rush := false
 	var missed := -1
 	var escape := Vector2.ZERO
-	for i in 10860:
+	for i in 12900: # the round clock ends it first
 		if not game.session.is_playing():
 			break
 		var mouse := InputEventMouseMotion.new()
