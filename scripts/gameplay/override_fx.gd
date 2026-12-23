@@ -1,6 +1,6 @@
 class_name OverrideFX
 extends RefCounted
-## The heavy half of the attacks: strike marks, light pillars and craters, erupting error
+## What the AI room adds to the attacks: strike marks, light pillars and craters, erupting error
 ## zones, and louder gold and red volleys. Hit areas are always drawn by the attack itself.
 const INK := Color("2a0a26")
 const RED := Color("ff214d")
@@ -117,7 +117,7 @@ static func crater(c: CanvasItem, p: Vector2, r: float, life: float) -> void:
 		c.draw_polyline(line, Color("201a30", 0.8 * fade), 11)
 		c.draw_polyline(line, Color(AMBER.lerp(Color("a02043"), smoothstep(0.0, 0.7, u)), fade * (1.0 - 0.6 * u)), 4)
 
-## Error zones: code pillars shoot up from every tile as it goes off.
+## Error zones in the AI room: code pillars shoot up from every tile as it goes off.
 static func zone_eruption(c: CanvasItem, zone: Dictionary) -> void:
 	var t := (float(zone.timer) - float(zone.telegraph)) / float(zone.active)
 	if t < 0.0 or t >= 1.0:

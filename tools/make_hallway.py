@@ -65,6 +65,41 @@ def paint():
     words('sign_council', '학생회의실', '#30402c', '#e7f3dc', 4)
     words('sign_music', '음악실', '#f1dfc8', '#4a2a22', 4)
     words('sign_way', '정보실 ↑', '#10152c', '#8ff0e0', 4)
+    words('sign_counsel', '상담실', '#f3e6d2', '#5a3424', 4)
+    words('sign_career', '커리어룸', '#f4f0ff', '#6a5a92', 4)
+
+    # The lab as it looks in the fight: code on every screen, the night in the windows.
+    def code(name, w, h, seed, ink, step):
+        im, d = new(w, h, '#061826')
+        rng = random.Random(seed)
+        for y in range(2, h - 2, step):
+            x, end = 2 + rng.randint(0, 3) * 2, rng.randint(w // 3, w - 3)
+            while x < end:
+                n = rng.randint(2, 6)
+                d.line([(x, y), (min(w - 3, x + n - 1), y)], fill=ink if rng.random() > 0.15 else '#ff6b8b')
+                x += n + 1
+        im.save(PICTURES / f'{name}.png')
+    for i in range(3):
+        code(f'code_{i}', 22, 14, i + 5, '#7fe8ff', 2)
+    code('code_big', 110, 48, 3, '#4cc9e8', 3)
+    im, d = new(46, 55, '#0b1236')
+    rng = random.Random(7)
+    for y in range(55):
+        u = (y / 55) ** 2
+        d.line([(0, y), (45, y)], fill=tuple(round(a + (b - a) * u) for a, b in zip((11, 18, 54), (51, 69, 138))))
+    x = 0
+    while x < 46:
+        w, h = rng.randint(4, 9), rng.randint(8, 20)
+        d.rectangle([x, 55 - h, x + w - 1, 54], fill='#080b1c')
+        for yy in range(56 - h, 54, 3):
+            for xx in range(x + 1, x + w - 1, 2):
+                if rng.random() < 0.35:
+                    d.point([xx, yy], fill='#ffd27a')
+        x += w + rng.randint(0, 2)
+    for y in range(3, 26, 4):
+        d.line([(0, y), (45, y)], fill='#8b97b4')
+        d.line([(0, y + 1), (45, y + 1)], fill='#4a5678')
+    im.save(PICTURES / 'night.png')
 
     # The lab's sign, with a circuit line running out of both ends.
     im, d = new(92, 26, '#7f95da')
@@ -314,8 +349,8 @@ def model():
         shader = m.node_tree.nodes['Principled BSDF']
         kind, _, rest = name.partition(':')
         if kind == 'floor':
-            shader.inputs['Base Color'].default_value = linear('#8d887c')
-        elif kind in ('shade', 'moon', 'gloss'):
+            shader.inputs['Base Color'].default_value = linear('#8d887c' if rest == 'stone' else '#4d4f59')
+        elif kind in ('shade', 'moon', 'gloss', 'frost', 'spill'):
             shader.inputs['Base Color'].default_value = linear('#05070f' if kind == 'shade' else '#9db8ff')
             shader.inputs['Alpha'].default_value = float(rest)
         elif kind in ('pic', 'lit', 'gleam'):
@@ -529,24 +564,27 @@ def model():
     mass(15.4, up0, DEEP, 15)
     mass(up1, 27.0, DEEP, 15)
     mass(up0, up1, 11.7, 15)
-    # Left of the lab's corridor: two class rooms. Right: the print room and the lab.
+    # Left of the lab's corridor: counselling, the career room, a class room. Right: the print
+    # room, then the lab, which is the room of the fight at its full size (classroom.gd).
+    COUNSEL, CAREER, LAST = (-4.8, -3.6), (-7.8, -6.5), (-17.2, -16.2)   # the doors on the left
+    LAB_NEAR = -9.7                                                      # the lab's near wall
     mass(-15.0, -10.2, END - 5.0, -0.02)
-    mass(-10.2, -DEEP - 0.25, -3.4, -0.02)
-    mass(-10.2, -DEEP - 0.25, -10.9, -10.5)
+    mass(-10.2, -DEEP - 0.25, -0.32, -0.02)
+    mass(-10.2, -DEEP - 0.25, -5.5, -5.3)
     mass(-10.2, -DEEP, END - 5.0, END + 0.3)
     mass(0.3, 27.0, -3.9, -0.02)
-    mass(6.2, 27.0, -9.8, -3.9)
-    mass(0.3, 27.0, -10.2, -9.8)
-    mass(8.4, 27.0, END - 5.0, -10.2)
-    mass(0.0, 8.4, END - 5.0, END + 0.3)
+    mass(6.2, 27.0, LAB_NEAR + 0.4, -3.9)
+    mass(0.3, 27.0, LAB_NEAR, LAB_NEAR + 0.4)
+    mass(17.0, 27.0, END - 5.0, LAB_NEAR)
+    mass(0.0, 17.0, END - 5.0, END + 0.3)
 
     def low(tone, x0, x1, z0, z1):
         """A side wall, cut low, in the color it has in the school."""
         box('L_rooms', tone, x0, x1, 0, 0.42, z0, z1)
         box('L_rooms', '#15131a', x0 - 0.03, x1 + 0.03, 0, 0.13, z0, z1)
-    for tone, z0, z1 in (('#aeb6c4', -0.95, -0.02), ('#8fb0a8', -5.2, -2.05), ('#8fb0a8', -9.8, -6.2), ('#8296dc', LAB[1], -9.8), ('#8296dc', END, LAB[0])):
+    for tone, z0, z1 in (('#aeb6c4', -0.95, -0.02), ('#8fb0a8', -5.2, -2.05), ('#8fb0a8', LAB_NEAR, -6.2), ('#8296dc', LAB[1], LAB_NEAR), ('#8296dc', END, LAB[0])):
         low(tone, 0.0, 0.3, z0, z1)
-    for tone, z0, z1 in (('#7a4b30', -3.4, -0.02), ('#8a5a3c', -10.6, -4.6), ('#8a5a3c', END, -11.8)):
+    for tone, z0, z1 in (('#24322f', COUNSEL[1], -0.02), ('#6a4029', CAREER[1], COUNSEL[0]), ('#6a4029', LAST[1], CAREER[0]), ('#6a4029', END, LAST[0])):
         low(tone, -DEEP - 0.25, -DEEP, z0, z1)
 
     def gate(part, tone, z0, z1, h, x0=-0.02, x1=0.2, thick=0.14):
@@ -561,7 +599,7 @@ def model():
         picture(part, name, root - w - 0.1, h, z + 0.01, lit=True, size=(w, t))
 
     # Two plants, a stack of paper boxes by the print room.
-    for xx, zz in ((-4.95, -4.2), (-0.75, -17.3)):
+    for xx, zz in ((-4.95, -1.0), (-0.75, -17.3)):
         shade('L_library', xx - 0.1, xx + 0.6, zz - 0.05, zz + 0.55, 0.45)
         box('L_library', '#b06a45', xx, xx + 0.42, 0, 0.42, zz, zz + 0.42)
         box('L_library', '#d08a5c', xx - 0.03, xx + 0.45, 0.42, 0.48, zz - 0.03, zz + 0.45)
@@ -666,11 +704,35 @@ def model():
                 box(p, '#46615a', x + a, x + a + 0.55, 0.3, 0.38, zz + 0.38, zz + 0.4)
         box(p, '#e6e2d4', x + 0.5, x + 0.85, 0.66, 0.68, z + 0.3, z + 0.55)
         box(p, '#b0574f', x + 1.5, x + 1.75, 0.66, 0.72, z + 0.45, z + 0.8)
-    # Left of the lab's corridor, two rooms somebody left the light on in.
-    for z0, z1 in ((-10.5, -3.4), (END + 0.3, -10.9)):
-        quad(p, 'flat:#8b7a66', [(-10.2, 0.0, z1), (-DEEP - 0.25, 0.0, z1), (-DEEP - 0.25, 0.0, z0), (-10.2, 0.0, z0)])
-    for x in (-7.2, -8.7):
-        for z in (-5.2, -6.6, -8.0, -9.4, -12.4, -13.8, -15.2, -16.6):
+    # Left of the lab's corridor. Counselling: a sofa and two chairs round a low table, in the dark.
+    def carpet(tone, z0, z1):
+        quad(p, 'flat:' + tone, [(-10.2, 0.0, z1), (-DEEP - 0.25, 0.0, z1), (-DEEP - 0.25, 0.0, z0), (-10.2, 0.0, z0)])
+    carpet('#6c6a78', -5.3, -0.32)
+    shade(p, -9.6, -7.1, -5.0, -4.1, 0.4)
+    box(p, '#4d7f78', -9.5, -7.3, 0.0, 0.42, -4.9, -4.2)
+    box(p, '#5f978f', -9.5, -7.3, 0.42, 0.85, -4.9, -4.68)
+    box(p, '#c79a6a', -9.0, -7.8, 0.36, 0.42, -3.7, -3.0)
+    box(p, '#e9e3d2', -8.6, -8.25, 0.42, 0.44, -3.5, -3.25)
+    for x in (-9.4, -7.9):
+        box(p, '#b56a5c', x, x + 0.75, 0.0, 0.4, -2.7, -2.1)
+        box(p, '#cf8474', x, x + 0.75, 0.4, 0.75, -2.22, -2.1)
+    # The career room: the one with the light on and streamers up.
+    carpet('#b89a86', -10.2, -5.5)
+    for x in (-9.6, -7.9):
+        shade(p, x - 0.05, x + 1.4, -8.8, -7.7, 0.35)
+        box(p, '#f0e6d6', x, x + 1.3, 0.64, 0.7, -8.7, -8.0)
+        box(p, '#c0a488', x, x + 1.3, 0.56, 0.64, -8.02, -8.0)
+        for a in (0.05, 1.19):
+            box(p, '#8d7a6a', x + a, x + a + 0.06, 0.0, 0.56, -8.08, -8.02)
+        for a, tone in ((0.12, '#e2705c'), (0.75, '#f0b34a')):
+            box(p, tone, x + a, x + a + 0.42, 0.36, 0.42, -7.9, -7.52)
+            box(p, tone, x + a, x + a + 0.42, 0.42, 0.78, -7.56, -7.52)
+        box(p, '#6f8fd0', x + 0.2, x + 0.5, 0.7, 0.74, -8.5, -8.25)
+        box(p, '#ffffff', x + 0.75, x + 1.05, 0.7, 0.72, -8.45, -8.2)
+    # The class room behind the long frosted glass.
+    carpet('#74767c', END + 0.3, -10.5)
+    for x in (-7.2, -8.9):
+        for z in (-14.0, -15.3, -16.6):
             shade(p, x - 0.05, x + 1.05, z + 0.1, z + 0.95, 0.35)
             box(p, '#5478ad', x + 0.2, x + 0.75, 0.4, 0.45, z + 0.5, z + 0.9)
             box(p, '#3f5f8c', x + 0.2, x + 0.75, 0.45, 0.8, z + 0.88, z + 0.92)
@@ -678,8 +740,14 @@ def model():
             box(p, '#7d8596', x + 0.85, x + 0.9, 0.0, 0.66, z + 0.55, z + 0.6)
             box(p, '#c9a272', x, x + 0.95, 0.66, 0.71, z, z + 0.6)
             box(p, '#96744c', x, x + 0.95, 0.6, 0.66, z + 0.58, z + 0.6)
+    # The posts of the long glass, and what light comes through it onto the corridor floor.
+    z = CAREER[0] - 0.55
+    while z - 1.05 > LAST[1]:
+        box(p, '#7d4c32', -DEEP - 0.27, -DEEP + 0.02, 0, 0.72, z - 0.07, z)
+        quad(p, 'frost:0.10', [(-DEEP, 0.005, z - 0.12), (-DEEP + 1.5, 0.005, z + 0.25), (-DEEP + 1.5, 0.005, z - 0.67), (-DEEP, 0.005, z - 1.0)])
+        z -= 1.05
     # The print room: two copiers and shelves of paper, in the dark.
-    quad(p, 'flat:#4d5364', [(0.3, 0.0, -3.9), (6.2, 0.0, -3.9), (6.2, 0.0, -9.8), (0.3, 0.0, -9.8)])
+    quad(p, 'flat:#4d5364', [(0.3, 0.0, -3.9), (6.2, 0.0, -3.9), (6.2, 0.0, LAB_NEAR + 0.4), (0.3, 0.0, LAB_NEAR + 0.4)])
     for x in (1.6, 3.6):
         shade(p, x - 0.1, x + 1.3, -8.6, -7.5, 0.4)
         box(p, '#c9ced8', x, x + 1.2, 0, 0.95, -8.5, -7.7)
@@ -689,26 +757,41 @@ def model():
         box(p, '#f0ebe0', x + 0.3, x + 0.75, 1.08, 1.12, -8.3, -7.95)
     for x, h, tone in ((4.9, 0.0, '#c09a68'), (5.45, 0.0, '#b48d5c'), (5.15, 0.36, '#caa573')):
         box(p, tone, x, x + 0.5, h, h + 0.35, -5.4, -4.9)
-    # The lab: gray tiles, white tables with the screens left on, chairs pushed in.
-    quad(p, 'flat:#6a7288', [(0.3, 0.0, -10.2), (8.4, 0.0, -10.2), (8.4, 0.0, END + 0.3), (0.3, 0.0, END + 0.3)])
-    for k in range(1, 14):
-        box(p, '#5a6178', 0.3 + k * 0.6, 0.32 + k * 0.6, 0.0, 0.003, END + 0.3, -10.2)
-    for k in range(1, 13):
-        box(p, '#5a6178', 0.3, 8.4, 0.0, 0.003, END + 0.3 + k * 0.6, END + 0.32 + k * 0.6)
-    for x in (2.5, 5.4):
-        for z in (-11.6, -13.6, -15.6):
-            shade(p, x - 0.1, x + 2.4, z, z + 1.3, 0.35)
-            box(p, '#dfe3ec', x, x + 2.2, 0.66, 0.72, z, z + 0.75)
-            box(p, '#a9b0c0', x, x + 2.2, 0.56, 0.66, z + 0.73, z + 0.75)
-            for a in (0.04, 2.1):
-                box(p, '#8088a0', x + a, x + a + 0.06, 0, 0.6, z + 0.62, z + 0.7)
-            for a in (0.2, 1.25):
-                box(p, '#1a1f30', x + a, x + a + 0.72, 0.84, 1.3, z + 0.12, z + 0.18)
-                box(p, '#1a1f30', x + a + 0.3, x + a + 0.42, 0.72, 0.86, z + 0.1, z + 0.2)
-                fill(p, 'lab_window', x + a + 0.04, x + a + 0.68, 0.88, 1.26, z + 0.19, lit=True)
-                box(p, '#c9ced8', x + a + 0.1, x + a + 0.62, 0.72, 0.74, z + 0.36, z + 0.54)
-                box(p, '#4a5470', x + a + 0.12, x + a + 0.6, 0.4, 0.46, z + 0.86, z + 1.26)
-                box(p, '#5c6888', x + a + 0.12, x + a + 0.6, 0.46, 0.86, z + 1.24, z + 1.29)
+    # The lab, measure for measure the room of the fight (classroom.gd): the desks along the wall
+    # with the gap at the door, the open floor, the windows and the code screen at the back.
+    back = END + 0.3
+    quad('L_labfloor', 'floor:lab', [(0.3, 0.0, LAB_NEAR), (17.0, 0.0, LAB_NEAR), (17.0, 0.0, back), (0.3, 0.0, back)])
+    for col, cx in enumerate((4.6, 1.65)):
+        for row in range(4):
+            if col == 1 and row in (1, 2):
+                continue
+            z = back + 1.24 + 1.95 * row
+            shade(p, cx - 1.2, cx + 1.25, z - 0.3, min(z + 0.95, LAB_NEAR), 0.4)
+            box(p, '#767d92', cx - 1.15, cx + 1.15, 0.71, 0.77, z - 0.39, z + 0.39)
+            box(p, '#39405a', cx - 1.15, cx + 1.15, 0.11, 0.71, z + 0.355, z + 0.385)
+            for a in (-0.57, 0.57):
+                x = cx + a
+                box(p, '#10121b', x - 0.05, x + 0.05, 0.77, 0.93, z - 0.25, z - 0.19)
+                box(p, '#10121b', x - 0.34, x + 0.34, 0.89, 1.37, z - 0.225, z - 0.175)
+                fill(p, f'code_{(row + col + (a > 0)) % 3}', x - 0.3, x + 0.3, 0.94, 1.34, z - 0.17, lit=True)
+                box(p, '#2a2f3c', x - 0.24, x + 0.24, 0.77, 0.79, z + 0.05, z + 0.21)
+                if row < 3:
+                    box(p, '#1c1f2a', x - 0.04, x + 0.04, 0, 0.44, z + 0.66, z + 0.74)
+                    box(p, '#26357a', x - 0.25, x + 0.25, 0.44, 0.51, z + 0.46, z + 0.94)
+                    box(p, '#26357a', x - 0.24, x + 0.24, 0.54, 1.06, z + 0.885, z + 0.955)
+    # The lamp somebody left on.
+    x, z = 5.55, back + 3.19
+    box(p, '#2b2b33', x - 0.025, x + 0.025, 0.77, 1.13, z - 0.12, z - 0.08)
+    box(p, '#c9a05a', x - 0.12, x + 0.12, 1.07, 1.17, z - 0.14, z + 0.06)
+    box(p, 'glow:#ffc87a', x - 0.09, x + 0.09, 1.05, 1.07, z - 0.11, z + 0.07)
+    # The moon through the windows: two clear panes, then the shadow of the blinds.
+    for x in (1.55, 5.1, 8.65):
+        for a in (0.05, 1.47):
+            z = back + 1.75
+            quad(p, 'moon:0.42', [(x + a + 0.2, 0.006, z + 0.75), (x + a + 1.5, 0.006, z + 0.75), (x + a + 1.33, 0.006, z), (x + a, 0.006, z)])
+            for k in range(6):
+                h = z + 0.8 + k * 0.14
+                quad(p, 'moon:0.24', [(x + a + 0.24 + k * 0.03, 0.006, h + 0.07), (x + a + 1.54 + k * 0.03, 0.006, h + 0.07), (x + a + 1.52 + k * 0.03, 0.006, h), (x + a + 0.22 + k * 0.03, 0.006, h)])
     p = 'L_library'
     # Moonlight from the windows over the bench.
     for x in (-0.6, 1.5, 7.0):
@@ -860,6 +943,49 @@ def model():
     box(p, '#5f877d', 0.05, 0.12, 0, 2.3, -6.2, -5.2)
     blade(p, 'sign_print', 1.26, 0.51, 2.3, -6.35, '#5a5470')
 
+    # 8b. The entrances on the left, brown portals one after the other: counselling, the career
+    # room with its door open and the light on, and the last door before the music room.
+    wood, dark_wood = '#a4643f', '#6e4029'
+    for z0, z1 in (COUNSEL, CAREER, LAST):
+        gate(p, wood, z0, z1, 2.3, x0=-DEEP - 0.3, x1=-DEEP + 0.34, thick=0.34)
+        box(p, dark_wood, -DEEP + 0.29, -DEEP + 0.345, 0, 2.3, z1 - 0.01, z1 + 0.35)
+        box(p, dark_wood, -DEEP - 0.3, -DEEP + 0.34, 1.1, 1.13, z1 + 0.34, z1 + 0.345)
+        box(p, '#15131a', -DEEP - 0.31, -DEEP + 0.35, 0, 0.13, z1, z1 + 0.35)
+        box(p, '#4a342a', -DEEP + 0.4, -DEEP + 1.1, 0, 0.02, z0 + 0.1, z1 - 0.1)
+        box(p, '#6b4d3d', -DEEP + 0.46, -DEEP + 1.04, 0.02, 0.024, z0 + 0.18, z1 - 0.18)
+
+    def ajar(z0, tone, trim, glass, lit=False):
+        """A door standing open into the room, seen from the front."""
+        x0, x1, z = -DEEP - 1.4, -DEEP - 0.36, z0 + 0.02
+        shade(p, x0, x1, z, z + 0.3, 0.4)
+        box(p, tone, x0, x1, 0.02, 2.14, z, z + 0.06)
+        frame(p, trim, x0, x1, 0.02, 2.14, z + 0.06, thick=0.07, deep=0.015)
+        box(p, glass, x0 + 0.22, x1 - 0.22, 0.95 if lit else 0.35, 1.85, z + 0.06, z + 0.07)
+        frame(p, trim, x0 + 0.18, x1 - 0.18, 0.91 if lit else 0.31, 1.89, z + 0.06, thick=0.05, deep=0.025)
+        box(p, '#e6eaf2', x0 + 0.09, x0 + 0.15, 0.84, 1.1, z + 0.06, z + 0.12)
+    ajar(COUNSEL[0], wood, dark_wood, '#2f4f4a')
+    ajar(CAREER[0], '#d09a78', '#a06c50', '#ffe6e0', lit=True)
+    ajar(LAST[0], '#39414c', '#222831', '#3f6670')
+    for name, w, t, z0 in (('sign_counsel', 1.5, 0.63, COUNSEL[0]), ('sign_career', 1.86, 0.63, CAREER[0])):
+        blade(p, name, w, t, 2.3, z0 - 0.36, '#3b2218' if name == 'sign_counsel' else '#4a3f6c', root=-DEEP + 0.34 + w + 0.16)
+    # What spills out of the career room.
+    quad('L_library', 'spill:0.30', [(-DEEP, 0.005, CAREER[1]), (-DEEP + 1.9, 0.005, CAREER[1] + 0.5), (-DEEP + 1.9, 0.005, CAREER[0] - 0.1), (-DEEP, 0.005, CAREER[0])])
+    # The back walls of the lit rooms.
+    stand(back=-10.2)
+    wall(p, -10.2, -DEEP - 0.25, '#c99a92', '#a86a5c', split=0.9)
+    for k in range(16):
+        x = -9.9 + k * 0.27
+        box(p, ('#ff9fb8', '#ffd35a', '#ffffff', '#ff7a8c')[k % 4], x, x + 0.06, 1.35 + 0.18 * (k * 7 % 3), 2.9, 0.02, 0.035)
+    lip(p, -10.2, -DEEP - 0.25)
+    stand(back=END + 0.3)
+    wall(p, -10.2, -DEEP - 0.25, '#b7c2bd', '#8a9a94', split=0.9)
+    box(p, '#8a6a4c', -9.6, -6.1, 1.0, 2.5, 0, 0.05)
+    box(p, '#2d5a4a', -9.5, -6.2, 1.1, 2.4, 0.05, 0.055)
+    box(p, '#dfeae2', -9.2, -7.9, 2.0, 2.04, 0.055, 0.058)
+    box(p, '#dfeae2', -9.2, -8.3, 1.75, 1.79, 0.055, 0.058)
+    lip(p, -10.2, -DEEP - 0.25)
+    stand()
+
     # 9. The lab, as in the real corridor: a blue portal standing out of the wall, fairy lights,
     # two wooden leaves. The far one (N_DoorL) swings in, the near one stays shut.
     p = 'N_lab'
@@ -894,17 +1020,20 @@ def model():
     leaf('N_DoorL', z0, half, half - 0.16)
     leaf('N_DoorR', half, z1, half + 0.07)
 
-    # The lab's back wall, over the tables: white panels, a board, the circuit line.
+    # The lab's back wall as in the fight: windows on the night, then the code screen.
     p = 'N_inside'
-    stand(back=END + 0.3)
-    wall(p, 0.3, 8.4, '#b9c2da', '#8296dc', split=1.0)
-    box(p, '#6d7690', 2.4, 6.0, 1.15, 2.65, 0, 0.05)
-    box(p, '#24465a', 2.5, 5.9, 1.25, 2.55, 0.05, 0.055)
-    for k, (a, w) in enumerate(((0.2, 1.4), (0.45, 1.9), (0.45, 1.1), (0.2, 0.7), (0.45, 1.6))):
-        box(p, '#8fd8d0' if k != 2 else '#ff8a9c', 2.6 + a, 2.6 + a + w, 2.32 - k * 0.2, 2.36 - k * 0.2, 0.055, 0.058)
-    picture(p, 'poster_stars', 6.6, 1.3, 0.02, size=(0.62, 0.93))
-    picture(p, 'sheet_a', 7.5, 1.5, 0.02)
-    lip(p, 0.3, 8.4)
+    stand(back=back)
+    windows = [(x, x + 2.85) for x in (1.55, 5.1, 8.65)]
+    wall(p, 0.3, 17.0, '#2b3550', '#1d2438', split=0.7, holes=[(a, b, 0.95, 2.6) for a, b in windows])
+    box(p, '#44527a', 0.3, 17.0, 0.69, 0.74, 0, 0.07)
+    for a, b in windows:
+        for k in range(2):
+            x = a + k * 1.425
+            fill(p, 'night', x, x + 1.425, 0.95, 2.6, -0.1, lit=True)
+        frame(p, '#8e9ab4', a, b, 0.95, 2.6, -0.08, thick=0.07, deep=0.12, bars=1)
+    box(p, '#10121b', 12.3, 15.8, 0.81, 2.43, 0, 0.07)
+    fill(p, 'code_big', 12.4, 15.7, 0.9, 2.34, 0.08, lit=True)
+    lip(p, 0.3, 17.0)
 
     # The far end, facing the viewer: the music room, and a bare cream wall beside it.
     p = 'N_end'

@@ -80,7 +80,7 @@ func run() -> void:
 	for i in 60:
 		await process_frame
 	game.start_requested = true
-	await watch("story and opening", 17.0)
+	await watch("opening", 17.0)
 	game.reset_round()
 	var player: PlayerController = game.player
 	for p in [&"glasses_beam", &"error_zone", &"mic_shockwave", &"red_compile"]:

@@ -93,12 +93,13 @@ static func floor_marks(c: CanvasItem, b: BossController) -> void:
 						continue
 					for rect in zone.rects:
 						_tile(c,rect,ratio,active_pass)
-			for zone in b.error_zones:
-				OverrideFX.zone_frame(c,zone)
+			if b.phase == 2:
+				for zone in b.error_zones:
+					OverrideFX.zone_frame(c,zone)
 		&"mic_shockwave":
 			var center := b.get_body_center()
 			_ring(c,center,b.mic_radius(),t,live)
-			if live:
+			if live and b.phase == 2:
 				OverrideFX.roar(c,center,b.mic_radius(),t)
 			if live:
 				var radius := b.mic_radius()*smoothstep(0,0.92,t)
@@ -165,8 +166,9 @@ static func upper(c: CanvasItem,b: BossController) -> void:
 		&"red_compile":
 			_compile_packets(c,b,t,live)
 		&"error_zone":
-			for zone in b.error_zones:
-				OverrideFX.zone_eruption(c,zone)
+			if b.phase == 2:
+				for zone in b.error_zones:
+					OverrideFX.zone_eruption(c,zone)
 		&"data_drop":
 			for i in b.drop_points.size():
 				if live:
@@ -190,7 +192,7 @@ static func upper(c: CanvasItem,b: BossController) -> void:
 				var hue := MINT if proj.reflected else GOLD
 				if proj.reflected:
 					BladeFX.jet(c,pos,dir,118,false)
-				else:
+				elif b.phase == 2:
 					OverrideFX.gold_wake(c,pos,dir,origin.distance_to(pos)-60.0)
 				for i in range(1,5):
 					var at := pos-dir*i*19
@@ -458,7 +460,8 @@ static func _compile_packets(c: CanvasItem, b: BossController, t: float, live: b
 		return
 	for packet in b.red_packets:
 		var p: Vector2 = packet.pos
-		OverrideFX.red_wake(c,p,b.compile_dir,int(packet.label),(p-b.compile_starts[0]).dot(b.compile_dir) if not b.compile_starts.is_empty() else 0.0)
+		if b.phase == 2:
+			OverrideFX.red_wake(c,p,b.compile_dir,int(packet.label),(p-b.compile_starts[0]).dot(b.compile_dir) if not b.compile_starts.is_empty() else 0.0)
 		for i in range(1,6):
 			var tail := p - b.compile_dir * (21 + 13*i)
 			var delta := b.compile_dir.orthogonal() * (12 * sin(i*5+t*12))

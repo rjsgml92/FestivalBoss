@@ -1,5 +1,5 @@
 extends "res://tools/snap_25d.gd"
-## The entrance, a teacher line, and the whole ending. Usage: godot --windowed --script tools/snap_finale.gd
+## The entrance and the whole ending. Usage: godot --windowed --script tools/snap_finale.gd
 func run() -> void:
 	DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(out))
 	change_scene_to_file("res://arena.tscn")
@@ -22,7 +22,7 @@ func run() -> void:
 	game.player.position = game.boss.position + Vector2(-90, 190)
 	await frames(3)
 	game.boss.apply_damage(9999, 2)
-	var marks := [0.5, 0.64, 1.0, 1.5, 1.8, 2.3, 3.2, 5.4, 8.0, 10.4, 11.8]
+	var marks := [0.5, 0.64, 1.0, 1.5, 1.8, 2.3, 3.2, 4.2, 5.2, 5.7, 7.2]
 	for k in marks.size():
 		while game.ending_age < marks[k] or (k == 0 and game.finish_wait < 0.5):
 			await physics_frame

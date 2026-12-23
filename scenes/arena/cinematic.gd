@@ -8,14 +8,14 @@ const RED := Color("ff365b")
 const CREAM := Color("fff2dc")
 const MINT := Color("60ffe3")
 ## When the title card slams in, on the entrance clock.
-const INTRO_TITLE := 5.2
+const INTRO_TITLE := 2.4
 
 static func line_text(c: CanvasItem, at: Vector2, words: String, size: int, color: Color) -> void:
 	words = Pad.words(words)
 	c.draw_string_outline(FONT,at,words,HORIZONTAL_ALIGNMENT_LEFT,-1,size,10,INK)
 	c.draw_string(FONT,at,words,HORIZONTAL_ALIGNMENT_LEFT,-1,size,color)
 
-## Opening: letterbox, two typed lines from the teacher, then a slammed title card.
+## Opening: letterbox, then a slammed title card.
 ## The 3D camera and room power-on run on the same clock (stage_25d.gd).
 static func intro(c: CanvasItem, age: float, duration: float) -> void:
 	var leave := smoothstep(duration - 1.45, duration - 0.85, age)
@@ -24,8 +24,6 @@ static func intro(c: CanvasItem, age: float, duration: float) -> void:
 		c.draw_rect(Rect2(0, 0, 1920, 1080), Color(0, 0, 0, 1.0 - age / 0.55))
 	c.draw_rect(Rect2(0, 0, 1920, bar), Color("05050c"))
 	c.draw_rect(Rect2(0, 1080 - bar, 1920, bar), Color("05050c"))
-	for beat: Array in Story.ENTRANCE:
-		say(c, age, beat[0], beat[1], beat[2], 958.0, Story.PLAIN_NAME)
 	if age >= INTRO_TITLE and leave < 1.0:
 		var t := age - INTRO_TITLE
 		var a := clampf(t / 0.06, 0.0, 1.0) * (1.0 - leave)
@@ -55,40 +53,8 @@ static func intro(c: CanvasItem, age: float, duration: float) -> void:
 	elif age < duration - 1.0:
 		line_text(c, Vector2(1650, 1048), "Enter  건너뛰기", 24, Color(CREAM, 0.55))
 
-## "I hold what is left of your bugs": scraps of the red code circle the teacher's open hand.
-static func held_code(c: CanvasItem, hand: Vector2, age: float) -> void:
-	var a := smoothstep(1.2, 1.6, age) * (1.0 - smoothstep(4.7, 5.1, age))
-	if a <= 0.0:
-		return
-	c.draw_circle(hand, 26.0, Color(RED, 0.16 * a))
-	for i in 4:
-		var turn := floorf(age * 16.0) / 16.0 * 2.4 + i * TAU / 4.0
-		var at := (hand + Vector2(cos(turn) * 26.0 + 14.0, 10.0 + sin(turn) * 12.0 - i * 5.0)).snapped(Vector2(3, 3))
-		c.draw_rect(Rect2(at - Vector2(3, 3), Vector2(18 + i % 2 * 9, 12)), Color(INK, a))
-		c.draw_rect(Rect2(at, Vector2(12 + i % 2 * 9, 6)), Color(RED if i % 3 else CREAM, a))
-
-static func say(c: CanvasItem, age: float, from: float, to: float, words: String, y: float = 958.0, who: String = Story.TEACHER) -> void:
-	if age < from or age >= to:
-		return
-	var shown := mini(words.length(), int((age - from) / 0.03) + 1)
-	var wide := maxf(800.0, FONT.get_string_size(words, HORIZONTAL_ALIGNMENT_LEFT, -1, 40).x + 84.0)
-	var x := roundf(960.0 - wide * 0.5)
-	c.draw_rect(Rect2(x, y, wide, 104), Color(INK, 0.94))
-	c.draw_rect(Rect2(x, y, 6, 104), RED)
-	line_text(c, Vector2(x + 38, y + 38), who, 24, RED)
-	line_text(c, Vector2(x + 38, y + 88), words.substr(0, shown), 40, CREAM)
-
-## The lines run on real seconds, the title card on the beat clock with the effects.
-static func domain(c: CanvasItem, time: float, elapsed: float, pulse: float) -> void:
-	if time > 1.65 and time < 4.2:
-		var alpha := smoothstep(1.65,1.8,time)*(1.0-smoothstep(4.05,4.2,time))
-		c.draw_rect(Rect2(340,735,1240,160),Color(INK,alpha*0.93))
-		c.draw_rect(Rect2(340,735,7,160),Color(RED,alpha))
-		line_text(c,Vector2(392,786),"정보실의 절대자",27,Color(RED,alpha))
-		var second := time >= 2.85
-		var words: String = Story.DOMAIN[1 if second else 0]
-		line_text(c,Vector2(390,856),words.substr(0,int((time-(2.85 if second else 1.75))/0.04)+1),45,Color(CREAM,alpha))
-	elif elapsed >= 3.25 and elapsed < pulse+0.78:
+static func domain(c: CanvasItem, elapsed: float, pulse: float) -> void:
+	if elapsed >= 3.25 and elapsed < pulse+0.78:
 		var alpha := smoothstep(3.25,3.62,elapsed)*(1.0-smoothstep(pulse+0.33,pulse+0.78,elapsed))
 		var x := 1920.0-824.0*alpha
 		c.draw_colored_polygon(PackedVector2Array([Vector2(x+120,115),Vector2(x+824,115),Vector2(x+824,280),Vector2(x,280)]),Color(INK,alpha*0.94))

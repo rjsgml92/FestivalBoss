@@ -27,15 +27,15 @@ signal fix_applied(from: Vector2, amount: int)
 const BOSS_DISPLAY_NAME: String = "정보실의 절대자"
 const MAX_HP: int = 12800
 const PHASE_THRESHOLD := MAX_HP / 2
-## The highlight takes its time: down, a second of quiet, close-up, two lines, up, gather, wave.
-const TRANSITION_TIME := 7.71
+## The highlight takes its time: down, a second of quiet, close-up, up, gather, wave.
+const TRANSITION_TIME := 6.51
 ## Real seconds against the beats all poses and effects are written in (wave at 3.94).
-const DOMAIN_MAP: Array[Vector2] = [Vector2(0, 0), Vector2(0.82, 0.82), Vector2(3.5, 2.02), Vector2(4.4, 2.76), Vector2(5.4, 3.3), Vector2(6.1, 3.94), Vector2(7.71, 5.55)]
+const DOMAIN_MAP: Array[Vector2] = [Vector2(0, 0), Vector2(0.82, 0.82), Vector2(2.3, 2.02), Vector2(3.2, 2.76), Vector2(4.2, 3.3), Vector2(4.9, 3.94), Vector2(6.51, 5.55)]
 ## Getting up, in real seconds: pushed off the floor, on one knee for a moment, then standing.
-const GET_UP := 3.5
-const KNEEL := 3.64
-const STAND := 4.0
-const UPRIGHT := 4.4
+const GET_UP := 2.3
+const KNEEL := 2.44
+const STAND := 2.8
+const UPRIGHT := 3.2
 const SHEET := preload("res://assets/sprites/instructor.png")
 const RUSH := preload("res://resources/patterns/red_shift.tres")
 const COMBO_SLASH := preload("res://resources/patterns/combo_slash.tres")
@@ -1389,8 +1389,8 @@ func _draw() -> void:
 			pivot = Vector2(-66, -29).lerp(Vector2(-14, -66), push)
 			crouch = 0.0
 		elif real > 1.3 and real < GET_UP:
-			# Lying there but alive: a breath of one pixel, and a start as the second line begins.
-			pivot.y += 3.0 if absf(real - 2.9) < 0.06 else (-3.0 if fmod(real, 1.3) < 0.35 else 0.0)
+			# Lying there but alive: a breath of one pixel.
+			pivot.y += -3.0 if fmod(real, 1.3) < 0.35 else 0.0
 		draw_set_transform(pivot,rotation,Vector2(1+0.05*crouch,1-0.14*crouch))
 		var pose := 4 if elapsed < 2.24 else (0 if elapsed < 2.78 else 5)
 		if gathering > 0.0:

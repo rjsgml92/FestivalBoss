@@ -1,12 +1,12 @@
 extends Node2D
 
-const INTRO_DURATION := 8.2
+const INTRO_DURATION := 5.3
 ## Pressing Enter or clicking during the opening jumps to its last beat.
 const INTRO_SKIP_TO := 0.45
 const SKIP_GUARD := 0.25
 ## On the beat clock (boss.domain_beat); DOMAIN_WAVE is the same moment in real seconds.
 const DOMAIN_PULSE := 3.94
-const DOMAIN_WAVE := 6.1
+const DOMAIN_WAVE := 4.9
 const DOMAIN_SPEED := 1520.0
 const Cinematic := preload("res://scenes/arena/cinematic.gd")
 const Stage25D := preload("res://scenes/stage25d/stage_25d.gd")
@@ -209,9 +209,6 @@ var finish_to := Vector2.ZERO
 var hall: Hall
 var hall_wanted := false
 ## Teacher lines during the fight: which were said this round, and the one on screen.
-var barks_said: Dictionary = {}
-var bark := ""
-var bark_left := 0.0
 var ending_music: AudioStreamPlayer
 ## Today's winning times, read once when a round ends.
 var ranking: Array[float] = []
@@ -223,8 +220,6 @@ const DEMO_NIGHT := 22.0
 const DEMO_AI := 26.0
 var demo: Autopilot = null
 var rage: RageFX
-## The same shapes, calmer, for the other modes.
-var blows: AttackFX
 var muffle: AudioEffectLowPassFilter
 var demo_time := 0.0
 var idle_time := 0.0
@@ -288,8 +283,6 @@ func _ready() -> void:
 	boss.set_target_player(player)
 	player.obstacle = boss
 	rage = RageFX.new(self)
-	blows = AttackFX.new(self)
-	boss.melee_impact.connect(blows._on_melee)
 	player.dash_started.connect(func(): _play_cue(&"dash_step"))
 	player.dash_ready.connect(_on_dash_ready)
 	player.damaged.connect(_on_player_damaged)
@@ -349,16 +342,13 @@ func reset_round(ready_only: bool = false) -> void:
 	ending_age = 0.0
 	finish_wait = 0.0
 	finish_pressed = false
-	barks_said.clear()
 	dodges = 0
 	rage.reset()
-	blows.reset()
 	continues = 0
 	dev_used = dev_safe
 	dodge_action = -1
 	if ready_only:
 		ranking = todays_times()
-	bark_left = 0.0
 	ending_music.stop()
 	pattern_hits.clear()
 	burst_from = Vector2.ZERO
@@ -673,7 +663,6 @@ func _physics_process(delta: float) -> void:
 		return
 	hud.advance(delta)
 	rage.step(delta)
-	blows.step(delta)
 	if demo != null:
 		_update_demo(delta)
 	elif hud.menu.persistent and session.state == GameSession.State.READY and hud.menu.page == BoothMenu.Page.HOME and not start_requested:
@@ -733,7 +722,7 @@ func _physics_process(delta: float) -> void:
 		_redraw()
 		return
 	_update_attack_feedback(delta)
-	_update_barks(delta)
+	adrenaline_shout = maxf(0.0, adrenaline_shout - delta)
 	_update_dodge(delta)
 	if boss.state == BossController.State.TRANSITION:
 		_update_domain()
@@ -818,17 +807,17 @@ func _pose_finale(before: float) -> void:
 		_play_cue(&"domain_shatter")
 		_ending_song(0.0)
 	if before < Finale.SHATTER + 0.08 and ending_age >= Finale.SHATTER + 0.08:
-		# Behind the white: the student stands before the teacher for the last words.
+		# Behind the white: the student stands before the teacher.
 		var below := 1.0 if boss.position.y < 700.0 else -1.0
 		player.position = (boss.position + Vector2(-70, 165 * below)).clamp(player.ARENA_MIN, player.ARENA_MAX)
 		player.cinematic_pose = -1
 		player.facing = player.position.direction_to(boss.position)
 		player.queue_redraw()
 	if ending_age >= Finale.RISE:
-		# Up again, eyes closed for a moment before the last words.
-		boss.cinematic_pose = 1 if ending_age < Finale.RISE + 0.35 or (ending_age > 7.4 and ending_age < 7.6) else 0
+		# Up again, eyes closed for a moment.
+		boss.cinematic_pose = 1 if ending_age < Finale.RISE + 0.35 else 0
 
-## Starts as the room shatters; its last chord is written to land on the stamp.
+## Starts as the room shatters; the stamp lands on its third bar.
 func _ending_song(from: float) -> void:
 	if (AudioServer.get_driver_name() == "Dummy" and not OS.has_feature("movie")) or ending_music.stream == null:
 		return
@@ -849,14 +838,6 @@ func advance_ending() -> void:
 			_pose_finale(before)
 	hud.queue_redraw()
 
-## A line from the teacher, once a round, never while another is still up.
-func say_bark(id: StringName) -> void:
-	if barks_said.has(id) or bark_left > 0.6 or not session.is_playing():
-		return
-	barks_said[id] = true
-	bark = Story.BARKS[id]
-	bark_left = Story.BARK_TIME
-
 func _update_dodge(delta: float) -> void:
 	if dodge_left <= 0.0:
 		return
@@ -866,32 +847,11 @@ func _update_dodge(delta: float) -> void:
 		_spawn_ring(player.get_body_center(), SignalFX.MINT, 110, "회피!")
 		_play_cue(&"dash_ready")
 
-func _update_barks(delta: float) -> void:
-	bark_left = maxf(0.0, bark_left - delta)
-	adrenaline_shout = maxf(0.0, adrenaline_shout - delta)
-	if boss.state == BossController.State.TRANSITION:
-		bark_left = 0.0
-		return
-	if player.hp <= 30:
-		say_bark(&"hurt")
-	if session.remaining_time <= 30.0:
-		say_bark(&"clock")
-	if boss.phase == 2:
-		say_bark(&"override")
-		if boss.hp <= boss.PHASE_THRESHOLD * 0.5:
-			say_bark(&"ai_half")
-	elif hud.boss_bar() <= 0.5:
-		say_bark(&"half")
-	if fixes > 0:
-		say_bark(&"fix")
-	if parries > 0:
-		say_bark(&"parry")
-
 ## Opening beats: typing at the lab screen, looking up, then the title card.
 func _pose_intro_boss(age: float) -> void:
 	if age < 1.3:
 		boss.cinematic_pose = 6 + int(age * 10.0) % 2
-	elif age < 1.45 or (age > 3.4 and age < 3.5):
+	elif age < 1.45:
 		boss.cinematic_pose = 1
 	else:
 		boss.cinematic_pose = 0
@@ -1177,7 +1137,6 @@ func _on_session_state_changed(new_state: int, _reason: String) -> void:
 	player.set_controls_enabled(false)
 	boss.set_active_enabled(false)
 	_stop_boss_audio()
-	bark_left = 0.0
 	if new_state != GameSession.State.READY:
 		var won := new_state == GameSession.State.VICTORY
 		freeze_ticks = 0
@@ -1397,7 +1356,6 @@ func _draw_floor_hazards(canvas: CanvasItem) -> void:
 		hall.floor_layer(canvas)
 	elif session.is_playing():
 		rage.floor_layer(canvas)
-		blows.floor_layer(canvas)
 		if player.has_adrenaline and not adrenaline_known:
 			SignalFX.adrenaline_floor(canvas, player, boss)
 		SignalFX.beam_residue(canvas,beam_traces)
@@ -1425,7 +1383,6 @@ func _draw_upper_hazards(canvas: CanvasItem) -> void:
 		Cinematic.domain_world(canvas,boss.position,boss.domain_beat(),DOMAIN_PULSE,DOMAIN_SPEED)
 	if boss.state != BossController.State.TRANSITION:
 		rage.upper_layer(canvas)
-		blows.upper_layer(canvas)
 	SignalFX.upper(canvas, boss)
 	if boss.state == BossController.State.ACTIVE and not boss.cross_lanes.is_empty():
 		CrossFX.curtain(canvas,boss.cross_lanes,boss.get_state_progress())

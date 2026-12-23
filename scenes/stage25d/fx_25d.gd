@@ -672,7 +672,7 @@ func _process(delta: float) -> void:
 	_tint(player, body, rim, 1.0 if impact else player_white)
 
 ## Phase-2 domain expansion, on the boss TRANSITION clock (arena DOMAIN_PULSE = 3.94):
-## knock-down, lines, blackout while red energy gathers and the camera pushes in, then the
+## knock-down, blackout while red energy gathers and the camera pushes in, then the
 ## shockwave rolls out with a flash while the room turns into the white AI room.
 ## Returns how dark the room should be.
 func _domain(delta: float) -> float:
@@ -713,7 +713,7 @@ func _domain(delta: float) -> float:
 	motes.emitting = t > 2.55 and t < pulse - 0.1
 	boss_red = maxf(boss_red, gather)
 	danger = maxf(danger, gather * 0.6)
-	# Push in on the teacher in whole zoom steps for the lines and the gathering, cut back at the wave.
+	# Push in on the teacher in whole zoom steps for the gathering, cut back at the wave.
 	if t >= pulse:
 		stage.cine = Vector3.ZERO
 	elif real >= 1.82:

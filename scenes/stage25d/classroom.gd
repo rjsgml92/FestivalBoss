@@ -369,8 +369,12 @@ static func _side(root: Node3D, refs: Dictionary, side: int) -> void:
 	var pole := mat(Color("1c1f2a"))
 	var keys := mat(Color("2a2f3c"), 0.5)
 	var columns := [9.45, 12.4]
+	if side < 0:
+		_door(root, wall_x)
 	for col in columns.size():
 		for row in 5:
+			if side < 0 and col == 1 and row in [1, 2]:
+				continue # the way in
 			var cx: float = side * columns[col]
 			var z := px(0, 350.0 + row * 195.0).z
 			box(root, Vector3(2.3, 0.06, 0.78), Vector3(cx, 0.74, z), desk_top)
@@ -402,6 +406,19 @@ static func _side(root: Node3D, refs: Dictionary, side: int) -> void:
 				var lamp := omni(root, Vector3(lx, 0.95, z + 0.2), Color("ffb36b"), 2.4, 3.8)
 				lamp.shadow_enabled = true
 				refs["lamps"] = refs.get("lamps", []) + [lamp]
+
+## The double door from the corridor (hall.gd), its far leaf open into the room.
+static func _door(root: Node3D, wall_x: float) -> void:
+	var far := px(0, BACK_Y).z + 3.3
+	var near := far + 2.4
+	var frame := mat(Color("8296dc"), 0.6)
+	var x := wall_x + 0.2
+	for z: float in [far - 0.17, near + 0.17]:
+		box(root, Vector3(0.24, 2.74, 0.34), Vector3(x, 1.37, z), frame)
+	box(root, Vector3(0.24, 0.34, near - far), Vector3(x, 2.57, (near + far) * 0.5), frame)
+	box(root, Vector3(1.15, 2.2, 0.07), Vector3(x + 0.7, 1.1, far + 0.05), mat(Color("e0cda0")))
+	box(root, Vector3(0.7, 0.82, 0.02), Vector3(x + 0.7, 1.36, far + 0.1), mat(Color("24344e"), 0.3))
+	box(root, Vector3(0.1, 0.1, 0.06), Vector3(x + 1.18, 0.82, far + 0.12), mat(Color("f0f4fa"), 0.4))
 
 static func _dust(root: Node3D) -> void:
 	var p := GPUParticles3D.new()

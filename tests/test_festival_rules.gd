@@ -47,7 +47,7 @@ func _process(_delta: float) -> bool:
 	wild()
 	heavy_parry()
 	last_blow()
-	story()
+	opening()
 	flashes()
 	buses()
 	play_log()
@@ -219,7 +219,7 @@ func endings() -> void:
 	check(game.stage._ai_reveal() == 0.0, "the night lab is back")
 	game.advance_ending()
 	step(30)
-	check(game.ending_stamped() and game.ending_left > 0.0 and boss.cinematic_pose == 0, "skipping the lines still lands the stamp")
+	check(game.ending_stamped() and game.ending_left > 0.0 and boss.cinematic_pose == 0, "skipping on still lands the stamp")
 	game.advance_ending()
 	check(game.ending_left == 0.0, "then the results")
 	game.reset_round()
@@ -232,7 +232,7 @@ func endings() -> void:
 	while game.ending_left > 0.0 and ticks < 1200:
 		step(1)
 		ticks += 1
-	check(ticks > 740 and ticks < 860, "nobody pressing: the ending still finishes")
+	check(ticks > 500 and ticks < 620, "nobody pressing: the ending still finishes")
 
 func resume() -> void:
 	game.reset_round()
@@ -438,17 +438,11 @@ func demo() -> void:
 	game._input(key)
 	check(game.demo == null and game.session.state == GameSession.State.READY, "any key returns to the title")
 
-func story() -> void:
+func opening() -> void:
 	game.reset_round(true)
 	game.start_requested = true
 	step(2)
 	check(game.intro_left > 0.0 and game.session.remaining_time == 180.0, "the teacher's entrance comes first")
-	for lines: Array in [Story.WAY.map(func(l: Array): return l[1]), Story.ENTRANCE.map(func(l: Array): return l[2]), Story.VICTORY.map(func(l: Array): return l[1]), Story.BARKS.values(), Story.DOMAIN, [Story.DEFEAT]]:
-		for words: String in lines:
-			check(words.length() <= 24, "short enough to read on the move: " + words)
-	for i in Story.VICTORY.size():
-		var till: float = Story.VICTORY[i + 1][0] if i + 1 < Story.VICTORY.size() else Finale.STAMP - 0.2
-		check(till - float(Story.VICTORY[i][0]) >= 1.79, "time to read the ending, line %d" % i)
 	game.session.finish_defeat()
 	game.ending_left = 0.0
 	game.start_requested = true

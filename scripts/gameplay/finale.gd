@@ -1,15 +1,15 @@
 class_name Finale
 extends RefCounted
 ## The last blow, on the arena's ending clock: everything stops, the student lands the final
-## cut by hand, the AI room shatters back into the quiet lab, the teacher speaks, the stamp.
+## cut by hand, the AI room shatters back into the quiet lab, the teacher gets up, the stamp.
 const ASK := 0.5          # the clock waits here for the final press
 const ASK_LIMIT := 1.2    # and goes on alone after this long
 const DASH := 0.10
 const SHATTER := 1.55
 const HOME := 3.3         # the night lab is back
 const RISE := 3.9         # the teacher gets up
-const STAMP := 9.4
-const END := 11.4         # the stamp is looked at before the results come
+const STAMP := 5.475      # two bars into the ending song
+const END := 7.4          # the stamp is looked at before the results come
 const PAST := 175.0       # how far beyond the teacher the cut ends
 const INK := Color("100d21")
 const CREAM := Color("fff2dc")
@@ -70,7 +70,7 @@ static func world(c: CanvasItem, age: float, wait: float, from: Vector2, to: Vec
 			var s := 6.0 + 10.0 * _hash(i, 9)
 			c.draw_rect(Rect2(p.snapped(Vector2(4, 4)), Vector2(s, s)), Color(MINT if i % 3 else CREAM, sin(PI * v) * 0.85))
 
-## Screen layer: letterbox, the prompt, the breaking picture, the lines.
+## Screen layer: letterbox, the prompt, the breaking picture.
 static func screen(c: CanvasItem, age: float, wait: float, at: Vector2) -> void:
 	var bar := 96.0 * smoothstep(0.0, 0.35, age + wait) * (1.0 - smoothstep(STAMP - 0.4, STAMP, age))
 	c.draw_rect(Rect2(0, 0, 1920, bar), Color("05050c"))
@@ -81,14 +81,6 @@ static func screen(c: CanvasItem, age: float, wait: float, at: Vector2) -> void:
 		_cracks(c, at, smoothstep(0.95, SHATTER - 0.05, age))
 	elif age >= SHATTER and age < SHATTER + 1.5:
 		_shards(c, at, age - SHATTER)
-	if age >= 2.9 and age < STAMP - 0.2:
-		var a := smoothstep(2.9, 3.1, age) * (1.0 - smoothstep(STAMP - 0.6, STAMP - 0.2, age))
-		var shown := mini(Story.CONSOLE.length(), int((age - 2.9) / 0.03))
-		Cine.line_text(c, Vector2(110, 62), Story.CONSOLE.substr(0, shown), 34, Color(MINT, a))
-	for i in Story.VICTORY.size():
-		var from: float = Story.VICTORY[i][0]
-		var to: float = Story.VICTORY[i + 1][0] if i + 1 < Story.VICTORY.size() else STAMP - 0.2
-		Cine.say(c, age, from, to - 0.1, Story.VICTORY[i][1])
 	if age > SHATTER + 1.0 and age < STAMP - 0.3:
 		Cine.line_text(c, Vector2(1650, 1048), "Enter  건너뛰기", 24, Color(CREAM, 0.55))
 
@@ -101,7 +93,7 @@ static func _prompt(c: CanvasItem, wait: float, at: Vector2) -> void:
 	c.draw_rect(Rect2(480, y - 74, 960, 5), MINT)
 	c.draw_set_transform(Vector2(960, y), 0.0, Vector2(pop, pop))
 	var font := Cine.FONT
-	var words := Pad.words("좌클릭  ·  마지막 버그를 베어라")
+	var words := Pad.words("좌클릭  ·  마지막 일격!")
 	var w := font.get_string_size(words, HORIZONTAL_ALIGNMENT_LEFT, -1, 46).x
 	c.draw_string(font, Vector2(-w * 0.5, 0), words, HORIZONTAL_ALIGNMENT_LEFT, -1, 46, CREAM)
 	c.draw_set_transform(Vector2.ZERO)

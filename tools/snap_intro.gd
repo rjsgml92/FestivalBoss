@@ -16,7 +16,7 @@ func run() -> void:
 	root.size = Vector2i(1280, 720)
 	await process_frame
 	game.start_requested = true
-	var marks := [0.3, 1.0, 1.7, 2.9, 4.0, 5.25, 5.9, 7.2, 7.7]
+	var marks := [0.3, 1.0, 1.7, 2.45, 3.2, 4.0, 4.5, 4.9]
 	var k := 0
 	var guard := 0
 	while k < marks.size() and guard < 2000:

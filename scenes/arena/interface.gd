@@ -134,10 +134,9 @@ func _draw_screen() -> void:
 		if game.ending_left > 0.0:
 			_ending()
 		if game.intro_left > 0.0:
-			game.Cinematic.held_code(self, _screen(boss.position + boss.rig.grip(true)), game.INTRO_DURATION - game.intro_left)
 			game.Cinematic.intro(self,game.INTRO_DURATION-game.intro_left,game.INTRO_DURATION)
 		elif boss.state == BossController.State.TRANSITION:
-			game.Cinematic.domain(self,boss.TRANSITION_TIME-boss.state_timer,boss.domain_beat(),game.DOMAIN_PULSE)
+			game.Cinematic.domain(self,boss.domain_beat(),game.DOMAIN_PULSE)
 
 ## Wild mode on the title: flames up the right side and a slanted brand across the corner.
 func _wild_title() -> void:
@@ -235,7 +234,6 @@ func _combat() -> void:
 	_adrenaline_shout()
 	_player_hint()
 	_heal_popup()
-	_bark()
 	if game.fix_prompt and boss.state == BossController.State.FIX:
 		var at := _screen(boss.fix_position)
 		var label_x := clampf(at.x,180,1740)
@@ -250,19 +248,6 @@ func _combat() -> void:
 ## Screen position of a world point (the 2.5D view shows the fight at a zoom).
 func _screen(p: Vector2) -> Vector2:
 	return game.stage.world_to_screen(p) if game.stage else p
-
-## The teacher talking during the fight: a small strip under the health bar, out of the way.
-func _bark() -> void:
-	if game.bark_left <= 0.0:
-		return
-	var age: float = Story.BARK_TIME - game.bark_left
-	var a := smoothstep(0.0, 0.1, age) * smoothstep(0.0, 0.25, game.bark_left)
-	var shown: String = game.bark.substr(0, int(age / 0.03) + 1)
-	var w := FONT.get_string_size(game.bark, HORIZONTAL_ALIGNMENT_LEFT, -1, 30).x
-	_box(20, 92, w + 116, 64, Color(NIGHT, 0.92 * a))
-	_box(20, 92, 5, 64, Color(ROSE, a))
-	draw_texture_rect_region(PORTRAIT, Rect2(33, 97, 54, 54), Rect2(304,121,407,407), Color(1, 1, 1, a))
-	_txt(104, 135, shown, 30, Color(PALE, a))
 
 ## Big "+12" over the student's head, popping up and rising, in screen space so it stays crisp.
 func _heal_popup() -> void:
@@ -447,8 +432,6 @@ func _progress_bar() -> void:
 ## The exam stamp slams down on the frozen fight; the results follow.
 func _ending() -> void:
 	var win := session.state == GameSession.State.VICTORY
-	if not win:
-		game.Cinematic.say(self, game.ending_age, 0.15, 9.0, Story.DEFEAT, 690.0)
 	if not game.ending_stamped():
 		return
 	var age: float = game.ending_age - (game.WIN_STAMP if win else game.LOSS_STAMP)
@@ -489,16 +472,6 @@ func _results() -> void:
 			_txt(960, 465, "이어하기 %d회" % game.continues, 28, GOLD, true)
 		elif place > 0 and not game.dev_used:
 			_txt(960, 465, "오늘 %d위  /  %d명 통과" % [place, game.ranking.size()], 28, GOLD, true)
-		var grade := "이번 시험은 여기까지. 잘했다."
-		if game.fixes > 0:
-			grade = "거기서 오류를 찾아냈구나. 잘했다."
-		var portrait_y := 632.0+10.0*(1.0-smoothstep(0,0.28,result_elapsed))
-		_box(515,portrait_y-7,56,56,PLUM)
-		draw_texture_rect_region(PORTRAIT,Rect2(518,portrait_y-4,50,50),Rect2(304,121,407,407))
-		var glint := sin(PI*clampf((result_elapsed-0.16)/0.29,0,1))
-		if glint>0.06:
-			draw_line(Vector2(555,portrait_y+15),Vector2(562,portrait_y+9),Color(PALE,glint),3)
-		_txt(594,667,grade,31,PALE)
 	if not win:
 		var tip: String = PATTERNS.get(game.last_pattern, ["","가까이서 보스 조준 + 좌클릭 유지"])[1]
 		if seconds == 0:
