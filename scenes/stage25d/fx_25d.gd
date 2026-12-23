@@ -553,8 +553,8 @@ func _on_melee_impact(world_pos: Vector2, kind: StringName) -> void:
 		&"leap_wave", &"leap_wave_final":
 			var is_final := kind == &"leap_wave_final"
 			kick(1.6 if is_final else 1.2)
-			# Three waves in a second: only the last one lights the whole picture.
-			if is_final or boss.melee == null or boss.melee.waves == 1:
+			# Three waves in a second (wild mode): only the last one lights the whole picture.
+			if is_final or boss.melee == null:
 				screen_flash(0.20)
 			light(stage.to_3d(world_pos, 0.6), GOLD if is_final else RED, 10.0 if is_final else 8.0, 7.0, 0.38)
 			burst(stage.to_3d(world_pos, 0.3), GOLD if is_final else HOT, true, Vector3.UP, 140.0)

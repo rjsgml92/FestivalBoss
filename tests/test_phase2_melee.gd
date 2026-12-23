@@ -125,12 +125,12 @@ func run() -> void:
 	game.set_mode(1)
 	enter_p2()
 	var seen: Array[StringName] = []
-	for _k in 7:
+	for _k in 6:
 		boss._begin_next_pattern()
 		seen.append(boss.current_pattern.pattern_id)
 	for id: StringName in [&"glasses_beam", &"code_transmission", &"error_zone", &"red_compile", &"mic_shockwave"]:
 		verify(not seen.has(id), "not in the festival AI room: " + id)
-	for id: StringName in [&"matrix_cross", &"data_drop", &"red_shift", &"combo_slash", &"shadow_step", &"afterimage_rend", &"leap_slam"]:
+	for id: StringName in [&"matrix_cross", &"data_drop", &"red_shift", &"combo_slash", &"shadow_step", &"leap_slam"]:
 		verify(seen.has(id), "in the festival AI room: " + id)
 	player.global_position = Vector2(960, 660)
 	boss.force_pattern_for_test(&"shadow_step")
@@ -144,7 +144,14 @@ func run() -> void:
 	step(20)
 	verify(boss.melee.finish == risen, "the marked spot does not move")
 	boss.force_pattern_for_test(&"leap_slam")
-	verify(boss.melee.waves == 1, "one leap wave in the festival")
+	verify(not seen.has(&"afterimage_rend"), "the second golden dash is wild mode only")
+	verify(boss.melee.get_cross_dirs().is_empty(), "no cross under the festival leap")
+	player.rise_grace = 0.0
+	player.hp = 100
+	boss._activate_current_pattern()
+	player.global_position = boss.melee.finish + Vector2(320, 0)
+	step(40)
+	verify(player.hp == 100 and boss.state == BossController.State.STUNNED, "beside the circle is safe, then the teacher is open")
 	game.set_mode(3)
 
 	# 3. Pattern #6: shadow_step — 2s stationary glitch -> 1.5s completely invisible -> huge 430px ambush behind player

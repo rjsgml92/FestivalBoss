@@ -57,7 +57,7 @@ signal attack_sound(cue: StringName)
 const CROSS := preload("res://resources/patterns/matrix_cross.tres")
 const DROP := preload("res://resources/patterns/data_drop.tres")
 ## The AI room shares no attack with the night lab.
-const PHASE_TWO: Array[BossPatternData] = [CROSS, COMBO_SLASH, RUSH, LEAP_SLAM, DROP, SHADOW_STEP, AFTERIMAGE_REND]
+const PHASE_TWO: Array[BossPatternData] = [CROSS, COMBO_SLASH, RUSH, LEAP_SLAM, DROP, SHADOW_STEP]
 ## The wild mode: blades only.
 const PHASE_TWO_MELEE: Array[BossPatternData] = [RUSH, COMBO_SLASH, SHADOW_STEP, AFTERIMAGE_REND, LEAP_SLAM]
 var melee_only := false
@@ -555,7 +555,7 @@ func _start_pattern(chosen: BossPatternData) -> void:
 			melee = Phase2Melee.make_rend(global_position, target_player.global_position, current_pattern.radius)
 		&"leap_slam":
 			melee = Phase2Melee.make_leap(global_position, target_player.global_position, current_pattern.radius, (leap_cross_toggle % 2) == 1)
-			melee.waves = 3 if melee_only else 1
+			melee.waves = 3 if melee_only else 0
 			melee.lock = 0.90 if melee_only else 0.78
 			leap_cross_toggle += 1
 		&"glasses_beam":
@@ -677,8 +677,8 @@ func active_time() -> float:
 			&"glasses_beam": return AI_BEAM_SWEEP * 2.0 + AI_BEAM_GAP
 			&"red_shift": return current_pattern.active_duration / AI_RUSH_TEMPO
 			&"leap_slam":
-				if melee != null and melee.waves == 1:
-					return Phase2Melee.LEAP_WAVE_1_END + 0.04
+				if melee != null and melee.waves == 0:
+					return Phase2Melee.LEAP_LAND_TIME + 0.42
 	return current_pattern.active_duration
 
 func _aim_rush() -> void:

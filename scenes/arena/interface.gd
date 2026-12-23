@@ -459,6 +459,8 @@ func _instruction() -> void:
 		color = MINT if id == &"" else (GOLD if boss.PARRYABLE.has(id) else ROSE)
 		if id == &"shadow_step" and boss.melee != null and not boss.melee.marked() and boss.melee.stage == 0:
 			hint = "빨간 그림자를 보세요"
+		elif id == &"leap_slam" and boss.melee != null and boss.melee.waves == 0:
+			hint = "빨간 원 밖으로 대시"
 		elif boss.phase == 2 and id == &"data_drop":
 			hint = "1차  ·  다음 원도 피하세요" if boss.drop_waves_left > 0 else "2차  ·  새 원 밖으로 이동"
 		elif id == &"red_compile" and boss.compile_cleared_screen():

@@ -61,7 +61,7 @@ var finish: Vector2 = Vector2.ZERO
 var origin: Vector2 = Vector2.ZERO
 var facing: Vector2 = Vector2.DOWN
 var stage: int = 0
-## Ground waves after the leap.
+## Ground waves after the leap; 0 leaves only the landing circle.
 var waves := 3
 ## The ambush: how long before coming out the spot is fixed and marked with "!".
 var lead := 0.30
@@ -353,7 +353,7 @@ func advance_active(new_age: float, boss_pos: Vector2, player_pos: Vector2, play
 					result["hit"] = true
 					result["action_offset"] = 0
 				# Wave 1 (팡!): fixed + cross
-				if age >= LEAP_WAVE_1_START and age < LEAP_WAVE_2_START:
+				if waves > 0 and age >= LEAP_WAVE_1_START and age < LEAP_WAVE_2_START:
 					stage = 3
 					active_wave_index = 1
 					if fire_once(&"leap_wave_1"):
@@ -437,6 +437,8 @@ func get_cross_dirs_for_wave(_wave_idx: int) -> Array[Vector2]:
 	]
 
 func get_cross_dirs() -> Array[Vector2]:
+	if waves == 0:
+		return []
 	return get_cross_dirs_for_wave(1)
 
 static func arc_polygon(center: Vector2, dir: Vector2, r: float, half_arc: float) -> PackedVector2Array:
