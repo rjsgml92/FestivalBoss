@@ -70,7 +70,10 @@ func run() -> void:
 	await scene_changed
 	game = current_scene
 	game.pause_on_focus_loss = false
-	game.set_mode(3 if OS.get_cmdline_user_args().has("--wild") else 2)
+	if OS.get_cmdline_user_args().has("--wild"):
+		game.set_mode(2)
+	else:
+		preload("res://tests/plain_rules.gd").on(game)
 	if OS.get_cmdline_user_args().has("--calm"):
 		game.hud.menu.calm = true
 		game.refresh_comfort()

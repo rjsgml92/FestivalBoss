@@ -68,7 +68,7 @@ func _process(_delta: float) -> bool:
 	ran = true
 	boss = game.boss
 	player = game.player
-	game.set_mode(2)
+	preload("res://tests/plain_rules.gd").on(game)
 	rng.seed = 7
 	for id: StringName in [&"glasses_beam", &"code_transmission", &"red_compile", &"error_zone", &"mic_shockwave", &"matrix_cross", &"red_shift", &"data_drop"]:
 		var tries_needed := []

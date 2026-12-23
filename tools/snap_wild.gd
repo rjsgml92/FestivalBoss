@@ -8,7 +8,7 @@ func run() -> void:
 	game.pause_on_focus_loss = false
 	root.mode = Window.MODE_WINDOWED
 	root.size = Vector2i(1920, 1080)
-	game.set_mode(3)
+	game.set_mode(2)
 	await frames(40)
 	await snap("wild-0")
 	game.reset_round()

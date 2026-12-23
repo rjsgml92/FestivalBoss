@@ -56,7 +56,12 @@ func play() -> void:
 	change_scene_to_file("res://arena.tscn")
 	await scene_changed
 	game = current_scene
-	game.set_mode(3 if wild else (1 if OS.get_cmdline_user_args().has("--festival") else 2))
+	if wild:
+		game.set_mode(2)
+	elif OS.get_cmdline_user_args().has("--festival"):
+		game.set_mode(1)
+	else:
+		preload("res://tests/plain_rules.gd").on(game)
 	var pilot := Autopilot.new(game)
 	game.pause_on_focus_loss = false
 	boss = game.boss
@@ -74,8 +79,6 @@ func play() -> void:
 		await tick()
 	var saw_transition := false
 	var saw_rush := false
-	var saw_exam := false
-	var exam_time := 0.0
 	var missed := -1
 	var escape := Vector2.ZERO
 	for i in 10860:
@@ -96,14 +99,7 @@ func play() -> void:
 		var dodge := false
 		if boss.state==BossController.State.TRANSITION:
 			saw_transition = true
-		if boss.exam != null and i % 60 == 0:
-			print("  exam beat ",snappedf(boss.exam.beat,0.1)," boss=",boss.hp," gap=",roundi(player.position.distance_to(boss.position)))
-		if game.storm_age > exam_time:
-			exam_time = game.storm_age
-		if boss.exam != null:
-			goal = boss.exam.refuge(player.position, boss.position)
-			saw_exam = true
-		elif defending:
+		if defending:
 			match id:
 				&"red_shift":
 					saw_rush = true
@@ -186,9 +182,7 @@ func play() -> void:
 	check(saw_rush,"faced moving boss")
 	check(not skip_last or missed >= 0,"deliberately passed one late key")
 	check(saw_transition,"entered AI room by attacking")
-	check(not saw_exam,"no last question in this edition")
 	check(game.parries>0,"right mouse reflected code")
-	print("last question took ",snappedf(exam_time,0.1)," s")
 	print("FIX collected=",game.fixes)
 	check(game.fixes>0,"walked to an actual key")
 	check(game.session.state==GameSession.State.VICTORY,"won with mapped inputs")

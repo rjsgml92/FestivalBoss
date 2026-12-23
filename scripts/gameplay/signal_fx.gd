@@ -149,7 +149,7 @@ static func _tile(c: CanvasItem, rect: Rect2, t: float, live: bool) -> void:
 
 static func upper(c: CanvasItem,b: BossController) -> void:
 	if b.state == BossController.State.FIX:
-		Surge.key(c, b.fix_position, b.FIX_RADIUS, b.get_state_progress(), b.final_fix(), b.anim_time)
+		Surge.key(c, b.fix_position, b.FIX_RADIUS, b.get_state_progress(), b.anim_time)
 		return
 	if b.current_pattern == null or b.state not in [BossController.State.TELEGRAPH,BossController.State.ACTIVE]:
 		return
@@ -486,24 +486,6 @@ static func beam_residue(c: CanvasItem, layers: Array[Dictionary]) -> void:
 				var p := source+axis*(195+i*330)-Vector2(0,(0.48-trace.life)*97)
 				c.draw_circle(p,9+(0.48-trace.life)*13,Color("78677b",life*0.11),10)
 
-static func room_permission(c: CanvasItem,time: float) -> void:
-	var elapsed := 1.45-time
-	for i in 8:
-		var intensity := smoothstep(i*0.052,i*0.052+0.12,elapsed) * smoothstep(0.0,0.40,time)
-		var x := 50.0 if i%2==0 else 1865.0
-		var p := Vector2(x,278+int(i/2)*171)
-		c.draw_circle(p,84,Color(MINT,0.12*intensity),20)
-		c.draw_circle(p,50,Color(MINT,0.24*intensity),20)
-		c.draw_rect(Rect2(p-Vector2(26,14),Vector2(52,28)),Color(MINT,intensity))
-
-static func authority_packets(c: CanvasItem,boss: BossController) -> void:
-	for packet in boss.code_projectiles:
-		var pos: Vector2 = packet.pos
-		var tint := MINT if packet.reflected else GOLD
-		var angle := boss.anim_time*8.0
-		for i in 4:
-			var d := Vector2.from_angle(angle+i*PI*0.5)
-			c.draw_line(pos+d*42,pos+d*56,Color(tint,0.81),4)
 static func monitor_warning(c: CanvasItem,t: float,live: bool) -> void:
 	for i in 8:
 		var light := smoothstep(i*0.095,i*0.095+0.22,t) if not live else 1.0-0.54*t

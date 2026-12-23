@@ -2,12 +2,11 @@ class_name Surge
 extends RefCounted
 ## Everything the FIX key does to the picture: the light it stands in, and the light that runs
 ## from it along the floor and erupts under the teacher. Light and flame only: no rings,
-## diamonds or stars. The key after the last question burns white.
+## diamonds or stars.
 const INK := Color("092533")
 const DEEP := Color("0b7f7a")
 const MINT := Color("60ffe3")
 const WHITE := Color("f6fffb")
-## Blue enough for the dusk of the storm to leave it alone (grade.gdshader spares saturation).
 const COOL := Color("4f9dff")
 const FONT := preload("res://assets/fonts/Galmuri11-Bold.ttf")
 
@@ -61,36 +60,24 @@ static func tongue(c: CanvasItem, foot: Vector2, wide: float, tall: float, tone:
 		left.append_array(right)
 		c.draw_colored_polygon(left, Color(layer[2], alpha * float(layer[3])))
 
-static func key(c: CanvasItem, p: Vector2, r: float, t: float, last: bool, time: float) -> void:
-	var tone := WHITE if last else MINT
+static func key(c: CanvasItem, p: Vector2, r: float, t: float, time: float) -> void:
 	var beat := 0.85 + 0.15 * sin(time * 5.0)
-	if last:
-		pool(c, p, r * 3.0, COOL, 1.6 * beat)
-		pool(c, p, r * 1.7, WHITE, 2.4 * beat)
-		shaft(c, p, r * 3.4, 700.0, COOL, 1.5 * beat)
-		shaft(c, p, r * 1.7, 900.0, WHITE, 2.6)
-		for i in 9:
-			# White fire standing in a crown around it.
-			var a := i * TAU / 9.0 + 0.3
-			var lick := 0.75 + 0.25 * sin(time * 7.0 + i * 2.1)
-			tongue(c, p + Vector2(cos(a) * r * 1.25, sin(a) * r * 0.7), 46.0, 190.0 * lick, COOL, 1.0, cos(a) * 0.8 + 0.3 * sin(time * 4.0 + i))
-	else:
-		pool(c, p, r * 1.5, MINT, 0.8 * beat)
-		shaft(c, p, r * 1.7, 300.0, MINT, 0.75 * beat)
-		aura(c, p, r * 0.95, 90.0, DEEP, time, 0.7, 9)
+	pool(c, p, r * 1.5, MINT, 0.8 * beat)
+	shaft(c, p, r * 1.7, 300.0, MINT, 0.75 * beat)
+	aura(c, p, r * 0.95, 90.0, DEEP, time, 0.7, 9)
 	# How long it stays, as an arc on the floor.
 	c.draw_arc(p, r, 0, TAU, 40, INK, 12)
-	c.draw_arc(p, r, -PI / 2, TAU * (1.0 - t) - PI / 2, 48, tone, 7)
+	c.draw_arc(p, r, -PI / 2, TAU * (1.0 - t) - PI / 2, 48, MINT, 7)
 	var at := (p + Vector2(0, -26 + 7 * sin(time * 5.0))).round()
 	var face := Rect2(at - Vector2(49, 30), Vector2(98, 60))
 	c.draw_rect(face.grow(7), INK)
-	c.draw_rect(face, Color("8fb7d6") if last else Color("0aa88d"))
-	c.draw_rect(face.grow_individual(0, 0, 0, -9), tone)
+	c.draw_rect(face, Color("0aa88d"))
+	c.draw_rect(face.grow_individual(0, 0, 0, -9), MINT)
 	c.draw_string(FONT, at + Vector2(-36, 9), "FIX", HORIZONTAL_ALIGNMENT_LEFT, -1, 36, INK)
 	for side: int in [-1, 1]:
 		var tip := at - Vector2(0, 51)
 		c.draw_line(tip, tip + Vector2(side * 21, -18), INK, 17)
-		c.draw_line(tip, tip + Vector2(side * 21, -18), tone, 9)
+		c.draw_line(tip, tip + Vector2(side * 21, -18), MINT, 9)
 
 ## The light runs along the floor to the teacher, then the floor under them erupts.
 static func strike(c: CanvasItem, from: Vector2, to: Vector2, t: float, last: bool) -> void:

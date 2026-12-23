@@ -10,7 +10,7 @@ func run() -> void:
 	root.size = Vector2i(1920, 1080)
 	var n := 0
 	for id: StringName in [&"red_shift", &"mic_shockwave", &"red_compile"]:
-		game.set_mode(3 if n == 2 else 1)
+		game.set_mode(2 if n == 2 else 1)
 		game.reset_round()
 		if n != 2:
 			game.boss.resume_ai_room()

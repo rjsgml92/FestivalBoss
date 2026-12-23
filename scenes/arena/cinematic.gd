@@ -2,7 +2,6 @@ extends RefCounted
 ## Replace the portrait paths here when the new art is available.
 const TEACHER := preload("res://assets/sprites/instructor_portrait.png")
 const DOMAIN_TEACHER := TEACHER
-const STUDENT := preload("res://assets/sprites/duelist.png")
 const FONT := preload("res://assets/fonts/Galmuri11-Bold.ttf")
 const INK := Color("100d21")
 const RED := Color("ff365b")
@@ -15,35 +14,6 @@ static func line_text(c: CanvasItem, at: Vector2, words: String, size: int, colo
 	words = Pad.words(words)
 	c.draw_string_outline(FONT,at,words,HORIZONTAL_ALIGNMENT_LEFT,-1,size,10,INK)
 	c.draw_string(FONT,at,words,HORIZONTAL_ALIGNMENT_LEFT,-1,size,color)
-
-static func bars(c: CanvasItem, strength: float, now: float, tone: Color) -> void:
-	for i in 37:
-		var row := fposmod(i*69.0 + 15.0 * floor(now*24.0),1080.0)
-		var x := fposmod(i*383.0 + now*(450 + i*64),2120.0)-190.0
-		var width := 45.0 + (i*127)%299
-		c.draw_rect(Rect2(x,row,width,3+(i%4)*3),Color(tone,strength*(0.22+(i%3)*0.21)))
-
-static func portrait_panel(c: CanvasItem, portrait: Texture2D, progress: float, now: float, title: String, subtitle: String, dual: bool) -> void:
-	var visible := smoothstep(0,0.18,progress)*(1.0-smoothstep(0.80,1.0,progress))
-	var slide := (1.0-visible)*1020
-	c.draw_rect(Rect2(0,0,1920,1080),Color(INK,visible*0.82))
-	var panel := PackedVector2Array([Vector2(747+slide,196),Vector2(1920+slide,96),Vector2(1920+slide,926),Vector2(479+slide,974)])
-	c.draw_colored_polygon(panel,Color("48152f"))
-	c.draw_polyline(panel,RED,10)
-	for i in 23:
-		var y := 216.0+i*29.0
-		var shift := fposmod(i*147.0+now*1130,480)
-		c.draw_line(Vector2(952-shift+slide,y),Vector2(1950+slide,y-63),Color(RED,visible*(0.13+0.14*(i%3))),4+(i%3)*5)
-	var portrait_box := Rect2(1022+slide,48,878,878)
-	c.draw_texture_rect(portrait,Rect2(portrait_box.position+Vector2(16,4),portrait_box.size),false,Color(RED,visible*0.67))
-	c.draw_texture_rect(portrait,portrait_box,false,Color(Color.WHITE,visible))
-	if dual:
-		var student_box := Rect2(90-slide,355,470,470)
-		c.draw_texture_rect_region(STUDENT,student_box,Rect2(0,0,48,48),Color(Color.WHITE,visible))
-	bars(c,visible*(0.23+0.20*pow(absf(sin(now*7.5)),12)),now,CREAM)
-	if visible > 0.48:
-		line_text(c,Vector2(155,261) if dual else Vector2(138,458),subtitle,32,MINT if dual else RED)
-		line_text(c,Vector2(142,345) if dual else Vector2(131,563),title,62 if dual else 86,CREAM)
 
 ## Opening: letterbox, two typed lines from the teacher, then a slammed title card.
 ## The 3D camera and room power-on run on the same clock (stage_25d.gd).

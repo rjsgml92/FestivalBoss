@@ -30,7 +30,7 @@ func run() -> void:
 	game = current_scene
 	game.pause_on_focus_loss = false
 	if OS.get_cmdline_user_args().has("--wild"):
-		game.set_mode(3)
+		game.set_mode(2)
 	root.mode = Window.MODE_WINDOWED
 	root.size = Vector2i(1920, 1080)
 	print("renderer=%s gpu=%s cpu=%s screen=%.0f Hz audio=%s" % [RenderingServer.get_current_rendering_method(), RenderingServer.get_video_adapter_name(), OS.get_processor_name(), DisplayServer.screen_get_refresh_rate(), AudioServer.get_driver_name()])

@@ -7,7 +7,6 @@ const Classroom := preload("res://scenes/stage25d/classroom.gd")
 const OVERLAY_SHADER := preload("res://scenes/stage25d/overlay.gdshader")
 const ACTOR_SHADER := preload("res://scenes/stage25d/actor.gdshader")
 
-const WORLD_SIZE := Vector2(1920.0, 1080.0)
 const View := preload("res://scenes/stage25d/view_25d.gd")
 const S := View.S
 const DEPTH := View.DEPTH
@@ -80,10 +79,6 @@ static func to_3d(p: Vector2, height: float = 0.0) -> Vector3:
 ## Screen position (1920x1080 canvas) of a world point under the current framing.
 func world_to_screen(p: Vector2) -> Vector2:
 	return SCREEN * 0.5 + (p - cam_focus) * cam_scale
-
-## Render-space direction for a room-space direction, e.g. "up" for particles.
-static func dir_3d(v: Vector3) -> Vector3:
-	return (SHEAR * v).normalized()
 
 func setup(owner_arena: Node2D) -> void:
 	arena = owner_arena

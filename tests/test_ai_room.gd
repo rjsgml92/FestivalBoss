@@ -50,7 +50,7 @@ func run() -> void:
 	change_scene_to_file("res://arena.tscn")
 	await scene_changed
 	game = current_scene
-	game.set_mode(2)
+	preload("res://tests/plain_rules.gd").on(game)
 	boss = game.boss
 	player = game.player
 	step(360)
@@ -84,7 +84,7 @@ func run() -> void:
 		game.reset_round()
 		verify(player.hp==100 and boss.hp==boss.MAX_HP and boss.phase==1 and game.session.remaining_time==180,"reset health, phase and time")
 		verify(game.parries==0 and game.hits==0 and game.impact_rings.is_empty() and player.afterimages.is_empty() and player.hit_action_ids.is_empty() and boss.hit_action_ids.is_empty(),"reset actions")
-		verify(not boss.has_active_code_projectiles() and boss.error_zones.is_empty() and boss.drop_points.is_empty() and boss.cross_lanes.is_empty(),"reset hazards")
+		verify(boss.code_projectiles.is_empty() and boss.error_zones.is_empty() and boss.drop_points.is_empty() and boss.cross_lanes.is_empty(),"reset hazards")
 		boss.force_pattern_for_test(&"error_zone")
 		boss.apply_damage(boss.PHASE_THRESHOLD,1)
 		verify(boss.error_zones.is_empty() and boss.error_zones_remaining==0,"transition clears staggered attacks")

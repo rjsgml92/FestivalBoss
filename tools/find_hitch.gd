@@ -14,7 +14,7 @@ func run() -> void:
 	root.mode = Window.MODE_WINDOWED
 	root.size = Vector2i(1920, 1080)
 	if OS.get_cmdline_user_args().has("--wild"):
-		game.set_mode(3)
+		game.set_mode(2)
 	for i in 60:
 		await process_frame
 	game.reset_round()

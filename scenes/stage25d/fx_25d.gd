@@ -36,8 +36,6 @@ var beam_lights: Array[OmniLight3D] = []
 var eye_light: OmniLight3D
 var hand_light: OmniLight3D
 var boss_fade := 1.0
-var call_framed := false
-var storm_tone := 0.0
 var wall_hit: GPUParticles3D
 var motes: GPUParticles3D
 const FLASH_BUDGET := 3
@@ -334,56 +332,6 @@ func heavy_strike(dir: Vector2) -> void:
 	for i in 3:
 		puff(stage.to_3d(boss.position + dir * (50.0 + i * 34.0), 0.1), 0.45 + 0.1 * i)
 
-## Lightning: the room jumps out of the dark around the place it hits.
-func thunder(at_floor: Vector2) -> void:
-	screen_flash(0.34)
-	light(stage.to_3d(at_floor, 0.8), Color("a9dcff"), 7.0, 9.0, 0.4)
-	burst(stage.to_3d(at_floor, 0.2), WHITE, true, Vector3.UP, 80.0)
-	kick(0.7)
-
-## A strike of the last question landing.
-func _exam_strike(kind: StringName) -> void:
-	kick(0.45 if kind in [&"bolt", &"chain"] else 0.8)
-	if boss.exam == null:
-		return
-	for m in boss.exam.marks:
-		if not m.fresh or m.kind != kind:
-			continue
-		for p: Vector2 in m.points:
-			light(stage.to_3d(p, 0.7), Color("a9dcff"), 5.0, 5.0, 0.35)
-			burst(stage.to_3d(p, 0.05), WHITE, true, Vector3.UP, 70.0)
-			puff(stage.to_3d(p, 0.1), 0.6)
-		for lane: Rect2 in m.lanes:
-			var q := lane.get_center()
-			light(stage.to_3d(q, 0.5), RED, 2.5, 4.0, 0.35)
-			burst(stage.to_3d(q, 0.05), HOT, false, Vector3.UP, 60.0)
-		for way: Vector2 in m.ways:
-			var q: Vector2 = m.from + way * minf(_beam_end(m.from, way), 520.0)
-			light(stage.to_3d(q, 0.4), RED, 2.5, 3.5, 0.3)
-			burst(stage.to_3d(q, 0.1), HOT, false, Vector3.UP, 60.0)
-
-## The storm's dusk stays for the white key and the last blow, and goes with the room.
-func _dusk() -> float:
-	if arena.storm_age >= 0.0:
-		return smoothstep(0.0, 0.55, arena.storm_age)
-	if boss.phase != 2 or not boss.final_fix():
-		return 0.0
-	var won: bool = arena.session.state == GameSession.State.VICTORY
-	return 1.0 if boss.state in [BossController.State.FIX, BossController.State.IDLE, BossController.State.STUNNED] or (won and arena.ending_age < Finale.SHATTER) else 0.0
-
-## The last question: the room goes red around the teacher.
-func last_stand() -> void:
-	screen_flash(0.3)
-	kick(1.2)
-	danger = 1.0
-	boss_red = 1.0
-	var pos := at(boss.get_body_center(), boss.position.y)
-	burst(pos, RED, true)
-	burst(pos, WHITE, true)
-	light(pos, RED, 14.0, 9.0, 1.2)
-	for i in 5:
-		puff(stage.to_3d(boss.position + Vector2.from_angle(i * TAU / 5.0) * 90.0, 0.1), 0.7)
-
 func _on_boss_state(new_state: int, _name: String, _hint: String) -> void:
 	var id := boss.current_pattern.pattern_id if boss.current_pattern else &""
 	if id == &"glasses_beam":
@@ -403,16 +351,6 @@ func _on_boss_state(new_state: int, _name: String, _hint: String) -> void:
 func _on_attack_cue(cue: StringName) -> void:
 	var foot := boss.position
 	match cue:
-		&"boss_exam_bolt": _exam_strike(&"bolt")
-		&"boss_exam_lanes": _exam_strike(&"lanes")
-		&"boss_exam_beam": _exam_strike(&"beam")
-		&"boss_exam_chain": _exam_strike(&"chain")
-		&"thunder":
-			if boss.exam != null:
-				for m in boss.exam.marks:
-					if m.fresh and m.kind == &"sky":
-						for p: Vector2 in m.points:
-							thunder(p)
 		&"boss_rush_plant":
 			puff(stage.to_3d(foot, 0.1), 0.8)
 			burst(stage.to_3d(foot, 0.05), Color(1, 0.4, 0.45), false, Vector3.UP, 70.0)
@@ -678,10 +616,6 @@ func _process(delta: float) -> void:
 	# The room goes dark under the crossing beams, so they are the brightest thing in it.
 	var crossing := not boss.cross_lanes.is_empty()
 	var target_dim := maxf(0.55 if charging or firing else (0.6 if crossing or not boss.drop_points.is_empty() else 0.0), domain_dim)
-	if boss.armored:
-		target_dim = maxf(target_dim, 0.66)
-		danger = maxf(danger, 0.75)
-		boss_red = maxf(boss_red, 0.6)
 	if finale_seen >= 0.0 and finale_seen < Finale.SHATTER:
 		target_dim = 0.8
 	dim = move_toward(dim, target_dim, delta * (3.0 if target_dim > dim else 1.2))
@@ -697,17 +631,7 @@ func _process(delta: float) -> void:
 			var q := origin + dir * t
 			b.position = stage.to_3d(q + Vector2(0, 30), 0.5)
 			b.light_energy = 2.6 * (0.95 + ripple * sin(stage.time * 47.0 + i * 1.7))
-	# Dusk falls bolt by bolt during the call and lifts when the storm is over.
-	storm_tone = move_toward(storm_tone, _dusk(), delta * (3.0 if arena.in_call() else 2.0))
-	stage.grade.set_shader_parameter("storm", storm_tone)
-	# Close on the teacher while the last question is called.
-	if arena.in_call() and arena.storm_age > 0.15:
-		call_framed = true
-		stage.cine = Vector3(boss.position.x, boss.position.y - 40.0, 2.0)
-	elif call_framed:
-		call_framed = false
-		stage.cine = Vector3.ZERO
-	stage.sky_plane.visible = arena.storm_age >= 0.0 or arena.burst_left > 0.0 or boss.state == BossController.State.FIX or arena.wild() or not boss.drop_points.is_empty() or (finale_seen > 0.0 and finale_seen < Finale.SHATTER)
+	stage.sky_plane.visible = arena.burst_left > 0.0 or boss.state == BossController.State.FIX or arena.wild() or not boss.drop_points.is_empty() or (finale_seen > 0.0 and finale_seen < Finale.SHATTER)
 	# In the AI room the floor keeps bursting where the beam has just passed.
 	ember_clock -= delta
 	if firing and boss.phase == 2 and ember_clock <= 0.0:
@@ -741,12 +665,9 @@ func _process(delta: float) -> void:
 	stage.grade.set_shader_parameter("flash", flash * flash)
 	stage.grade.set_shader_parameter("danger", danger * (0.5 if calm else 1.0))
 	stage.room["dim"] = dim
-	# In the dusk of the storm the two of them keep their own light.
-	var own := lerpf(1.0, 1.7, storm_tone)
-	_tint(boss, Color(own, own, own * 0.95).lerp(Color(1.25, 0.55, 0.6), boss_red * (0.7 if boss.state == BossController.State.TRANSITION else 0.2)), Color("ff3050").lerp(Color("8ff0ff"), 1.0 - boss_red), boss_white)
+	_tint(boss, Color(1.0, 1.0, 0.95).lerp(Color(1.25, 0.55, 0.6), boss_red * (0.7 if boss.state == BossController.State.TRANSITION else 0.2)), Color("ff3050").lerp(Color("8ff0ff"), 1.0 - boss_red), boss_white)
 	var impact := player.down_phase() == 0 and player.down_time < 0.034
 	var body := Color(0.86, 0.9, 1.0).lerp(Color(0.75, 1.45, 1.2), player_heal * player_heal).lerp(Color(1.4, 0.45, 0.5), player_red)
-	body = Color(body.r * own, body.g * own, body.b * own)
 	var rim := MINT if player_heal > 0.3 else (Color("ff4060") if boss_red > 0.4 else Color("a8c4ff"))
 	_tint(player, body, rim, 1.0 if impact else player_white)
 

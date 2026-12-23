@@ -12,9 +12,8 @@ const RESULT_TITLE := Rect2(745,830,430,65)
 const BACK := Rect2(1296,808,325,78)
 const MUSIC := Rect2(820,320,755,80)
 const EFFECTS := Rect2(820,412,755,80)
-const AUDIO := Rect2(820,504,755,80)
-const DISPLAY := Rect2(820,596,755,80)
-const CALM := Rect2(820,688,755,80)
+const DISPLAY := Rect2(820,504,755,80)
+const CALM := Rect2(820,596,755,80)
 const SETTINGS_FILE := "user://festival-volumes.cfg"
 var hud: Node2D
 var game: Node
@@ -62,7 +61,7 @@ func _areas() -> Array:
 	if page == Page.HELP:
 		return [BACK]
 	if page == Page.OPTIONS:
-		return [MUSIC, EFFECTS, AUDIO, DISPLAY, CALM, BACK]
+		return [MUSIC, EFFECTS, DISPLAY, CALM, BACK]
 	if game.paused:
 		return [CONTINUE, PAUSE_HELP, PAUSE_OPTIONS, PAUSE_TITLE]
 	if game.session.state == GameSession.State.READY:
@@ -117,8 +116,6 @@ func _activate(index: int, point: Vector2 = Vector2.ZERO, change: int = 0) -> vo
 		calm = not calm
 		game.refresh_comfort()
 		save()
-	elif rect == AUDIO:
-		game.toggle_mute()
 	elif rect == MUSIC or rect == EFFECTS:
 		_volume(index, change, point)
 	else:
@@ -246,7 +243,6 @@ func draw_page() -> void:
 	hud._box(232,144,1440,792,hud.NIGHT)
 	hud._box(232,144,1440,10,hud.MINT)
 	hud._txt(310,257,"조작법" if page==Page.HELP else "설정",66,hud.PALE)
-	hud._txt(1400,242,"NIGHT LAB",30,hud.MINT)
 	hud._box(308,288,1284,4,hud.TRACK)
 	if page == Page.HELP:
 		_help()
@@ -259,27 +255,24 @@ func _help() -> void:
 		["WASD","이동","발밑 흰 점을 경고 밖으로"],
 		["SPACE","대시","빔을 가로질러 회피"],
 		["좌클릭","근접 공격","꾹 누르면 보스를 자동 조준"],
-		["우클릭","패링","하얀 원이 노랗게 변할 때"],
-		["FIX","수정 키","바닥의 키를 밟아 큰 피해"],
-		["주황 원","아드레날린","보스 옆에서 차오르면 공격 폭발"]]
+		["우클릭","패링","하얀 원이 노랗게 변할 때"]]
 	for i in lessons.size():
 		var x := 308 + (i%2)*656
-		var y := 327 + (i/2)*148
+		var y := 340 + (i/2)*190
 		var hue: Color = hud.GOLD if i == 3 else hud.MINT
-		hud._box(x,y,623,132,hud.PANEL)
-		hud._box(x+24,y+34,141,64,hud.NIGHT)
-		hud._txt(x+94,y+77,lessons[i][0],30,hue,true)
-		hud._txt(x+190,y+53,lessons[i][1],33,hud.PALE)
-		hud._txt(x+190,y+98,lessons[i][2],27,hud.MUTED)
-	hud._txt(315,835,"패링  +%d HP      FIX  +%d HP  ·  최대 %d 피해" % [game.PARRY_HEAL,game.FIX_HEAL,game.boss.dealt(game.boss.FIX_DAMAGE)],30,hud.MINT)
-	hud._txt(315,880,"머리 옆에 금색 마름모가 뜬 공격은 우클릭으로 받아친다",27,hud.MUTED)
+		hud._box(x,y,623,160,hud.PANEL)
+		hud._box(x+24,y+48,141,64,hud.NIGHT)
+		hud._txt(x+94,y+91,lessons[i][0],30,hue,true)
+		hud._txt(x+190,y+68,lessons[i][1],36,hud.PALE)
+		hud._txt(x+190,y+114,lessons[i][2],27,hud.MUTED)
+	hud._txt(315,770,"선생님 머리 옆에 금색 마름모가 뜨면 우클릭으로 받아칠 수 있다",30,hud.GOLD)
 
 func _options() -> void:
 	var full := DisplayServer.window_get_mode() == DisplayServer.WINDOW_MODE_FULLSCREEN
-	for i in 5:
+	for i in 4:
 		var rect: Rect2 = _areas()[i]
 		var y := rect.get_center().y
-		hud._txt(335,y+14,["배경 음악","효과음","음소거    M","전체 화면    F11","섬광 줄이기"][i],36,hud.PALE)
+		hud._txt(335,y+14,["배경 음악","효과음","전체 화면    F11","섬광 줄이기"][i],36,hud.PALE)
 		hud.draw_rect(rect,hud.PANEL)
 		if focus == i or hover == i:
 			hud.draw_rect(rect,hud.MINT,false,4)
@@ -291,6 +284,6 @@ func _options() -> void:
 			hud._txt(1509,y+14,"+",44,hud.MINT,true)
 			hud._txt(710,y+10,"%d%%" % (level*10),30,hud.MUTED,true)
 		else:
-			var on: bool = [game.muted,full,calm][i-2]
+			var on: bool = [full,calm][i-2]
 			hud._txt(1198,y+13,"켜짐" if on else "꺼짐",36,hud.MINT if on else hud.MUTED,true)
 	hud._txt(327,857,"위아래  항목 이동     좌우  음량 조절     Enter  선택",28,hud.MUTED)

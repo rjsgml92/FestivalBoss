@@ -38,7 +38,7 @@ func run() -> void:
 	change_scene_to_file("res://arena.tscn")
 	await scene_changed
 	game = current_scene
-	game.set_mode(2)
+	preload("res://tests/plain_rules.gd").on(game)
 	menu = game.hud.menu
 	player = game.player
 	boss = game.boss
@@ -84,12 +84,12 @@ func test_menus() -> void:
 	key(&"restart")
 	check(menu.music == 1 and not game.start_requested,"background Enter ignored")
 	key(&"ui_up")
-	check(menu.focus == 5, "up from no selection focuses Back")
+	check(menu.focus == 4, "up from no selection focuses Back")
 	point(Vector2(10,10))
 	key(&"ui_down")
 	check(menu.focus == 0, "down from no selection focuses music")
-	click(menu.AUDIO.get_center())
-	check(game.muted,"mute click")
+	key(&"toggle_audio")
+	check(game.muted,"M mutes")
 	key(&"toggle_audio")
 	check(not game.muted,"M while in options")
 	menu.music = 8
@@ -247,7 +247,6 @@ func test_reflection() -> void:
 			game._physics_process(DT)
 		boss.force_pattern_for_test(&"code_transmission")
 		if mode == 3:
-			boss.last_stand = boss.ANSWERED # the last question is already answered
 			check(boss.apply_damage(boss.hp - 40, 33) and boss.hp == 40, "set up last hit after transition")
 		var before := boss.hp
 		boss._activate_current_pattern()
@@ -300,15 +299,9 @@ func test_feedback() -> void:
 	player._physics_process(DT)
 	check(game.hud.dash_flash==0.0, "dash ready does not repeat")
 	boss.phase=2
-	boss.force_pattern_for_test(&"code_transmission")
-	check(game.authority_armed and game.authority_offered, "first gold volley offers permission")
-	game._on_reflected_hit()
-	check(game.authority_used and game.authority_left>0.0, "first reflected hit turns on monitors")
-	boss.force_pattern_for_test(&"code_transmission")
-	check(not game.authority_armed, "later gold volley normal")
 	boss.force_pattern_for_test(&"glasses_beam")
 	boss._activate_current_pattern()
 	game._update_attack_feedback(DT)
 	check(not game.beam_traces.is_empty(), "beam leaves non-damaging residue")
 	game.reset_round()
-	check(game.beam_traces.is_empty() and not game.authority_used, "retry clears scars and permission")
+	check(game.beam_traces.is_empty(), "retry clears scars")

@@ -29,7 +29,7 @@ func _process(_delta: float) -> bool:
 	if ran:
 		return true
 	ran = true
-	game.set_mode(2)
+	preload("res://tests/plain_rules.gd").on(game)
 	var player: PlayerController = game.player
 	var boss: BossController = game.boss
 

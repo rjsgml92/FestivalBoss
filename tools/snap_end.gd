@@ -8,7 +8,7 @@ func run() -> void:
 	await scene_changed
 	var game := current_scene
 	game.pause_on_focus_loss = false
-	game.set_mode(2)
+	preload("res://tests/plain_rules.gd").on(game)
 	game.reset_round()
 	game.boss.apply_damage(9999, 1)
 	while game.boss.state == BossController.State.TRANSITION:
@@ -21,8 +21,6 @@ func run() -> void:
 		id += 1
 		for i in 6:
 			await process_frame
-		if game.boss.last_stand >= 0 or game.boss.exam != null:
-			print("ERROR last question appeared")
 	var i := 0
 	for mark: float in [0.25, 0.7, 1.6, 2.6, 5.0, 9.9]:
 		while game.ending_age < mark and game.ending_left > 0.0:

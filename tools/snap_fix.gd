@@ -23,8 +23,6 @@ func run() -> void:
 			boss.resume_ai_room()
 			await frames(5)
 			boss.hp = 1
-			boss.last_stand = boss.ANSWERED
-			boss.armored = true
 		game.player.position = Vector2(760, 700)
 		game._unlock_player()
 		for p: Resource in boss.patterns:

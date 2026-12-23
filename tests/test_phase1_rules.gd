@@ -42,7 +42,7 @@ func _run_tests(arena: Node) -> void:
 	var boss: BossController = arena.boss
 	var session: GameSession = arena.session
 	_assert_eq(session.state, GameSession.State.READY, "hold the clock until start")
-	arena.set_mode(2)
+	preload("res://tests/plain_rules.gd").on(arena)
 	arena.reset_round()
 
 	# 1. Verify initial values & 1920x1080 maximized laptop-fit display config

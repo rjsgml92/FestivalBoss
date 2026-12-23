@@ -34,7 +34,7 @@ func run() -> void:
 	game = current_scene
 	boss = game.boss
 	player = game.player
-	game.set_mode(3)
+	game.set_mode(2)
 
 	# 1. Verify Phase 2 melee rotation order (all 4 melee patterns)
 	enter_p2()
@@ -169,7 +169,7 @@ func run() -> void:
 	step(20)
 	verify(boss.melee.finish == risen, "the marked spot does not move")
 	verify(not seen.has(&"afterimage_rend"), "the second golden dash is wild mode only")
-	game.set_mode(3)
+	game.set_mode(2)
 
 	# 3. Pattern #6: shadow_step — 2s stationary glitch -> 1.5s completely invisible -> huge 430px ambush behind player
 	enter_p2()
@@ -284,26 +284,9 @@ func run() -> void:
 	step(8)
 	verify(player.hp == 100 and boss.state == BossController.State.STUNNED and boss.hp == hp_before_rend_parry - boss.dealt(boss.HEAVY_PARRY_DAMAGE), "afterimage_rend golden rocket dash can be parried to cancel blast & stun boss")
 
-	# 7. Precision mathematical RankEvaluator checks (F..S, ultra-strict S = 0 hits & <= 49.0s)
-	var r_s_edge := RankEvaluator.evaluate(true, 49.0, 0, 1, 0, 0, 6400, 0, 0)
-	var r_s_fast := RankEvaluator.evaluate(true, 36.0, 0, 4, 2, 0, 6400, 2, 2)
-	var r_a_slow := RankEvaluator.evaluate(true, 49.1, 0, 4, 2, 0, 6400, 1, 1)
-	var r_a_hit := RankEvaluator.evaluate(true, 42.0, 1, 4, 2, 0, 6400, 1, 1)
-	var r_b := RankEvaluator.evaluate(true, 88.0, 1, 1, 0, 0, 6400, 0, 0)
-	var r_c := RankEvaluator.evaluate(true, 110.0, 2, 1, 0, 0, 6400, 0, 0)
-	var r_d := RankEvaluator.evaluate(true, 140.0, 3, 0, 0, 0, 6400, 0, 0)
-	var r_f := RankEvaluator.evaluate(true, 175.0, 5, 0, 0, 0, 6400, 0, 0)
-	var r_tech_low := RankEvaluator.evaluate(true, 80.0, 1, 0, 0, 0, 6400, 0, 0)
-	var r_tech_high := RankEvaluator.evaluate(true, 80.0, 1, 3, 1, 0, 6400, 2, 2)
-	verify(r_s_edge["grade"] == "S" and r_s_fast["grade"] == "S" and float(r_s_fast["progress"]) > float(r_s_edge["progress"]), "S rank for 0 hits <= 49s and faster/higher-style fills ring more")
-	verify(r_a_slow["grade"] == "A", "49.1s 0 hits is A, NOT S")
-	verify(r_a_hit["grade"] == "A", "42s with 1 hit is A, NOT S")
-	verify(r_b["grade"] == "B" and r_c["grade"] == "C" and r_d["grade"] == "D" and r_f["grade"] == "F", "B/C/D/F victory grades map cleanly across score bands")
-	verify(float(r_tech_high["score"]) > float(r_tech_low["score"]) + 10.0, "Parries, R-interrupts, and Adrenaline meaningfully raise precision rank score")
-
-	# 8. Reset clears melee state cleanly
+	# 7. Reset clears melee state cleanly
 	game.reset_round()
-	verify(boss.melee == null and boss.phase == 1 and game.r_interrupts == 0 and game.adrenaline_count == 0, "reset clears phase 2 melee and rank metrics")
+	verify(boss.melee == null and boss.phase == 1 and game.adrenaline_count == 0, "reset clears phase 2 melee and rank metrics")
 
 	print("Phase 2 melee checks ", checks, ", failed ", failures)
 	game.queue_free()

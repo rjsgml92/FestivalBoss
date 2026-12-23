@@ -38,7 +38,7 @@ func run() -> void:
 	game.pause_on_focus_loss = false
 	boss = game.boss
 	player = game.player
-	game.set_mode(3 if wild else 1)
+	game.set_mode(2 if wild else 1)
 	game.reset_round()
 	await wait(20)
 	boss.set_active_enabled(false)

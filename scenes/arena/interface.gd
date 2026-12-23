@@ -14,6 +14,8 @@ const ORANGE := Color("ff8f3a")
 const GOLD := Color("ffdb67")
 const PALE := Color("fff5dc")
 const MUTED := Color("abb7d9")
+const BAR := Rect2(436,24,1154,30)
+const LIFE := Rect2(121,1038,640,22)
 const START_BUTTON := Rect2(108,682,633,104)
 const RETRY_BUTTON := Rect2(620,723,680,95)
 const PATTERNS := {
@@ -28,10 +30,6 @@ const PATTERNS := {
 	&"mic_shockwave": ["마이크 음파", "멀어지거나 우클릭 패링"],
 	&"matrix_cross": ["교차 삭제", "대각선으로 탈출"],
 	&"data_drop": ["데이터 낙하", "원 밖으로 이동"],
-	&"exam_bolt": ExamFX.NAMES[&"bolt"],
-	&"exam_lanes": ExamFX.NAMES[&"lanes"],
-	&"exam_beam": ExamFX.NAMES[&"beam"],
-	&"exam_chain": ExamFX.NAMES[&"chain"],
 }
 var menu: BoothMenu
 var game: Node
@@ -130,11 +128,6 @@ func _draw_screen() -> void:
 	else:
 		if game.intro_left <= 0.0 and boss.state != BossController.State.TRANSITION:
 			game.rage.screen(self)
-		if boss.exam != null:
-			ExamFX.bolts(self,boss.exam,_screen)
-		if game.storm_age >= 0.0:
-			Storm.screen(self,game.storm_age,boss.position,_screen)
-			game.Cinematic.say(self,game.storm_age,Storm.LINE[0],Storm.LINE[1],Story.BARKS[&"last_stand"],800.0)
 		_combat()
 		if game.burst_left > 0:
 			_burst_label()
@@ -186,10 +179,7 @@ func _title() -> void:
 		var pos := Vector2(915 + (i * 197) % 980, fposmod(i * 139 - elapsed * (13+i%4*9),1050.0))
 		var side := float(6+i%4*6)
 		draw_rect(Rect2(pos, Vector2(side,side)), Color("ffc99977") if i%2 == 0 else Color("51063199"))
-	draw_texture_rect(PORTRAIT,Rect2(895,30,1030,1030),false)
-	for j in 5:
-		_box(108+j*23,103,14,31,MINT if j<3 else TRACK)
-	_txt(246,131,"FESTIVAL BOSS   /   NIGHT LAB",36,MINT)
+	draw_texture_rect(PORTRAIT,Rect2(895,52,1030,1030),false)
 	_txt(114,339,"정보실의",144,Color("471c3e"))
 	_txt(102,327,"정보실의",144,PALE)
 	_txt(116,553,"절대자",204,Color("8c123f"))
@@ -201,18 +191,9 @@ func _title() -> void:
 	if not game.ranking.is_empty():
 		var top: float = game.ranking[0]
 		_txt(110,676,"오늘 %d명 통과   ·   최고 기록 %02d:%04.1f" % [game.ranking.size(), int(top) / 60, fmod(top, 60.0)],30,GOLD)
-	_txt(110,931,"화면이 번쩍이는 장면이 있습니다.",22,MUTED)
-	_txt(110,958,"불편하면 설정에서 '섬광 줄이기'를 켜세요.",22,MUTED)
+	_txt(110,980,"화면이 번쩍이는 장면이 있습니다.",22,MUTED)
+	_txt(110,1010,"불편하면 설정에서 '섬광 줄이기'를 켜세요.",22,MUTED)
 	_mode_label(1888,46)
-	_box(0,967,1920,113,Color("0b0d20"))
-	_box(0,967,1920,4,TRACK)
-	var items := [["WASD","이동"],["SPACE","대시"],["좌클릭 유지","근접 공격"],["우클릭","패링"]]
-	for i in 4:
-		var x := [104,501,917,1480][i] as int
-		var w := [137,165,206,141][i] as int
-		_box(x,998,w,55,PANEL)
-		_txt(x+w/2.0,1037,items[i][0],30,MINT if i!=3 else GOLD,true)
-		_txt(x+w+25,1038,items[i][1],33,PALE)
 
 func _combat() -> void:
 	_box(0,0,1920,78,NIGHT)
@@ -221,27 +202,15 @@ func _combat() -> void:
 	_box(20,0,96,78,PLUM)
 	draw_texture_rect_region(PORTRAIT,Rect2(20,0,96,78),Rect2(149,0,846,687))
 	_txt(137,50,boss.BOSS_DISPLAY_NAME,36,PALE)
-	var awake := boss.phase == 2 and _refill() > 0.0
-	_box(426,16,126,46,RUBY if awake else Color("52213c"))
-	_txt(489,46,("최종 문제" if boss.last_stand >= 0 else "OVERRIDE") if awake else "실기 시험",24,PALE,true)
 	var bar := boss_bar()
-	_box(574,19,808,40,Color("a4a9bd"))
-	_box(579,24,798,30,Color("242439"))
-	_box(579,24,roundf(hp_lag*798),30,GOLD)
-	_box(579,24,roundf(bar*798),30,RUBY)
-	_box(579,24,roundf(bar*798),9,ROSE)
+	_box(BAR.position.x-5,19,BAR.size.x+10,40,Color("a4a9bd"))
+	draw_rect(BAR,Color("242439"))
+	_box(BAR.position.x,24,roundf(hp_lag*BAR.size.x),30,GOLD)
+	_box(BAR.position.x,24,roundf(bar*BAR.size.x),30,RUBY)
+	_box(BAR.position.x,24,roundf(bar*BAR.size.x),9,ROSE)
 	if boss.phase == 2 and _refill() < 1.0 and _refill() > 0.0:
 		# The new bar charging up: a white edge running ahead of the fill.
-		_box(579+roundf(bar*798)-10,24,10,30,PALE)
-	if boss.armored and boss.last_stand != boss.ASKING:
-		# Held: a gold frame says hits no longer count, only the key does.
-		draw_rect(Rect2(574,19,808,40),GOLD,false,6)
-	for i in range(1,10):
-		_box(579+roundf(i*79.8),24,4,30,NIGHT)
-	var half := boss.PHASE_THRESHOLD
-	var left := boss.hp - half if boss.phase == 1 else roundi(boss.hp * _refill())
-	_txt(1491,49,"%d / %d" % [maxi(0,left),half],30,PALE,true)
-	_box(1626,16,3,46,TRACK)
+		_box(BAR.position.x+roundf(bar*BAR.size.x)-10,24,10,30,PALE)
 	_txt(1770,56,"%02d:%02d" % [seconds/60,seconds%60],48,ROSE if seconds<=30 else PALE,true)
 	_box(0,988,1920,92,NIGHT)
 	_box(0,985,1920,3,TRACK)
@@ -249,26 +218,19 @@ func _combat() -> void:
 	draw_texture_rect_region(SHEET,Rect2(19,982,96,96),Rect2(0,0,48,48))
 	var healing := heal_flash > 0.0
 	var life_color := MINT if life>35 else ROSE
-	_txt(121,1026,"HP  %d" % life,30,MINT if healing else PALE)
-	if healing:
-		# "+12" rising beside the number, and the panel edge lit mint.
-		var u := 1.0 - heal_flash / HEAL_SHOW
-		_txt(232,1026-roundf(14*u),"+%d" % heal_gain,30,Color(MINT,minf(1.0,heal_flash*3.0)))
-		_box(0,985,380,4,Color(MINT,heal_flash/HEAL_SHOW))
-	_box(122,1041,235,17,TRACK)
-	_box(122,1041,roundf(2.35*life),17,life_color)
+	_txt(LIFE.position.x,1026,"HP  %d" % life,30,MINT if healing else PALE)
+	var cell := LIFE.size.x / 100.0
+	draw_rect(LIFE,TRACK)
+	_box(LIFE.position.x,LIFE.position.y,roundf(cell*life),LIFE.size.y,life_color)
 	if healing:
 		# The healed cells blink white, under 3 Hz.
 		var blink := int((HEAL_SHOW - heal_flash) * 5.0) % 2 == 0
-		_box(122+2.35*heal_from,1041,2.35*(life-heal_from),17,PALE if blink else MINT)
-	for i in range(1,4):
-		_box(121+i*59,1041,4,17,NIGHT)
-	_meter(400, "SPACE 대시", player.get_dash_ready_ratio(), MINT, true, 310)
+		_box(LIFE.position.x+cell*heal_from,LIFE.position.y,cell*(life-heal_from),LIFE.size.y,PALE if blink else MINT)
+	_meter(900, "SPACE 대시", player.get_dash_ready_ratio(), MINT, true, 440)
 	if dash_flash>0:
-		_box(400,1044,310,12,Color(PALE,dash_flash/0.23))
-	_meter(748, "우클릭 패링", player.get_parry_ready_ratio(), GOLD, player.can_start_parry(), 310)
-	_box(1096,1004,3,57,TRACK)
-	_instruction()
+		_box(900,1044,440,12,Color(PALE,dash_flash/0.23))
+	_meter(1420, "우클릭 패링", player.get_parry_ready_ratio(), GOLD, player.can_start_parry(), 440)
+	_first_look()
 	_adrenaline_gauge()
 	_adrenaline_shout()
 	_player_hint()
@@ -279,10 +241,6 @@ func _combat() -> void:
 		var label_x := clampf(at.x,180,1740)
 		_box(label_x-154,at.y-139,308,51,NIGHT)
 		_txt(label_x,at.y-104,"밟아서 반격",33,MINT,true)
-	if game.authority_left > 0.0:
-		_box(685,105,550,67,NIGHT)
-		_box(685,166,550,6,MINT)
-		_txt(960,151,"ACCESS GRANTED",39,MINT,true)
 	if game.dev_mode:
 		_mode_label(1888,118)
 	if game.muted:
@@ -295,10 +253,8 @@ func _screen(p: Vector2) -> Vector2:
 
 ## The teacher talking during the fight: a small strip under the health bar, out of the way.
 func _bark() -> void:
-	if game.bark_left <= 0.0 or game.authority_left > 0.0:
+	if game.bark_left <= 0.0:
 		return
-	if game.storm_age >= 0.0:
-		return # the storm shows its line large
 	var age: float = Story.BARK_TIME - game.bark_left
 	var a := smoothstep(0.0, 0.1, age) * smoothstep(0.0, 0.25, game.bark_left)
 	var shown: String = game.bark.substr(0, int(age / 0.03) + 1)
@@ -354,8 +310,8 @@ func _player_hint() -> void:
 			# The slow first volley: the same ring, much louder.
 			draw_arc(pos, radius + 9.0, 0, TAU, 24, Color(GOLD if now else PALE, 0.55), 7)
 			_tag(pos, "우클릭!" if now else "원이 노래지면 우클릭", GOLD if now else PALE, 60 if now else 40)
-		else:
-			_tag(pos, "우클릭!" if now else "패링 준비", GOLD if now else PALE)
+		elif now:
+			_tag(pos, "우클릭!", GOLD)
 	elif game.aim_hint_time > 0 and boss.state in [BossController.State.IDLE, BossController.State.RECOVER, BossController.State.STUNNED]:
 		_tag(pos, game.aim_hint, MINT)
 
@@ -432,64 +388,20 @@ func _meter(x: int,title: String,ratio: float,tone: Color,enabled: bool = true,w
 	_box(x,1044,w,12,TRACK)
 	_box(x,1044,roundf(w*clampf(ratio, 0.0, 1.0)),12,tone if ratio >= 1.0 and enabled else filling)
 
-func _instruction() -> void:
-	var title := "시작"
-	var hint := "보스에게 다가가세요"
-	var color := MINT
-	if session.state == GameSession.State.DEFEAT:
-		title = "시험 종료"
-		hint = "수고했어요"
-		color = ROSE
-	elif boss.state == BossController.State.DEFEATED:
-		title = "시험 통과"
-		hint = "마지막 오류 해결!"
-	elif boss.state == BossController.State.FIX:
-		title = "수정 키"
-		hint = "하얀 FIX를 밟아 끝내라!" if boss.final_fix() else "FIX를 밟아 최대 %d 피해!" % boss.dealt(boss.FIX_DAMAGE)
-	elif boss.state == BossController.State.TRANSITION:
-		# No spoiler while the teacher lies there: it looks like the end until the light gathers.
-		var rising := boss.domain_beat() >= 2.76
-		title = "영역 전개" if rising else "…"
-		hint = "잠시 후 공격 재개" if rising else ""
-	elif boss.armored and boss.current_pattern == null:
-		title = "최종 문제"
-		hint = "피하면서 체력을 전부 깎아라!"
-		color = GOLD
-	elif boss.state in [BossController.State.RECOVER,BossController.State.STUNNED]:
-		title = "반격 기회"
-		hint = "가까이서 좌클릭 유지"
-	elif boss.current_pattern != null:
-		var id := boss.current_pattern.pattern_id
-		if boss.exam != null:
-			var now := boss.exam.acting()
-			id = LastExam.SOURCES[now.kind] if not now.is_empty() else &""
-		title = pattern_name(id) if id != &"" else "지금이다!"
-		hint = PATTERNS.get(id, ["",boss.current_pattern.counterplay_hint])[1]
-		if id == &"":
-			hint = "붙어서 계속 때리기"
-		color = MINT if id == &"" else (GOLD if boss.PARRYABLE.has(id) else ROSE)
-		if id == &"shadow_step" and boss.melee != null and not boss.melee.marked() and boss.melee.stage == 0:
-			hint = "빨간 그림자를 보세요"
-		elif boss.phase == 2 and id == &"data_drop":
-			hint = "1차  ·  다음 원도 피하세요" if boss.drop_waves_left > 0 else "2차  ·  새 원 밖으로 이동"
-		elif id == &"red_compile" and boss.compile_cleared_screen():
-			hint = "잠시 후 바닥에 FIX 등장"
-			color = MINT
-		elif id == &"code_transmission" and player.state == PlayerController.State.DASH:
-			hint = "대시로 회피 중"
-		if boss.has_reflected_code_projectile():
-			title = "반사 성공"
-			hint = "보스에게 접근하세요"
-			color = MINT
-	_txt(1142,1042,title,36,color)
-	_txt(1422,1041,hint,30,PALE)
-	if boss.state == BossController.State.TELEGRAPH:
-		_box(1142,1057,roundf(746*boss.get_state_progress()),5,color)
-	elif boss.state == BossController.State.ACTIVE and boss.current_pattern != null \
-		and boss.current_pattern.pattern_id == &"glasses_beam" and not boss.beam_lit:
-		_box(1142,1057,roundf(746*boss.beam_recharge()),5,ROSE)
-	elif boss.state in [BossController.State.STUNNED,BossController.State.RECOVER,BossController.State.FIX]:
-		_box(1142,1057,roundf(746*(1-boss.get_state_progress())),5,MINT)
+## How to survive an attack, only the first time it comes round: after that the floor and the
+## ring say it all.
+func _first_look() -> void:
+	if boss.current_pattern == null or boss.look_scale <= 1.0 or boss.state not in [BossController.State.TELEGRAPH, BossController.State.ACTIVE]:
+		return
+	var id := boss.current_pattern.pattern_id
+	if boss.teaching_parry() and id == &"code_transmission":
+		return # the ring itself says it, much louder
+	var tone := GOLD if boss.PARRYABLE.has(id) else ROSE
+	var hint := Pad.words(PATTERNS.get(id, ["", ""])[1])
+	var w := FONT.get_string_size(hint, HORIZONTAL_ALIGNMENT_LEFT, -1, 36).x + 72.0
+	_box(960 - w / 2, 96, w, 62, NIGHT)
+	_box(960 - w / 2, 96, w, 5, tone)
+	_txt(960, 142, hint, 36, tone, true)
 
 func _burst_label() -> void:
 	var t: float = game.burst_progress()
@@ -562,20 +474,15 @@ func _results() -> void:
 	_box(294,174,1350,744,Color("0b0a1b"))
 	_box(282,162,1350,744,NIGHT)
 	_box(282,162,1350,12,tone)
-	_txt(title_x,264,"FESTIVAL BOSS    /    RESULT",34,tone,true)
-	_txt(title_x,414,title,114,PALE,true)
+	_txt(title_x,384,title,114,PALE,true)
 	if win:
 		_draw_rank_badge(Vector2(1420, 294), game.rank())
-	var tenths := roundi(session.get_elapsed_time() * 10)
-	_txt(960,529,"%02d:%02d.%d      반사 %d회      피격 %d회" % [tenths/600,tenths/10%60,tenths%10,game.parries,game.hits],36,MUTED,true)
 	_box(430,575,1060,3,TRACK)
-	var detail := ""
-	if not win:
-		var cause: String = game.last_hit if seconds > 0 else "제한 시간 03:00"
-		detail = "%s     /     %s 체력  %d%% 깎음" % [cause,"보스" if boss.phase == 1 else "OVERRIDE",cut_percent()]
+	if win:
+		var tenths := roundi(session.get_elapsed_time() * 10)
+		_txt(960,529,"%02d:%02d.%d      패링 %d회      피격 %d회" % [tenths/600,tenths/10%60,tenths%10,game.parries,game.hits],36,MUTED,true)
+	else:
 		_progress_bar()
-	if not win:
-		_txt(960,654,detail,39,tone,true)
 	if win:
 		var place: int = game.ranking.find(("%.1f" % session.get_elapsed_time()).to_float()) + 1
 		if game.continues > 0:
@@ -583,9 +490,7 @@ func _results() -> void:
 		elif place > 0 and not game.dev_used:
 			_txt(960, 465, "오늘 %d위  /  %d명 통과" % [place, game.ranking.size()], 28, GOLD, true)
 		var grade := "이번 시험은 여기까지. 잘했다."
-		if game.authority_used:
-			grade = "내 코드를 나한테 돌려줄 줄은 몰랐는데."
-		elif game.fixes > 0:
+		if game.fixes > 0:
 			grade = "거기서 오류를 찾아냈구나. 잘했다."
 		var portrait_y := 632.0+10.0*(1.0-smoothstep(0,0.28,result_elapsed))
 		_box(515,portrait_y-7,56,56,PLUM)
@@ -598,7 +503,9 @@ func _results() -> void:
 		var tip: String = PATTERNS.get(game.last_pattern, ["","가까이서 보스 조준 + 좌클릭 유지"])[1]
 		if seconds == 0:
 			tip = "민트색 FIX를 밟으면 최대 %d 피해!" % boss.dealt(boss.FIX_DAMAGE) if boss.phase == 1 else "보스 옆에 붙어 아드레날린을 터뜨리세요!"
-		_txt(960,699,"다음 도전 팁    ·    " + tip,30,PALE,true)
+		if seconds > 0:
+			_txt(960,529,"%s에 쓰러졌다" % game.last_hit if game.last_hit != "" else "",36,MUTED,true)
+		_txt(960,667,"다음엔    " + tip,36,PALE,true)
 	menu.button(RETRY_BUTTON,"ENTER","2페이즈부터 다시" if game.can_resume() else "다시 도전",tone,true)
 	menu.button(BoothMenu.RESULT_TITLE,"T","처음으로",MINT)
 

@@ -32,9 +32,7 @@ func steer() -> void:
 	var dodge := false
 	var parry := false
 	var flee := false
-	if boss.exam != null:
-		goal = boss.exam.refuge(player.position, boss.position)
-	elif danger:
+	if danger:
 		match id:
 			&"mic_shockwave":
 				flee = true

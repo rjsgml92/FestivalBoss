@@ -35,7 +35,7 @@ func run() -> void:
 	change_scene_to_file("res://arena.tscn")
 	await scene_changed
 	game = current_scene
-	game.set_mode(2)
+	preload("res://tests/plain_rules.gd").on(game)
 	player = game.player
 	boss = game.boss
 	start()
@@ -75,10 +75,9 @@ func run() -> void:
 	verify(game.fixes==1 and boss.fix_position==Vector2.ZERO,"no stale key after switch")
 	while boss.state==BossController.State.TRANSITION:
 		step(1)
-	boss.last_stand = boss.ANSWERED # already answered
 	boss.apply_damage(boss.hp-40,4)
 	boss.force_pattern_for_test(&"red_compile")
-	step(157+game.FREEZE_HURT+31) # the last key is seen before it can be taken
+	step(157+game.FREEZE_HURT)
 	player.position = boss.fix_position
 	step(2)
 	verify(game.session.state==GameSession.State.VICTORY and boss.hp==0 and game.burst_amount==40, "finishing key respects remaining HP")

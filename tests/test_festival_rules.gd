@@ -46,7 +46,7 @@ func _process(_delta: float) -> bool:
 	developer()
 	wild()
 	heavy_parry()
-	last_question()
+	last_blow()
 	story()
 	flashes()
 	buses()
@@ -57,7 +57,7 @@ func _process(_delta: float) -> bool:
 	return true
 
 func grace() -> void:
-	game.set_mode(2)
+	preload("res://tests/plain_rules.gd").on(game)
 	game.reset_round()
 	boss.set_active_enabled(false)
 	game._on_boss_damage_player_requested(30, 501, &"glasses_beam")
@@ -112,7 +112,7 @@ func clock_and_freeze() -> void:
 
 func modes() -> void:
 	var taken := [15, 23, 30]
-	var dealt := [25, 20, 20]
+	var dealt := [25, 20, 40]
 	for i in 3:
 		game.set_mode(i)
 		game.reset_round()
@@ -130,7 +130,6 @@ func modes() -> void:
 	check(game.mode == 2, "nor while it is paused")
 	game.reset_round(true)
 	game._unhandled_input(f2)
-	game._unhandled_input(f2)
 	check(not game.dev_mode and game.mode == 0 and is_equal_approx(boss.damage_scale, 1.25), "F2 on the title changes the mode")
 
 func first_looks() -> void:
@@ -143,11 +142,11 @@ func first_looks() -> void:
 	for i in 4:
 		boss._begin_next_pattern()
 	check(boss.current_pattern.pattern_id == &"glasses_beam" and is_equal_approx(boss.state_duration, base), "the second one is not")
-	game.set_mode(2)
+	preload("res://tests/plain_rules.gd").on(game)
 	game.reset_round()
 	player.position = Vector2(300, 900)
 	boss._begin_next_pattern()
-	check(is_equal_approx(boss.state_duration, base), "challenge mode never stretches warnings")
+	check(is_equal_approx(boss.state_duration, base), "without help the warnings are never stretched")
 
 func volley(parry: bool) -> float:
 	player.rise_grace = 0.0
@@ -179,9 +178,9 @@ func lesson() -> void:
 	check(volley(true) == 805.0 and game.parries == 1, "a slow volley can be returned")
 	check(boss.hp <= before - boss.REFLECT_DAMAGE_NIGHT, "a night lab return deals 120")
 	check(is_equal_approx(volley(true), 1150.0), "one success ends the lesson")
-	game.set_mode(2)
+	preload("res://tests/plain_rules.gd").on(game)
 	game.reset_round()
-	check(is_equal_approx(volley(false), 1150.0), "no lesson in challenge mode")
+	check(is_equal_approx(volley(false), 1150.0), "no lesson without help")
 	# A return that breaks the first bar goes to the transition, not to a stun.
 	game.reset_round()
 	boss.apply_damage(boss.PHASE_THRESHOLD - 50, 9)
@@ -256,7 +255,7 @@ func resume() -> void:
 			step(1)
 		check(boss.current_pattern.pattern_id == &"matrix_cross", "the fight goes on")
 		player.rise_grace = 0.0
-		var full := 100 * float(game.MODES[game.mode].taken)
+		var full := 100 * float(game.rules.taken)
 		game._on_boss_damage_player_requested(50, 600 + n, &"glasses_beam")
 		check(100 - player.hp == roundi(full * 0.5 * (1.0 - minf(0.3, 0.1 * n))), "each retry hits a little softer, up to 30%")
 	boss.apply_damage(9999, 42)
@@ -301,9 +300,9 @@ func developer() -> void:
 	check(not game.dev_mode and not game.dev_safe and not game.dev_used, "off again")
 	var kept: int = game.mode
 	game.reset_round(true)
-	game.set_mode(2)
+	game.set_mode(game.FESTIVAL)
 	dev_key(KEY_F2)
-	check(game.wild() and not game.dev_mode, "after the challenge: wild mode")
+	check(game.wild() and not game.dev_mode, "after the festival: wild mode")
 	dev_key(KEY_F2)
 	check(game.mode == 0 and not game.dev_mode, "then practice")
 	dev_key(KEY_F2)
@@ -338,7 +337,7 @@ func dodge_and_blink() -> void:
 	boss._blink()
 	check(boss.position == home, "never in the AI room")
 
-func last_question() -> void:
+func last_blow() -> void:
 	game.reset_round()
 	boss.apply_damage(9999, 31)
 	while boss.state == BossController.State.TRANSITION:
@@ -348,7 +347,7 @@ func last_question() -> void:
 		boss.apply_damage(100, id)
 		id += 1
 	step(12)
-	check(boss.last_stand == -1 and not boss.armored and boss.exam == null and game.session.is_playing(), "no last question on the way down")
+	check(boss.phase == 2 and game.session.is_playing(), "the bar goes all the way down")
 	boss.apply_damage(100, id)
 	check(boss.hp == 0 and game.session.state == GameSession.State.VICTORY, "the empty bar ends the fight")
 	step(10)
@@ -356,7 +355,7 @@ func last_question() -> void:
 	check(game.grade() in ["S", "A", "B", "C"], "graded")
 
 func wild() -> void:
-	game.set_mode(3)
+	game.set_mode(2)
 	game.reset_round()
 	check(game.wild() and boss.melee_only and not player.easy_adrenaline, "wild mode: blades only, full adrenaline")
 	player.position = boss.position + Vector2(0, 150)
@@ -505,7 +504,7 @@ func play_log() -> void:
 	var head := file.get_csv_line()
 	var row := file.get_csv_line()
 	var second := file.get_csv_line()
-	check(head.size() == 26 and row.size() == 26 and second.size() == 26, "one header, one line per round")
+	check(head.size() == 22 and row.size() == 22 and second.size() == 22, "one header, one line per round")
 	check(row[1] == "축제" and row[2] == "패배" and row[9] == "2" and row[10] == "안경 빔", "mode, result, hits and cause of the last hit")
 	check(row[head.find("피격: 마이크 음파")] == "1" and row[head.find("피격: 안경 빔")] == "1", "hits per pattern")
 	file.close()

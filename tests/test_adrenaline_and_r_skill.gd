@@ -28,7 +28,7 @@ func run() -> void:
 	game = current_scene
 	boss = game.boss
 	player = game.player
-	game.set_mode(3)
+	game.set_mode(2)
 
 	# 1. Verify InputMap R binding & constants
 	verify(not InputMap.has_action("heavy_skill"), "the slam has no button of its own")
@@ -120,7 +120,7 @@ func run() -> void:
 	game.reset_round(true)
 	verify(not game.adrenaline_known, "the next visitor is taught again")
 	game.reset_round()
-	game.set_mode(3)
+	game.set_mode(2)
 
 	# 7. Reset clears Adrenaline and R cooldown cleanly
 	game.reset_round()

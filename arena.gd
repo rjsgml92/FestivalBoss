@@ -46,7 +46,6 @@ const CUES := {
 	&"chime": preload("res://assets/audio/chime.wav"),
 	&"deflect": preload("res://assets/audio/deflect.wav"),
 	&"dash_ready": preload("res://assets/audio/dash_ready.wav"),
-	&"permission_ok": preload("res://assets/audio/permission_ok.wav"),
 	&"intro": preload("res://assets/audio/signal_intro.wav"),
 	&"swing_2": preload("res://assets/audio/swing_2.wav"),
 	&"swing_3": preload("res://assets/audio/swing_3.wav"),
@@ -58,10 +57,8 @@ const CUES := {
 	&"fall": preload("res://assets/audio/fall.wav"),
 	&"pulse": preload("res://assets/audio/pulse.wav"),
 	&"typing": preload("res://assets/audio/typing.wav"),
-	&"compile": preload("res://assets/audio/compile.wav"),
 	&"fix": preload("res://assets/audio/fix.wav"),
 	&"burst": preload("res://assets/audio/burst.wav"),
-	&"beam": preload("res://assets/audio/beam.wav"),
 	&"strike": preload("res://assets/audio/strike.wav"),
 	&"override": preload("res://assets/audio/override.wav"),
 	&"clear": preload("res://assets/audio/clear.wav"),
@@ -79,12 +76,6 @@ const CUES := {
 	&"strike_heavy": preload("res://assets/audio/strike_heavy.wav"),
 	&"last_breath": preload("res://assets/audio/last_breath.wav"),
 	&"final_slash": preload("res://assets/audio/final_slash.wav"),
-	&"thunder": preload("res://assets/audio/thunder.wav"),
-	&"boss_exam_bolt": preload("res://assets/audio/exam_bolt.wav"),
-	&"boss_exam_chain": preload("res://assets/audio/exam_chain.wav"),
-	&"boss_exam_lanes": preload("res://assets/audio/boss_cross_ignite.wav"),
-	&"boss_exam_beam": preload("res://assets/audio/boss_lens_launch.wav"),
-	&"storm_rise": preload("res://assets/audio/storm_rise.wav"),
 	&"power_down": preload("res://assets/audio/power_down.wav"),
 	&"finisher_cut": preload("res://assets/audio/finisher_cut.wav"),
 	&"domain_shatter": preload("res://assets/audio/domain_shatter.wav"),
@@ -100,9 +91,6 @@ const OVERRIDE_HEAD := 3.44
 const OVERRIDE_BAR := 1.6
 const OVERRIDE_BUILD := 48.24
 const OVERRIDE_RUSH := 54.64
-const OVERRIDE_END := 80.24
-## The round clock waits this long into the last question, then runs again.
-const EXAM_GRACE := 45.0
 const TAPE_STOP := 0.45
 const MUSIC_DUCK_DB := -7.0
 ## Decorative student layers step back while a danger, parry or hit cue speaks.
@@ -119,7 +107,6 @@ const THIRD_DAMAGE := 1.6
 const FREEZE_HURT := 4
 const FREEZE_PARRY := 8
 const FREEZE_FIX := 12
-const FREEZE_BREAK := 24
 const FREEZE_ADRENALINE := 10
 ## How long "아드레날린!" stays large on screen.
 const ADRENALINE_SHOUT := 1.3
@@ -135,7 +122,6 @@ const MODES := [
 	{"name": "연습", "taken": 0.5, "health": 0.8, "help": true, "ease": 1.25},
 	# Meant for one or two winners in ten first visits.
 	{"name": "축제", "taken": 0.75, "health": 1.0, "help": true, "ease": 1.1},
-	{"name": "도전", "taken": 1.0, "health": 1.0, "help": false, "ease": 1.0},
 	# The melee AI room on its own, drenched in effects (scripts/gameplay/rage_fx.gd).
 	{"name": "폭주", "taken": 1.0, "health": 0.5, "help": false, "ease": 1.0, "night": 0.85, "rest": 0.75, "wild": true},
 ]
@@ -151,7 +137,6 @@ const FROZEN_HZ := 1500.0
 const HALL_DB := -3.0
 const PLAY_LOG := "user://plays3.csv"
 const FIX_HEAL := 25
-const LAST_STAND_HEAL := 25
 const DODGE_CONFIRM := 0.3
 ## Falling in the AI room retries from there, with at least this much time, and each try in a
 ## row softens the hits a little so that everyone can reach the ending.
@@ -180,17 +165,12 @@ var trace_sample := 0.0
 var cross_trace: Array[Rect2] = []
 var cross_trace_left := 0.0
 var craters: Array[Dictionary] = []
-var authority_left := 0.0
-var authority_armed := false
-var authority_used := false
-var authority_offered := false
 var fix_prompt := false
 var cue_players: Dictionary = {}
 var music_duck_remaining := 0.0
 var parries := 0
 var hits := 0
 var fixes := 0
-var r_interrupts := 0
 var adrenaline_count := 0
 var adrenaline_shout := 0.0
 ## The one-line lesson is given until the gauge has filled once.
@@ -248,8 +228,6 @@ var blows: AttackFX
 var muffle: AudioEffectLowPassFilter
 var demo_time := 0.0
 var idle_time := 0.0
-## Seconds into the last question's storm, or -1 (scripts/gameplay/storm.gd).
-var storm_age := -1.0
 var dev_mode := false
 var dev_safe := false
 ## A round touched by developer keys is never recorded.
@@ -259,7 +237,11 @@ var continues := 0
 var room_time := 0.0
 var dodge_action := -1
 var dodge_left := 0.0
-var mode := FESTIVAL
+var mode := FESTIVAL:
+	set(value):
+		mode = clampi(value, 0, MODES.size() - 1)
+		rules = MODES[mode]
+var rules: Dictionary = MODES[FESTIVAL]
 var pattern_hits: Dictionary = {}
 ## Empty while automated, so tests never write into the booth's record.
 var log_path := ""
@@ -312,7 +294,6 @@ func _ready() -> void:
 	player.dash_ready.connect(_on_dash_ready)
 	player.damaged.connect(_on_player_damaged)
 	player.healed.connect(_on_player_hp_feedback)
-	boss.reflected_hit.connect(_on_reflected_hit)
 	player.defeated.connect(func(): session.finish_defeat("체력 소진"))
 	player.read_cursor = _aim_point
 	player.attack_swing.connect(_on_player_attack_swing)
@@ -331,8 +312,6 @@ func _ready() -> void:
 	boss.phase_changed.connect(_on_phase_changed)
 	boss.fix_applied.connect(_on_fix_applied)
 	boss.blinked.connect(func(from: Vector2): stage.fx.blink(from); _play_cue(&"boss_error_arm"))
-	boss.last_stand_started.connect(_on_last_stand)
-	boss.last_stand_broken.connect(_on_last_stand_broken)
 	boss.cut_started.connect(func(): _play_cue(&"boss_rush_slice"))
 	boss.attack_sound.connect(_on_attack_cue)
 	session.state_changed.connect(_on_session_state_changed)
@@ -358,7 +337,6 @@ func reset_round(ready_only: bool = false) -> void:
 	parries = 0
 	hits = 0
 	fixes = 0
-	r_interrupts = 0
 	adrenaline_count = 0
 	adrenaline_shout = 0.0
 	if ready_only:
@@ -373,7 +351,6 @@ func reset_round(ready_only: bool = false) -> void:
 	finish_pressed = false
 	barks_said.clear()
 	dodges = 0
-	storm_age = -1.0
 	rage.reset()
 	blows.reset()
 	continues = 0
@@ -398,10 +375,6 @@ func reset_round(ready_only: bool = false) -> void:
 	cross_trace_left = 0.0
 	craters.clear()
 	trace_sample = 0.0
-	authority_left = 0.0
-	authority_armed = false
-	authority_used = false
-	authority_offered = false
 	night_material.set_shader_parameter("beam_charge",0.0)
 	night_material.set_shader_parameter("beam_light",0.0)
 	fix_prompt = false
@@ -543,7 +516,7 @@ func _dev_key(event: InputEvent) -> bool:
 		_: return false
 	return true
 
-## One huge blow, stopping at every stage: domain expansion, AI room, last question, kill.
+## One huge blow, stopping at every stage: domain expansion, AI room, kill.
 func dev_next() -> void:
 	if not session.is_playing() or intro_left > 0.0 or hall.on:
 		return
@@ -552,9 +525,6 @@ func dev_next() -> void:
 		boss.state_timer = minf(boss.state_timer, 0.05)
 	elif boss.phase == 1:
 		boss.apply_damage(boss.MAX_HP, -1)
-	elif boss.LAST_QUESTION and boss.last_stand < 0:
-		boss.hp = mini(boss.hp, boss.LAST_STAND_HP + 1)
-		boss.apply_damage(100, -1)
 	else:
 		dev_finish()
 
@@ -567,9 +537,6 @@ func dev_finish() -> void:
 	elif boss.state == BossController.State.TRANSITION:
 		boss.state_timer = minf(boss.state_timer, 0.05)
 		return
-	boss.last_stand = boss.ANSWERED
-	boss.last_stand_due = false
-	boss.armored = false
 	boss.apply_damage(boss.MAX_HP, -1)
 
 func toggle_screen() -> void:
@@ -577,25 +544,23 @@ func toggle_screen() -> void:
 	DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_MAXIMIZED if mode == DisplayServer.WINDOW_MODE_FULLSCREEN else DisplayServer.WINDOW_MODE_FULLSCREEN)
 	hud.queue_redraw()
 
-## F2: the three difficulties, then developer mode on festival rules (so that is what is saved).
+## F2: practice, festival, wild. Developer mode is Ctrl+F9.
 func cycle_mode() -> void:
-	# F2: practice, festival, wild. Challenge is left out; developer mode is Ctrl+F9.
 	dev_mode = false
 	dev_safe = false
-	set_mode({0: FESTIVAL, FESTIVAL: MODES.size() - 1}.get(mode, 0 if wild() else MODES.size() - 1))
+	set_mode((mode + 1) % MODES.size())
 
 func wild() -> bool:
 	return MODES[mode].has("wild")
 
 func set_mode(value: int) -> void:
-	mode = clampi(value, 0, MODES.size() - 1)
+	mode = value
 	_apply_mode()
 	ranking = todays_times()
 	hud.menu.save()
 	hud.queue_redraw()
 
 func _apply_mode() -> void:
-	var rules: Dictionary = MODES[mode]
 	boss.damage_scale = 1.0 / float(rules.health)
 	boss.first_look = FIRST_LOOK if rules.help else 1.0
 	boss.parry_lesson = rules.help
@@ -629,9 +594,6 @@ func _cue_level(cue: StringName) -> float:
 	if cue == &"chime": return -9.0
 	if cue == &"deflect": return -8.0
 	if cue == &"dash_ready": return -13.0
-	if cue == &"storm_rise": return -13.0
-	if cue == &"thunder": return -6.0
-	if cue in [&"boss_exam_bolt", &"boss_exam_chain", &"boss_exam_lanes", &"boss_exam_beam"]: return -8.0
 	if cue == &"last_breath": return -10.0
 	if cue == &"final_slash": return -7.0
 	if cue == &"domain_shatter": return 0.0
@@ -734,14 +696,10 @@ func _physics_process(delta: float) -> void:
 			var consumed_click := start_by_click
 			var from_title := session.state == GameSession.State.READY
 			var tries := continues + 1 if can_resume() else 0
-			var asked := boss.last_stand >= 0
 			reset_round()
 			if tries > 0:
 				continues = tries
-				if asked:
-					boss.resume_last_stand()
-				else:
-					boss.resume_ai_room()
+				boss.resume_ai_room()
 				session.remaining_time = maxf(room_time, RESUME_TIME)
 			if from_title:
 				intro_left = INTRO_DURATION
@@ -775,7 +733,6 @@ func _physics_process(delta: float) -> void:
 		_redraw()
 		return
 	_update_attack_feedback(delta)
-	_update_storm(delta)
 	_update_barks(delta)
 	_update_dodge(delta)
 	if boss.state == BossController.State.TRANSITION:
@@ -794,7 +751,7 @@ func _physics_process(delta: float) -> void:
 	# The three minutes are for fighting: the clock waits through freezes and the cutscene.
 	if freeze_ticks > 0:
 		freeze_ticks -= 1
-	elif boss.state != BossController.State.TRANSITION and (not boss.armored or storm_age > EXAM_GRACE):
+	elif boss.state != BossController.State.TRANSITION:
 		session.step(delta)
 	_step_rings(delta)
 	_redraw()
@@ -892,70 +849,6 @@ func advance_ending() -> void:
 			_pose_finale(before)
 	hud.queue_redraw()
 
-func _on_last_stand() -> void:
-	bark_left = 0.0
-	say_bark(&"last_stand")
-	storm_age = 0.0
-	# A breath before the long stretch.
-	player.restore(LAST_STAND_HEAL)
-	player.set_controls_enabled(false)
-	_play_cue(&"storm_rise")
-	stage.fx.kick(0.4)
-
-func in_call() -> bool:
-	return storm_age >= 0.0 and storm_age < Storm.SLAM
-
-func _update_storm(delta: float) -> void:
-	if storm_age < 0.0 or freeze_ticks > 0:
-		return
-	var before := storm_age
-	storm_age += delta
-	if before < Storm.SLAM and storm_age >= Storm.SLAM:
-		cue_players[&"storm_rise"].stop()
-		stage.fx.last_stand()
-		freeze(FREEZE_THIRD)
-		if music_on:
-			# The song comes back at its climax, on the bolt.
-			phase_music.seek(OVERRIDE_RUSH)
-			final_music.seek(OVERRIDE_RUSH)
-			music_envelope = music_db
-			final_music.volume_db = music_db
-			rush_phase = 2
-			rush_at = -1.0
-	for strike: Array in Storm.STRIKES:
-		if before < strike[0] and storm_age >= strike[0]:
-			# Each nearer than the one before; only the last is as loud as the fight it opens.
-			var cue: StringName = &"thunder" if strike[0] == Storm.SLAM else &"boss_exam_bolt"
-			cue_players[cue].volume_db = _cue_volume(cue, hud.menu.effects) + strike[2]
-			_play_cue(cue)
-			stage.fx.thunder(boss.position + strike[1])
-	if before < boss.LAST_STAND_CALL and storm_age >= boss.LAST_STAND_CALL:
-		for cue: StringName in [&"boss_exam_bolt", &"thunder"]:
-			cue_players[cue].volume_db = _cue_volume(cue, hud.menu.effects)
-		_unlock_player()
-	if storm_age > Storm.SLAM and phase_music.playing:
-		_keep_the_beat()
-
-## The song leads the last question: the climax goes round, and the strikes stay on its beat.
-func _keep_the_beat() -> void:
-	var pos := phase_music.get_playback_position()
-	if pos < OVERRIDE_RUSH - 1.0 or pos >= OVERRIDE_END:
-		# It just looped to its start: into the climax again, at the same place in the bar.
-		var to := OVERRIDE_RUSH + fposmod(pos - OVERRIDE_HEAD, OVERRIDE_BAR)
-		phase_music.seek(to)
-		final_music.seek(to)
-		return
-	if boss.exam != null:
-		var heard := pos + AudioServer.get_time_since_last_mix() - AudioServer.get_output_latency()
-		boss.exam.drift = wrapf((heard - OVERRIDE_RUSH) / LastExam.BEAT - boss.exam.beat, -0.5, 0.5)
-
-func _on_last_stand_broken() -> void:
-	impact_rings.clear()
-	freeze(FREEZE_BREAK)
-	_play_cue(&"strike_heavy")
-	_play_cue(&"power_down")
-	stage.fx.last_stand()
-
 ## A line from the teacher, once a round, never while another is still up.
 func say_bark(id: StringName) -> void:
 	if barks_said.has(id) or bark_left > 0.6 or not session.is_playing():
@@ -979,8 +872,6 @@ func _update_barks(delta: float) -> void:
 	if boss.state == BossController.State.TRANSITION:
 		bark_left = 0.0
 		return
-	if storm_age >= 0.0:
-		return # nothing chatty over the last question
 	if player.hp <= 30:
 		say_bark(&"hurt")
 	if session.remaining_time <= 30.0:
@@ -1007,7 +898,6 @@ func _pose_intro_boss(age: float) -> void:
 	boss.queue_redraw()
 
 func _update_attack_feedback(delta: float) -> void:
-	authority_left = maxf(0,authority_left-delta)
 	if boss.state == BossController.State.ACTIVE and not boss.cross_lanes.is_empty():
 		cross_trace.assign(boss.cross_lanes)
 		cross_trace_left = CrossFX.RESIDUE
@@ -1110,7 +1000,6 @@ func _on_player_heavy_skill_impact(action_id: int, impact_pos: Vector2, radius: 
 		_play_cue(&"boss_mic_impact")
 		_play_cue(&"strike_3")
 		if interrupted:
-			r_interrupts += 1
 			_play_cue(&"boss_reflect_arrival")
 			_spawn_ring(boss.get_body_center(), SignalFX.GOLD, 220, "강타! -%d  기절!" % boss.dealt(damage))
 		else:
@@ -1122,7 +1011,7 @@ func _on_player_heavy_skill_impact(action_id: int, impact_pos: Vector2, radius: 
 func _on_boss_damage_player_requested(amount: int, action_id: int, source_pattern: StringName) -> void:
 	if not session.is_playing() or paused or dev_safe or player.is_parry_protected():
 		return
-	var taken := maxi(1, roundi(amount * float(MODES[mode].taken) * (1.0 - minf(RESUME_SOFTEST, RESUME_SOFTER * continues))))
+	var taken := maxi(1, roundi(amount * float(rules.taken) * (1.0 - minf(RESUME_SOFTEST, RESUME_SOFTER * continues))))
 	if player.can_be_hit(action_id):
 		# Noted first: the last hit ends the round, and its record, inside apply_damage.
 		last_pattern = source_pattern
@@ -1176,13 +1065,6 @@ func _on_player_hp_feedback(gain: int, previous_hp: int) -> void:
 	hud.heal_gain = gain
 	_spawn_ring(player.get_body_center(),SignalFX.MINT,120)
 	_play_cue(&"heal")
-
-func _on_reflected_hit() -> void:
-	if authority_armed and not authority_used:
-		authority_used = true
-		authority_armed = false
-		authority_left = 1.45
-		_play_cue(&"permission_ok")
 
 func _unlock_player() -> void:
 	player.wait_for_release = Input.is_action_pressed("attack")
@@ -1261,9 +1143,6 @@ func _on_boss_state_changed(new_state: int, _pattern_name: String, _hint_text: S
 	if new_state == BossController.State.TRANSITION and music_on:
 		_play_cue(&"power_down")
 	if new_state == BossController.State.TELEGRAPH:
-		authority_armed = boss.phase == 2 and id == &"code_transmission" and not authority_offered
-		if authority_armed:
-			authority_offered = true
 		# A longer or shorter warning bends its sound to match, so both still end on the attack.
 		for tell: StringName in [&"boss_lens_prime",&"lock_on",&"fall",&"pulse",&"typing",&"packet",&"warning"]:
 			cue_players[tell].pitch_scale = boss.current_pattern.telegraph_duration / boss.state_duration if boss.current_pattern else 1.0
@@ -1276,7 +1155,7 @@ func _on_boss_state_changed(new_state: int, _pattern_name: String, _hint_text: S
 			&"mic_shockwave": _play_cue(&"pulse")
 			&"red_compile": _play_cue(&"typing")
 			&"code_transmission": _play_cue(&"packet")
-			&"error_zone", &"last_exam": pass
+			&"error_zone": pass
 			_: _play_cue(&"warning")
 	elif new_state == BossController.State.FIX:
 		fix_prompt = fixes == 0
@@ -1299,7 +1178,6 @@ func _on_session_state_changed(new_state: int, _reason: String) -> void:
 	boss.set_active_enabled(false)
 	_stop_boss_audio()
 	bark_left = 0.0
-	storm_age = -1.0
 	if new_state != GameSession.State.READY:
 		var won := new_state == GameSession.State.VICTORY
 		freeze_ticks = 0
@@ -1335,27 +1213,8 @@ func log_header() -> PackedStringArray:
 		row.append("피격: " + hud.pattern_name(id))
 	return row
 
-## Letter for a win, from time and hits taken.
+## Letter for a win, from time and hits taken: the same rule in every mode.
 func grade() -> String:
-	if wild() and continues == 0:
-		return _melee_rank().grade
-	return _festival_grade()
-
-func _melee_rank() -> Dictionary:
-	return RankEvaluator.evaluate(true, session.get_elapsed_time(), hits, parries, fixes, boss.hp, boss.MAX_HP, r_interrupts, adrenaline_count)
-
-## Letter, colour, how far through the grade, and what the next one takes.
-func rank() -> Dictionary:
-	if wild() and continues == 0:
-		return _melee_rank()
-	var letter := _festival_grade()
-	var next := {"S": "최고 등급!", "A": "피격 1회 이하 + 2분 10초 안이면 S", "B": "피격 3회 이하 + 2분 35초 안이면 A", "C": "피격 6회 이하면 B"}
-	if continues > 0:
-		next = {"B": "처음부터 한 번에 이기면 A부터", "C": "피격 6회 이하면 B"}
-	var tone := {"S": Color("ffdb67"), "A": Color("49f6d1"), "B": Color("62c8ff"), "C": Color("ffad55")}
-	return {"grade": letter, "progress": {"S": 1.0, "A": 0.8, "B": 0.55, "C": 0.3}[letter], "color": tone[letter], "note": next[letter]}
-
-func _festival_grade() -> String:
 	var time := session.get_elapsed_time()
 	if continues > 0:
 		return "B" if hits <= 6 else "C"
@@ -1364,6 +1223,15 @@ func _festival_grade() -> String:
 	if hits <= 3 and time <= 155.0:
 		return "A"
 	return "B" if hits <= 6 else "C"
+
+## Letter, colour, how far through the grade, and what the next one takes.
+func rank() -> Dictionary:
+	var letter := grade()
+	var next := {"S": "최고 등급!", "A": "피격 1회 이하 + 2분 10초 안이면 S", "B": "피격 3회 이하 + 2분 35초 안이면 A", "C": "피격 6회 이하면 B"}
+	if continues > 0:
+		next = {"B": "처음부터 한 번에 이기면 A부터", "C": "피격 6회 이하면 B"}
+	var tone := {"S": Color("ffdb67"), "A": Color("49f6d1"), "B": Color("62c8ff"), "C": Color("ffad55")}
+	return {"grade": letter, "progress": {"S": 1.0, "A": 0.8, "B": 0.55, "C": 0.3}[letter], "color": tone[letter], "note": next[letter]}
 
 ## Today's winning times in this mode, fastest first, from the booth's own record.
 func todays_times() -> Array[float]:
@@ -1447,8 +1315,6 @@ func _update_music(delta: float) -> void:
 		target_db += FROZEN_DB
 	elif not session.is_playing():
 		target_db = MUSIC_SILENT_DB
-	elif in_call():
-		target_db = MUSIC_SILENT_DB
 	elif music_duck_remaining > 0.0 and not in_domain:
 		target_db += MUSIC_DUCK_DB
 	target_db = maxf(target_db, MUSIC_SILENT_DB)
@@ -1475,7 +1341,7 @@ func _update_music(delta: float) -> void:
 		phase_music.play(at)
 		final_music.play(at)
 	phase_music.volume_db = music_envelope
-	var finale := music_envelope if boss.phase == 2 and (session.remaining_time <= 30 or boss.last_stand >= 0) else MUSIC_SILENT_DB
+	var finale := music_envelope if boss.phase == 2 and session.remaining_time <= 30 else MUSIC_SILENT_DB
 	final_music.volume_db = move_toward(final_music.volume_db, finale, 60.0 * delta)
 	if in_domain:
 		rush_at = -1.0
@@ -1542,10 +1408,6 @@ func _draw_floor_hazards(canvas: CanvasItem) -> void:
 			if not landing:
 				OverrideFX.crater(canvas,crater.pos,crater.radius,crater.life)
 		SignalFX.floor_marks(canvas, boss)
-		if boss.exam != null:
-			ExamFX.floor_marks(canvas, boss.exam)
-		if authority_left > 0:
-			SignalFX.room_permission(canvas,authority_left)
 
 func _draw_upper_hazards(canvas: CanvasItem) -> void:
 	if hall.on:
@@ -1564,15 +1426,11 @@ func _draw_upper_hazards(canvas: CanvasItem) -> void:
 	if boss.state != BossController.State.TRANSITION:
 		rage.upper_layer(canvas)
 		blows.upper_layer(canvas)
-	if boss.exam != null:
-		ExamFX.upper(canvas, boss.exam)
 	SignalFX.upper(canvas, boss)
 	if boss.state == BossController.State.ACTIVE and not boss.cross_lanes.is_empty():
 		CrossFX.curtain(canvas,boss.cross_lanes,boss.get_state_progress())
 	elif cross_trace_left > 0.0 and boss.cross_lanes.is_empty():
 		CrossFX.embers(canvas,cross_trace,cross_trace_left)
-	if authority_armed and not boss.code_projectiles.is_empty():
-		SignalFX.authority_packets(canvas,boss)
 	if boss.covers_player():
 		var foot := player.global_position
 		canvas.draw_arc(foot, 19, 0, TAU, 12, Color("12112a"), 11)

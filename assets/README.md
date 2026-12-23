@@ -10,14 +10,13 @@
 | `duelist` | 48×48 | 4층, 14열 × 3행. 앞, 오른쪽, 뒤. 왼쪽은 좌우 반전. 각 행은 대기 두 장, 걷기 두 장, 첫 베기, 대시, 패링, 피격, 되베기, 내딛는 베기, 무릎 짚기, 누움 A·B, 넘어짐. 누움과 넘어짐은 앞모습을 돌리거나 기울인 셀이라 세 행이 같음 | 발 중앙 (24, 44) |
 | `prism_edge` | 64×23 | 검신, 단순한 손잡이 가드, 새김무늬 3층. 게임에서는 손잡이를 중심으로 회전 | 손잡이 (8, 11), 끝 (63, 11) |
 | `student` | 40×40 | 초기 학생 시안 3층, 8열 × 3행. 비교용으로만 보존 | 발 중앙 (20, 36) |
-| `terminal` | 36×38 | 대표 PC 소품 1층, 한 장 | 소품 시안 |
 | `after_hours`, `ai_chamber` | 640×360 | 각각 5층. 바닥, 벽, 모니터와 화분, 조명, 앞쪽 난간 | 왼쪽 위에서 3배 확대 |
 
 학생은 작은 가방, 짙은 교복, 머리, 셔츠와 넥타이를 레이어로 나누었습니다. `tools/draw_duelist.gd`는 도트 배열로 학생과 검의 원본과 PNG를 다시 만듭니다. 수작업 편집본을 보존한 뒤에만 실행하세요. 무기는 `scripts/gameplay/blade_fx.gd`가 손 위치와 방향에 따라 회전시킵니다. 검의 얇은 궤적은 공격 반경 225와 좌우 58도에서 계산합니다.
 
 선생님의 머리카락은 **Side part** 레이어 하나로 분리했습니다. 안경과 눈은 **Face and glasses**에 있습니다. 머리카락을 바꾸면 여덟 프레임을 함께 확인하세요. 편집 후 같은 크기와 열 수로 PNG를 다시 내보냅니다. `tools/check_pixel_art.gd`는 현재 저장한 RGBA 셀 구조를 읽어 레이어를 합성하고 PNG의 각 칸과 일치하는지 비교합니다. Aseprite에서 다시 저장해 구조가 바뀐 경우 실제 에디터로도 확인하세요.
 
-기존 `night_lab`은 초기 시안입니다. `tools/make_night_lab.py`는 그 초기 맵만 다시 만듭니다. 실전 배경은 두 새 맵입니다. `instructor_portrait.png`는 타이틀과 체력 바에 쓰는 별도 일러스트입니다. 원본 인물 사진이나 실명, 목소리는 게임에 넣지 않았습니다.
+`instructor_portrait.png`는 타이틀과 체력 바에 쓰는 별도 일러스트입니다. 원본 인물 사진이나 실명, 목소리는 게임에 넣지 않았습니다.
 
 ## 보스 발동음
 
@@ -54,11 +53,11 @@
 | --- | --- |
 | `lock_on`, `rush`, `cut` | 코드 절단의 점점 빨라지는 다섯 번의 금속음, 돌진, 베기 |
 | `pulse`, `fall` | 마이크의 낮은 세 박자, 낙하 직전 하행음 |
-| `warning`, `beam` | 일반 경고 두 번과 안경 빔 발사 |
+| `warning` | 일반 경고 두 번 |
 | `swing`, `strike`, 각 `_2`, `_3` | 휘두르기 3종을 바꾸어 쓰고 명중한 경우에만 같은 틱에 금속 긁힘을 더함 |
 | `hit` | 플레이어 피격 |
 | `packet`, `parry` | 금색 코드 예고와 반사 성공 |
-| `typing`, `compile` | 빨간 코드 입력과 3회 발사 |
+| `typing` | 빨간 코드 입력 |
 | `fix`, `burst` | 수정 키 등장과 반격 |
 | `override`, `clear`, `retry` | 공간 전환, 승리, 재시도 |
 
@@ -84,8 +83,6 @@ Use case: stylized-concept, character revision. Redraw the character portrait in
 ```
 
 `instructor_rig.png`: `instructor.png`를 몸, 머리, 팔로 나눈 부품입니다. `tools/make_teacher_rig.py`가 만들며, 중간 팔과 든 팔만 같은 색으로 새로 그렸습니다. 스킬별 동작은 `scripts/gameplay/teacher_rig.gd`에 있습니다.
-
-`thunder.wav`, `storm_rise.wav`: 최종 문제의 번개와 고조음입니다. `tools/make_storm_audio.py`로 직접 합성했습니다(고정 시드, 외부 샘플 없음).
 
 `strike_heavy.wav`: 3타의 무게를 더하는 저음입니다(`tools/make_player_cues.py`).
 
