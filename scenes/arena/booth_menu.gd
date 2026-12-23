@@ -20,6 +20,7 @@ var hud: Node2D
 var game: Node
 var page := Page.HOME
 var stick_axis := -1
+var stick_step := -1000
 var focus := -1
 var hover := -1
 var music := 8
@@ -175,6 +176,12 @@ func handle(event: InputEvent) -> void:
 			return
 	var dx := int(event.is_action_pressed("ui_right")) - int(event.is_action_pressed("ui_left"))
 	var dy := int(event.is_action_pressed("ui_down")) - int(event.is_action_pressed("ui_up"))
+	if (dx != 0 or dy != 0) and (event is InputEventJoypadMotion or event is InputEventJoypadButton):
+		# The booth's stick reports each push twice, as an axis and as a hat.
+		var now := Time.get_ticks_msec()
+		if now - stick_step < 120:
+			return
+		stick_step = now
 	if page == Page.OPTIONS and dx != 0 and focus in [0,1]:
 		_activate(focus,Vector2.ZERO,dx)
 	elif dx != 0 or dy != 0:

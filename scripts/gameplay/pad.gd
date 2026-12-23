@@ -2,9 +2,10 @@ class_name Pad
 extends RefCounted
 ## The arcade stick: one stick and three buttons. Whichever device was touched last decides
 ## the words on screen, so the booth can put stickers reading 공격, 패링 and 대시 on it.
-## Button numbers are the stick's own order: 1 attack, 2 parry, 3 dash.
-const BUTTONS := {&"attack": [0, 5], &"parry": [1, 4], &"dodge": [2, 3]}
-const START := [6, 7, 9]
+## The numbers are those of the booth's MAKE Stick Mini (it shows up as "ISTsolution MAKE Stick V3.6"),
+## counted from 0: Windows' joy.cpl shows them one higher. Its other buttons do nothing on purpose.
+const BUTTONS := {&"attack": [4], &"parry": [3], &"dodge": [0]}
+const START := [6]
 const MOVES := {&"move_left": [0, -1.0, 13], &"move_right": [0, 1.0, 14], &"move_up": [1, -1.0, 11], &"move_down": [1, 1.0, 12]}
 const WORDS := [["SPACE 대시", "대시"], ["우클릭 패링", "패링"], ["좌클릭 공격", "공격"], ["좌클릭 유지", "공격 버튼 꾹"],
 	["우클릭으로", "패링 버튼으로"], ["우클릭", "패링 버튼"], ["좌클릭", "공격 버튼"], ["WASD", "스틱"], ["SPACE", "대시 버튼"],

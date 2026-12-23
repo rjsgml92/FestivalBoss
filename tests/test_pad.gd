@@ -1,5 +1,9 @@
 extends SceneTree
 ## The arcade stick: every action reachable with one stick and four buttons, and the words follow.
+const ATTACK := 4
+const PARRY := 3
+const DASH := 0
+const START := 6
 var checks := 0
 var failures := 0
 func check(ok: bool, label: String) -> void:
@@ -39,25 +43,28 @@ func run() -> void:
 	game.pause_on_focus_loss = false
 	for i in 10:
 		await physics_frame
+	# The MAKE Stick sends the hat along with the axis.
 	stick(1, 1.0)
+	button(12, true)
 	stick(1, 0.9)
 	await physics_frame
 	stick(1, 0.0)
+	button(12, false)
 	check(Pad.on, "the stick is noticed")
 	check(game.hud.menu.focus == 1, "one push moves the menu one step")
 	check(Pad.words("좌클릭 공격") == "공격" and Pad.words("우클릭!") == "패링 버튼!", "words for the stick")
-	await tap(0)
+	await tap(ATTACK)
 	check(game.hud.menu.page != 0, "attack opens the chosen page")
-	await tap(1)
+	await tap(PARRY)
 	check(game.hud.menu.page == 0, "parry goes back")
 	game.reset_round(true)
 	game.hud.menu.reset()
-	await tap(0)
+	await tap(ATTACK)
 	for i in 2400:
 		if game.player.controls_enabled:
 			break
 		if i % 60 == 0:
-			await tap(0)
+			await tap(ATTACK)
 		await physics_frame
 	check(game.session.is_playing() and game.player.controls_enabled, "attack starts and skips the opening")
 	game.boss.set_active_enabled(false)
@@ -70,31 +77,31 @@ func run() -> void:
 	stick(0, 0.0)
 	check(game.player.position.x < x - 60.0, "stick walks")
 	await physics_frame
-	button(2, true)
+	button(DASH, true)
 	await physics_frame
 	await physics_frame
 	check(game.player.state == PlayerController.State.DASH, "dash button")
-	button(2, false)
+	button(DASH, false)
 	for i in 40:
 		await physics_frame
-	button(1, true)
+	button(PARRY, true)
 	await physics_frame
 	await physics_frame
 	check(game.player.is_parrying(), "parry button")
-	button(1, false)
+	button(PARRY, false)
 	for i in 60:
 		await physics_frame
 	game.boss.set_active_enabled(true)
 	game.player.position = game.boss.position + Vector2(150, 100)
 	var hp: int = game.boss.hp
-	button(0, true)
+	button(ATTACK, true)
 	for i in 12:
 		await physics_frame
-	button(0, false)
+	button(ATTACK, false)
 	check(game.boss.hp < hp, "attack finds the teacher without a mouse")
-	await tap(7)
+	await tap(START)
 	check(game.paused, "start pauses")
-	await tap(0)
+	await tap(ATTACK)
 	check(not game.paused, "attack goes on")
 	var key := InputEventKey.new()
 	key.physical_keycode = KEY_W
