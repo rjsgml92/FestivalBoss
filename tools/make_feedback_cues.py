@@ -49,3 +49,13 @@ render("permission_ok", .54, 250, lambda t, air, cloth:
        sum(.14 * tone(hz * max(0, t - delay)) * exp(-10 * max(0, t-delay))
            * min(1, max(0, (t-delay)*300))
            for hz, delay in ((392,0), (587,.07), (784,.14), (1175,.19))))
+
+# The school's announcement chime: two soft struck bars, ding, dong.
+render("chime", 1.5, 260, lambda t, air, cloth:
+       sum(.20 * (tone(hz * u) + .35 * tone(hz * 2.76 * u) * exp(-9 * u) + .18 * tone(hz * 5.4 * u) * exp(-22 * u))
+           * exp(-3.4 * u) * min(1, u * 260)
+           for hz, u in ((659.3, t), (523.3, max(0, t - .42)))))
+
+# The blade rings off a guarded bug: one short dull "ting", unlike the parry.
+render("deflect", .22, 261, lambda t, air, cloth:
+       .5 * (tone(1870 * t) * exp(-26 * t) + .5 * tone(2930 * t) * exp(-40 * t) + .5 * tone(410 * t) * exp(-55 * t)) * min(1, t * 900))

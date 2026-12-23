@@ -111,7 +111,7 @@ func clock_and_freeze() -> void:
 	check(boss.state == BossController.State.TELEGRAPH, "then the attack is announced")
 
 func modes() -> void:
-	var taken := [18, 26, 30]
+	var taken := [15, 23, 30]
 	var dealt := [25, 20, 20]
 	for i in 3:
 		game.set_mode(i)
@@ -200,7 +200,7 @@ func endings() -> void:
 	check(game.ending_left == 0.0 and game.hud.cut_percent() == 0, "results after two seconds")
 	game.reset_round()
 	check(player.state == PlayerController.State.MOVE and player.down_phase() == -1, "standing again on retry")
-	boss.apply_damage(1280, 6)
+	boss.apply_damage(2560, 6)
 	check(game.hud.cut_percent() == 40, "progress matches the bar on screen, not the hidden total")
 	boss.apply_damage(boss.PHASE_THRESHOLD, 7)
 	while boss.state == BossController.State.TRANSITION:
@@ -422,7 +422,7 @@ func heavy_parry() -> void:
 func demo() -> void:
 	game.reset_round(true)
 	game.start_demo()
-	check(game.demo != null and game.prologue_left == 0.0 and game.intro_left > 0.0, "the demo opens with the teacher")
+	check(game.demo != null and game.intro_left > 0.0, "the demo opens with the teacher")
 	var ticks := 0
 	var saw_ai := false
 	while game.demo != null and ticks < 9000:
@@ -443,14 +443,18 @@ func story() -> void:
 	game.reset_round(true)
 	game.start_requested = true
 	step(2)
-	check(game.prologue_left > 0.0 and game.session.remaining_time == 180.0, "the prologue comes first")
-	step(int(Story.PROLOGUE_TIME * 60.0) + 2)
-	check(game.prologue_left == 0.0 and game.intro_left > 0.0, "then the teacher")
+	check(game.intro_left > 0.0 and game.session.remaining_time == 180.0, "the teacher's entrance comes first")
+	for lines: Array in [Story.WAY.map(func(l: Array): return l[1]), Story.ENTRANCE.map(func(l: Array): return l[2]), Story.VICTORY.map(func(l: Array): return l[1]), Story.BARKS.values(), Story.DOMAIN, [Story.DEFEAT]]:
+		for words: String in lines:
+			check(words.length() <= 24, "short enough to read on the move: " + words)
+	for i in Story.VICTORY.size():
+		var till: float = Story.VICTORY[i + 1][0] if i + 1 < Story.VICTORY.size() else Finale.STAMP - 0.2
+		check(till - float(Story.VICTORY[i][0]) >= 1.79, "time to read the ending, line %d" % i)
 	game.session.finish_defeat()
 	game.ending_left = 0.0
 	game.start_requested = true
 	step(1)
-	check(game.prologue_left == 0.0 and game.intro_left == 0.0, "a retry goes straight to the fight")
+	check(game.intro_left == 0.0, "a retry goes straight to the fight")
 
 func flashes() -> void:
 	var fx: Node = game.stage.fx
@@ -501,7 +505,7 @@ func play_log() -> void:
 	var head := file.get_csv_line()
 	var row := file.get_csv_line()
 	var second := file.get_csv_line()
-	check(head.size() == 27 and row.size() == 27 and second.size() == 27, "one header, one line per round")
+	check(head.size() == 26 and row.size() == 26 and second.size() == 26, "one header, one line per round")
 	check(row[1] == "축제" and row[2] == "패배" and row[9] == "2" and row[10] == "안경 빔", "mode, result, hits and cause of the last hit")
 	check(row[head.find("피격: 마이크 음파")] == "1" and row[head.find("피격: 안경 빔")] == "1", "hits per pattern")
 	file.close()

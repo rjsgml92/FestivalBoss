@@ -41,7 +41,7 @@ func run() -> void:
 	record.set_recording_active(true)
 	game.reset_round()
 	var lowest := INF
-	# -- --only=leap_slam: just that AI room attack, four times.
+	# -- --only=shadow_step: just that AI room attack, four times.
 	var only := ""
 	for arg in OS.get_cmdline_user_args():
 		if arg.begins_with("--only="):
@@ -61,7 +61,7 @@ func run() -> void:
 			continue
 		game.player.restore(100)
 		game.boss.force_pattern_for_test(p)
-		lowest = minf(lowest, await measure("AI room " + p, 4.2 if p in [&"shadow_step", &"leap_slam"] else 2.6))
+		lowest = minf(lowest, await measure("AI room " + p, 4.2 if p == &"shadow_step" else 2.6))
 	game.boss.apply_damage(9999, 90002)
 	await measure("kill and ending", 9.0)
 	record.set_recording_active(false)

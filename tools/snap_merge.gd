@@ -1,5 +1,5 @@
 extends SceneTree
-## Pictures of the joined version: combo, ambush, leap, adrenaline, stick words. Windowed.
+## Pictures of the joined version: combo, ambush, adrenaline, stick words. Windowed.
 ## <engine> --path . --script tools/snap_merge.gd [-- --wild]
 const DT := 1.0 / 60.0
 var game: Node
@@ -77,12 +77,6 @@ func run() -> void:
 	start(&"afterimage_rend", Vector2(1300, 720))
 	await wait(70)
 	await snap("rend")
-	start(&"leap_slam", Vector2(1100, 700))
-	await wait(100)
-	Pad.on = true
-	await snap("leap-warn")
-	await until(0.3)
-	await snap("leap-wave")
 	start(&"red_shift", Vector2(1300, 720))
 	await wait(25)
 	await snap("rush")

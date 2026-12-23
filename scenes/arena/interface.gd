@@ -21,7 +21,6 @@ const PATTERNS := {
 	&"combo_slash": ["연속 참격", "원이 노래지면 우클릭"],
 	&"shadow_step": ["배후 습격", "느낌표가 뜬 곳에서 멀리 대시"],
 	&"afterimage_rend": ["잔상 폭파", "우클릭 패링 또는 줄 밖으로"],
-	&"leap_slam": ["도약 강타", "원과 십자 밖으로 이동"],
 	&"glasses_beam": ["안경 빔", "빔을 가로질러 대시"],
 	&"code_transmission": ["코드 전송", "금색이 닿을 때 우클릭"],
 	&"red_compile": ["오류 컴파일", "선 옆으로 피하거나 우클릭"],
@@ -124,8 +123,6 @@ func _draw_screen() -> void:
 		menu.pause()
 	elif not session.is_playing() and game.ending_left <= 0.0:
 		_results()
-	elif game.prologue_left > 0.0:
-		game.Cinematic.prologue(self,Story.PROLOGUE_TIME-game.prologue_left)
 	elif game.hall.on:
 		game.hall.screen(self)
 	elif session.state == GameSession.State.VICTORY and not game.ending_stamped():
@@ -144,6 +141,7 @@ func _draw_screen() -> void:
 		if game.ending_left > 0.0:
 			_ending()
 		if game.intro_left > 0.0:
+			game.Cinematic.held_code(self, _screen(boss.position + boss.rig.grip(true)), game.INTRO_DURATION - game.intro_left)
 			game.Cinematic.intro(self,game.INTRO_DURATION-game.intro_left,game.INTRO_DURATION)
 		elif boss.state == BossController.State.TRANSITION:
 			game.Cinematic.domain(self,boss.TRANSITION_TIME-boss.state_timer,boss.domain_beat(),game.DOMAIN_PULSE)
@@ -472,8 +470,6 @@ func _instruction() -> void:
 		color = MINT if id == &"" else (GOLD if boss.PARRYABLE.has(id) else ROSE)
 		if id == &"shadow_step" and boss.melee != null and not boss.melee.marked() and boss.melee.stage == 0:
 			hint = "빨간 그림자를 보세요"
-		elif id == &"leap_slam" and boss.melee != null and boss.melee.waves == 0:
-			hint = "빨간 원 밖으로 대시"
 		elif boss.phase == 2 and id == &"data_drop":
 			hint = "1차  ·  다음 원도 피하세요" if boss.drop_waves_left > 0 else "2차  ·  새 원 밖으로 이동"
 		elif id == &"red_compile" and boss.compile_cleared_screen():

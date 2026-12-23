@@ -43,7 +43,7 @@ static func floor_marks(c: CanvasItem, b: BossController) -> void:
 			if live and b.rush.age < RedShift.RUN:
 				var foot := b.rush.at(b.rush.age)
 				BladeFX.jet(c,foot,b.rush.direction,minf(b.rush.age*840,170),true,true)
-		&"combo_slash", &"shadow_step", &"afterimage_rend", &"leap_slam":
+		&"combo_slash", &"shadow_step", &"afterimage_rend":
 			if b.melee != null:
 				_melee_floor(c, b.melee, t, live, b.press_now())
 		&"red_compile":
@@ -93,13 +93,12 @@ static func floor_marks(c: CanvasItem, b: BossController) -> void:
 						continue
 					for rect in zone.rects:
 						_tile(c,rect,ratio,active_pass)
-			if b.phase == 2:
-				for zone in b.error_zones:
-					OverrideFX.zone_frame(c,zone)
+			for zone in b.error_zones:
+				OverrideFX.zone_frame(c,zone)
 		&"mic_shockwave":
 			var center := b.get_body_center()
 			_ring(c,center,b.mic_radius(),t,live)
-			if live and b.phase == 2:
+			if live:
 				OverrideFX.roar(c,center,b.mic_radius(),t)
 			if live:
 				var radius := b.mic_radius()*smoothstep(0,0.92,t)
@@ -160,15 +159,14 @@ static func upper(c: CanvasItem,b: BossController) -> void:
 	match b.current_pattern.pattern_id:
 		&"red_shift":
 			_rush_cut(c,b.rush,t,live,b.get_body_center(),b.press_now())
-		&"combo_slash", &"shadow_step", &"afterimage_rend", &"leap_slam":
+		&"combo_slash", &"shadow_step", &"afterimage_rend":
 			if b.melee != null:
 				_melee_upper(c, b, b.melee, live)
 		&"red_compile":
 			_compile_packets(c,b,t,live)
 		&"error_zone":
-			if b.phase == 2:
-				for zone in b.error_zones:
-					OverrideFX.zone_eruption(c,zone)
+			for zone in b.error_zones:
+				OverrideFX.zone_eruption(c,zone)
 		&"data_drop":
 			for i in b.drop_points.size():
 				if live:
@@ -192,8 +190,8 @@ static func upper(c: CanvasItem,b: BossController) -> void:
 				var hue := MINT if proj.reflected else GOLD
 				if proj.reflected:
 					BladeFX.jet(c,pos,dir,118,false)
-				elif b.phase == 2:
-					OverrideFX.gold_wake(c,pos,dir)
+				else:
+					OverrideFX.gold_wake(c,pos,dir,origin.distance_to(pos)-60.0)
 				for i in range(1,5):
 					var at := pos-dir*i*19
 					c.draw_rect(Rect2(at-Vector2(9,9),Vector2(18,18)), Color(hue,0.8-i*0.15))
@@ -297,108 +295,11 @@ static func _melee_floor(c: CanvasItem, m: Phase2Melee, t: float, live: bool, pr
 					c.draw_circle(p, hw * (0.55 + 0.65 * blast_t), Color(1.0, 0.25, 0.35, 0.36 * power))
 					var cross_dir := side.rotated(0.4 if i % 2 == 0 else -0.4)
 					BladeFX.shard(c, p, cross_dir, hw * 1.35, 13.0 * power, Color(WHITE, power))
-		&"leap_slam":
-			var fixed_dirs := m.get_cross_dirs()
-			var landing_prog := t if not live else 1.0
-			var slammed := live and m.age >= Phase2Melee.LEAP_LAND_TIME
-			var slam_hot := slammed and m.age <= Phase2Melee.LEAP_LAND_TIME + 0.16
-			# Fixed + cross tracking reticle under player's feet during the 3s sky vanish!
-			c.draw_circle(m.finish, m.radius, Color("ee174a85") if slam_hot else Color("f526522e"))
-			c.draw_arc(m.finish, m.radius, 0, TAU, 48, INK, 8)
-			c.draw_arc(m.finish, m.radius, 0, TAU, 48, WHITE if slam_hot else RED, 4)
-			if not slammed:
-				# 3-second countdown fill ring + sharp + homing crosshair right under feet
-				c.draw_arc(m.finish, m.radius * landing_prog, 0, TAU, 44, RED, 9 if t >= m.lock else 6)
-				for dir in fixed_dirs:
-					var end_pt := m.finish + dir * Phase2Melee.LEAP_WAVE_LEN
-					var side := dir.orthogonal() * Phase2Melee.LEAP_WAVE_HALF_W
-					c.draw_line(m.finish, end_pt, Color("f5265226"), Phase2Melee.LEAP_WAVE_HALF_W * 1.85)
-					for s in [-1, 1]:
-						c.draw_line(m.finish + side * s, end_pt + side * s, INK, 6)
-						c.draw_line(m.finish + side * s, end_pt + side * s, WHITE if t >= m.lock else RED, 3)
-					c.draw_line(m.finish, m.finish + dir * (m.radius * 1.25), WHITE if t >= m.lock else RED, 5)
-			else:
-				# Cracked ground crater + faint persistent fixed + lanes between waves
-				for ci in 10:
-					var ca := ci * TAU / 10.0 + 0.15
-					var cp := m.finish + Vector2.from_angle(ca) * (m.radius * 0.98)
-					c.draw_line(m.finish + Vector2.from_angle(ca) * 30.0, cp, INK, 6)
-					c.draw_line(m.finish + Vector2.from_angle(ca) * 30.0, cp, Color("ff5c77cc"), 2.5)
-				for dir in fixed_dirs:
-					var end_pt := m.finish + dir * Phase2Melee.LEAP_WAVE_LEN
-					c.draw_line(m.finish, end_pt, Color("f526521e"), Phase2Melee.LEAP_WAVE_HALF_W * 1.7)
-			# Active fixed + CRIMSON LIGHTNING wave eruptions (팡 · 팡 · 팡!)
-			if live and m.active_wave_index >= 1:
-				var w_start := Phase2Melee.LEAP_WAVE_1_START if m.active_wave_index == 1 else (Phase2Melee.LEAP_WAVE_2_START if m.active_wave_index == 2 else Phase2Melee.LEAP_WAVE_3_START)
-				var w_end := Phase2Melee.LEAP_WAVE_1_END if m.active_wave_index == 1 else (Phase2Melee.LEAP_WAVE_2_END if m.active_wave_index == 2 else Phase2Melee.LEAP_WAVE_3_END)
-				var w_hw := Phase2Melee.LEAP_WAVE_3_HALF_W if m.active_wave_index == 3 else Phase2Melee.LEAP_WAVE_HALF_W
-				var local_age := m.age - w_start
-				if m.age <= w_end:
-					var w_prog := clampf(local_age / (w_end - w_start), 0.0, 1.0)
-					var w_power := 1.0 - smoothstep(0.52, 1.0, w_prog)
-					var reach := Phase2Melee.LEAP_WAVE_LEN * smoothstep(0.0, 0.18, local_age)
-					var flicker := int(m.age * 36.0) + m.active_wave_index * 17
-					var overcharged := m.active_wave_index == 3
-					for d_idx in fixed_dirs.size():
-						var dir := fixed_dirs[d_idx]
-						var end_pt := m.finish + dir * reach
-						var side := dir.orthogonal()
-						# Scorched crimson electric floor glow
-						c.draw_line(m.finish, end_pt, Color(0.75, 0.04, 0.22, 0.44 * w_power), w_hw * 2.05)
-						c.draw_line(m.finish, end_pt, Color(1.0, 0.16, 0.36, 0.34 * w_power), w_hw * 1.1)
-						# 3 crackling crimson lightning arcs racing along each fixed + corridor!
-						_crimson_bolt(c, m.finish, end_pt, 15.0 if overcharged else 12.0, w_power, flicker + d_idx * 31, overcharged)
-						_crimson_bolt(c, m.finish + side * (w_hw * 0.42), end_pt + side * (w_hw * 0.36), 7.0, w_power * 0.9, flicker + d_idx * 47 + 9, overcharged)
-						_crimson_bolt(c, m.finish - side * (w_hw * 0.42), end_pt - side * (w_hw * 0.36), 7.0, w_power * 0.9, flicker + d_idx * 61 + 19, overcharged)
 
 static func _melee_upper(c: CanvasItem, b: BossController, m: Phase2Melee, live: bool) -> void:
 	_ambush_mark(c, m)
 	if m.kind == &"combo_slash" or (m.kind == &"shadow_step" and m.stage > 0):
 		_melee_blade(c, b, m)
-	if not live:
-		return
-	match m.kind:
-		&"leap_slam":
-			# Dramatic landing shock ring + flying ground debris shards shooting upward on impact!
-			if m.age >= Phase2Melee.LEAP_LAND_TIME and m.age <= Phase2Melee.LEAP_LAND_TIME + 0.42:
-				var u := clampf((m.age - Phase2Melee.LEAP_LAND_TIME) / 0.42, 0.0, 1.0)
-				var power := 1.0 - u
-				c.draw_arc(m.finish, lerpf(48.0, m.radius * 1.35, u), 0, TAU, 48, Color(WHITE, power), 15.0 * power)
-				c.draw_arc(m.finish, lerpf(24.0, m.radius * 1.10, u), 0, TAU, 48, Color(RED, power), 10.0 * power)
-				for d_i in 14:
-					var ang := d_i * TAU / 14.0 + 0.25
-					var spread := lerpf(28.0, 265.0 + float((d_i * 37) % 90), u)
-					var arc_y := -sin(PI * minf(1.0, u * 1.15)) * (160.0 + float((d_i * 53) % 130))
-					var dp := m.finish + Vector2(cos(ang) * spread, sin(ang) * spread * 0.55 + arc_y)
-					var shard_dir := Vector2(cos(ang) * 0.45, -1.0 + u * 1.4).normalized()
-					BladeFX.shard(c, dp, shard_dir, 26.0 * power, 9.0 * power, Color(INK, power))
-					BladeFX.shard(c, dp, shard_dir, 20.0 * power, 5.5 * power, Color(AMBER if d_i % 3 == 0 else RED, power))
-			# Sky-piercing vertical CRIMSON LIGHTNING bolts erupting straight UP out of the cracked floor!
-			if m.active_wave_index >= 1:
-				var w_start := Phase2Melee.LEAP_WAVE_1_START if m.active_wave_index == 1 else (Phase2Melee.LEAP_WAVE_2_START if m.active_wave_index == 2 else Phase2Melee.LEAP_WAVE_3_START)
-				var w_end := Phase2Melee.LEAP_WAVE_1_END if m.active_wave_index == 1 else (Phase2Melee.LEAP_WAVE_2_END if m.active_wave_index == 2 else Phase2Melee.LEAP_WAVE_3_END)
-				var local_age := m.age - w_start
-				if m.age <= w_end:
-					var w_prog := clampf(local_age / (w_end - w_start), 0.0, 1.0)
-					var w_power := 1.0 - smoothstep(0.52, 1.0, w_prog)
-					var reach := Phase2Melee.LEAP_WAVE_LEN * smoothstep(0.0, 0.18, local_age)
-					var overcharged := m.active_wave_index == 3
-					var pillar_scale := 1.28 if overcharged else 1.0
-					var flicker := int(m.age * 40.0) + m.active_wave_index * 23
-					var dirs := m.get_cross_dirs_for_wave(m.active_wave_index)
-					for d_idx in dirs.size():
-						var dir := dirs[d_idx]
-						for s_idx in 6:
-							var dist := 110.0 + float(s_idx) * 165.0
-							if dist > reach:
-								break
-							var base_pt := m.finish + dir * dist
-							var bolt_h := (165.0 + float((s_idx * 43) % 95)) * pillar_scale * (0.55 + 0.45 * w_power)
-							var top_pt := base_pt + Vector2(dir.x * 26.0, -bolt_h)
-							_crimson_bolt(c, base_pt, top_pt, 12.0 * pillar_scale, w_power, flicker + d_idx * 19 + s_idx * 37, overcharged)
-							# Ground electric flash node
-							c.draw_circle(base_pt, 24.0 * w_power * pillar_scale, Color(1.0, 0.15, 0.35, 0.45 * w_power))
-							BladeFX.glint(c, base_pt, dir, 26.0 * w_power * pillar_scale, GOLD if overcharged else RED, w_power)
 
 ## Beside the teacher the gauge fills: an orange circle round the teacher shows how near, and
 ## light runs from the teacher to the student while it does.
@@ -522,37 +423,6 @@ static func _ambush_mark(c: CanvasItem, m: Phase2Melee) -> void:
 		c.draw_colored_polygon(PackedVector2Array([foot + Vector2(-w - grow, -tall - grow), foot + Vector2(w + grow, -tall - grow), foot + Vector2(w * 0.55 + grow, -tall * 0.28 + grow), foot + Vector2(-w * 0.55 - grow, -tall * 0.28 + grow)]), tone)
 		c.draw_rect(Rect2(foot + Vector2(-w * 0.75 - grow, -tall * 0.16 - grow * 0.4), Vector2(w * 1.5 + grow * 2.0, w * 1.5 + grow * 1.4)), tone)
 
-static func _crimson_bolt(c: CanvasItem, a: Vector2, b: Vector2, width: float, power: float, seed_val: int, overcharged: bool = false) -> void:
-	if power <= 0.02 or a.distance_squared_to(b) < 4.0:
-		return
-	var segs := 7
-	var dir := a.direction_to(b)
-	var perp := dir.orthogonal()
-	var total_len := a.distance_to(b)
-	var jitter_amp := clampf(total_len * 0.075, 10.0, 36.0)
-	var pts := PackedVector2Array()
-	pts.append(a)
-	for i in range(1, segs):
-		var frac := float(i) / float(segs)
-		var h := sin(float(seed_val * 17 + i * 73)) * cos(float(seed_val * 11 + i * 29))
-		pts.append(a.lerp(b, frac) + perp * (h * jitter_amp))
-	pts.append(b)
-	# Three layers and one fork: up to 24 of these are on screen at once.
-	c.draw_polyline(pts, Color(0.45, 0.03, 0.16, 0.65 * power), width * 2.3)
-	c.draw_polyline(pts, Color(1.0, 0.20, 0.38, 0.95 * power), width)
-	c.draw_polyline(pts, Color(1.0, 0.92, 0.80 if overcharged else 0.92, power), maxf(2.5, width * 0.36))
-	# Forked electric branches snapping off the main bolt
-	for f_idx in [4]:
-		if f_idx < pts.size() - 1:
-			var origin_pt := pts[f_idx]
-			var side_sign := 1.0 if ((seed_val + f_idx) % 2 == 0) else -1.0
-			var fork_dir := dir.rotated(side_sign * 0.65)
-			var fork_len := clampf(total_len * 0.16, 28.0, 88.0)
-			var mid_pt := origin_pt + fork_dir * (fork_len * 0.55) + perp * (side_sign * 10.0)
-			var tip_pt := origin_pt + fork_dir * fork_len
-			var fpts := PackedVector2Array([origin_pt, mid_pt, tip_pt])
-			c.draw_polyline(fpts, Color(1.0, 0.15, 0.34, 0.82 * power), maxf(2.5, width * 0.48))
-
 static func _compile_lanes(c: CanvasItem, b: BossController, t: float, live: bool) -> void:
 	monitor_warning(c,t,live)
 	var dir := b.compile_dir
@@ -588,8 +458,7 @@ static func _compile_packets(c: CanvasItem, b: BossController, t: float, live: b
 		return
 	for packet in b.red_packets:
 		var p: Vector2 = packet.pos
-		if b.phase == 2:
-			OverrideFX.red_wake(c,p,b.compile_dir,int(packet.label))
+		OverrideFX.red_wake(c,p,b.compile_dir,int(packet.label),(p-b.compile_starts[0]).dot(b.compile_dir) if not b.compile_starts.is_empty() else 0.0)
 		for i in range(1,6):
 			var tail := p - b.compile_dir * (21 + 13*i)
 			var delta := b.compile_dir.orthogonal() * (12 * sin(i*5+t*12))

@@ -70,7 +70,7 @@ func play() -> void:
 		await tap(&"restart")
 	else:
 		await test_controls()
-	while game.prologue_left > 0 or game.intro_left > 0:
+	while game.intro_left > 0:
 		await tick()
 	var saw_transition := false
 	var saw_rush := false
@@ -112,7 +112,7 @@ func play() -> void:
 				&"combo_slash", &"afterimage_rend":
 					goal = player.position
 					parry = boss.parry_contact_time() <= player.PARRY_WINDOW_DURATION and player.can_start_parry()
-				&"shadow_step", &"leap_slam":
+				&"shadow_step":
 					goal = pilot._clear_floor(boss, player)
 					dodge = player.position.distance_to(goal) > 150.0
 				&"mic_shockwave":
@@ -175,7 +175,7 @@ func play() -> void:
 		press(&"move_right", diff.x > 9.0)
 		press(&"dodge",dodge)
 		press(&"parry",parry)
-		var flee := defending and id in [&"red_shift", &"mic_shockwave", &"error_zone", &"matrix_cross", &"data_drop", &"shadow_step", &"leap_slam"]
+		var flee := defending and id in [&"red_shift", &"mic_shockwave", &"error_zone", &"matrix_cross", &"data_drop", &"shadow_step"]
 		var opening := not cautious or i % 96 > 32
 		press(&"attack",opening and delta.length()<264 and not dodge and not flee and id!=&"red_compile" and boss.state!=BossController.State.TRANSITION)
 		await tick()
@@ -236,10 +236,6 @@ func test_controls() -> void:
 	check(game.muted,"M mutes")
 	await tap(&"toggle_audio")
 	check(not game.muted,"M restores sound")
-	check(game.prologue_left > 0,"the prologue plays first")
-	for i in 20:
-		await tick()
-	await tap(&"restart")
 	check(game.intro_left > 0 and not player.controls_enabled and game.session.remaining_time==180,"intro locks combat at 3:00")
 	while game.intro_left>0:
 		await tick()

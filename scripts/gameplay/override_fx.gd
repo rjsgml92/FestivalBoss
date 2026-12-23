@@ -1,6 +1,6 @@
 class_name OverrideFX
 extends RefCounted
-## What the AI room adds to the attacks: strike marks, light pillars and craters, erupting error
+## The heavy half of the attacks: strike marks, light pillars and craters, erupting error
 ## zones, and louder gold and red volleys. Hit areas are always drawn by the attack itself.
 const INK := Color("2a0a26")
 const RED := Color("ff214d")
@@ -117,7 +117,7 @@ static func crater(c: CanvasItem, p: Vector2, r: float, life: float) -> void:
 		c.draw_polyline(line, Color("201a30", 0.8 * fade), 11)
 		c.draw_polyline(line, Color(AMBER.lerp(Color("a02043"), smoothstep(0.0, 0.7, u)), fade * (1.0 - 0.6 * u)), 4)
 
-## Error zones in the AI room: code pillars shoot up from every tile as it goes off.
+## Error zones: code pillars shoot up from every tile as it goes off.
 static func zone_eruption(c: CanvasItem, zone: Dictionary) -> void:
 	var t := (float(zone.timer) - float(zone.telegraph)) / float(zone.active)
 	if t < 0.0 or t >= 1.0:
@@ -148,19 +148,22 @@ static func zone_frame(c: CanvasItem, zone: Dictionary) -> void:
 	var core := Rect2(all.get_center(), Vector2.ZERO).grow_individual(all.size.x * 0.5 * t, all.size.y * 0.5 * t, all.size.x * 0.5 * t, all.size.y * 0.5 * t)
 	c.draw_rect(core, Color(RED, 0.20))
 
-static func gold_wake(c: CanvasItem, pos: Vector2, dir: Vector2) -> void:
+## `flown`: how far it has come, so the light never starts behind the hand that threw it.
+static func gold_wake(c: CanvasItem, pos: Vector2, dir: Vector2, flown: float = 230.0) -> void:
+	var k := clampf(flown / 230.0, 0.0, 1.0)
 	var side := dir.orthogonal()
 	for s: float in [-1.0, 1.0]:
-		c.draw_line(pos + side * s * 20.0, pos + side * s * 5.0 - dir * 170.0, Color(GOLD, 0.55), 6)
-	c.draw_line(pos, pos - dir * 230.0, Color(WHITE, 0.55), 9)
+		c.draw_line(pos + side * s * 20.0, pos + side * s * 5.0 - dir * 170.0 * k, Color(GOLD, 0.55), 6)
+	c.draw_line(pos, pos - dir * 230.0 * k, Color(WHITE, 0.55), 9)
 
-static func red_wake(c: CanvasItem, pos: Vector2, dir: Vector2, seed: int) -> void:
+static func red_wake(c: CanvasItem, pos: Vector2, dir: Vector2, seed: int, flown: float = 250.0) -> void:
+	var k := clampf(flown / 250.0, 0.0, 1.0)
 	var side := dir.orthogonal()
-	c.draw_line(pos, pos - dir * 210.0, Color(RED, 0.45), 40)
-	c.draw_line(pos, pos - dir * 160.0, Color(AMBER, 0.7), 20)
-	c.draw_line(pos, pos - dir * 110.0, Color(WHITE, 0.85), 8)
+	c.draw_line(pos, pos - dir * 210.0 * k, Color(RED, 0.45), 40)
+	c.draw_line(pos, pos - dir * 160.0 * k, Color(AMBER, 0.7), 20)
+	c.draw_line(pos, pos - dir * 110.0 * k, Color(WHITE, 0.85), 8)
 	for i in 5:
-		var q := (pos - dir * (60.0 + 38.0 * i) + side * (_hash(i + seed * 9, 31) - 0.5) * 78.0).snapped(Vector2(4, 4))
+		var q := (pos - dir * (60.0 + 38.0 * i) * k + side * (_hash(i + seed * 9, 31) - 0.5) * 78.0).snapped(Vector2(4, 4))
 		var s := 16.0 - 2.0 * i
 		c.draw_rect(Rect2(q - Vector2.ONE * s * 0.5, Vector2.ONE * s), AMBER if i % 2 else RED)
 

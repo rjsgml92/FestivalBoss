@@ -1,6 +1,9 @@
 extends SceneTree
-## Walks the corridor to the lab and saves pictures along the way: -- <folder>
+## Walks the way to the lab like a visitor and saves pictures along it: -- <folder>
 var game: Node
+var hall: Hall
+var player: PlayerController
+var clock := 0
 func _initialize() -> void:
 	run.call_deferred()
 func shot(name: String) -> void:
@@ -10,54 +13,87 @@ func shot(name: String) -> void:
 func ticks(n: int) -> void:
 	for i in n:
 		await physics_frame
+		clock += 1
+func until(done: Callable, limit: int = 900) -> void:
+	for i in limit:
+		if done.call():
+			return
+		await ticks(1)
+	print("gave up waiting at ", player.position)
+func keys(names: Array) -> void:
+	for action: StringName in [&"move_left", &"move_right", &"move_up", &"move_down", &"attack", &"parry", &"dodge"]:
+		if action in names:
+			Input.action_press(action)
+		else:
+			Input.action_release(action)
 func run() -> void:
 	change_scene_to_file("res://arena.tscn")
 	await scene_changed
 	game = current_scene
 	game.pause_on_focus_loss = false
+	hall = game.hall
+	player = game.player
 	game.reset_round()
-	game.hall.begin()
-	var hall: Hall = game.hall
-	var player: PlayerController = game.player
-	await ticks(75)
-	await shot("1_stairs")
-	player.position = Vector2(4760, 700)
-	await ticks(60)
-	await shot("2_window")
-	hall.swing(player.get_body_center(), Vector2.LEFT, 400.0, 1.0, 0)
-	await ticks(16)
-	await shot("3_cracked")
-	hall.window_now = Hall.WINDOWS.size()
-	hall.window_age = -1.0
-	hall._pass(Hall.DASH)
-	player.position = Vector2(3900, 700)
-	await ticks(75)
-	await shot("4_cable")
-	player.position = Vector2(3200, 700)
-	hall._pass(Hall.PARRY)
-	await ticks(45)
-	Input.action_press(&"move_left")
-	while not hall.turning:
-		await physics_frame
-	await ticks(18)
-	await shot("5_corner")
-	while not hall.flying:
-		await physics_frame
-	await ticks(20)
-	await shot("6_packet")
-	while hall.eta() > 0.05:
-		await physics_frame
-	await ticks(30)
-	await shot("7_parry")
-	Input.action_release(&"move_left")
-	hall.flying = false
-	hall.parried = 2
-	player.pace = 1.0
-	hall._pass(Hall.DOOR)
-	player.position = Vector2(1280, 720)
+	hall.begin()
+	await ticks(70)
+	await shot("01_stairs")
+	keys([&"move_up"])
+	await until(func(): return hall.line == 1 and hall.line_age > 1.0)
+	await shot("02_climbing")
+	await until(func(): return player.position.y < 720.0)
+	keys([&"move_left"])
+	await until(func(): return hall.bug_on and hall.mood_age > 0.35)
+	await shot("03_bug_arrives")
+	await until(func(): return hall.line == 3 and hall.line_age > 0.9)
+	await shot("04_bug_close")
+	keys([&"move_left", &"attack"])
+	await until(func(): return hall.bug_hits == 1)
+	await shot("05_bug_hit")
+	await until(func(): return hall.mend > 0.7)
+	await shot("06_mended")
+	keys([&"move_left"])
+	await until(func(): return hall.mend < 0.0 and player.position.x < 3300.0)
+	await shot("07_corridor")
+	await until(func(): return player.position.x < 2760.0)
+	keys([&"move_up"])
+	await until(func(): return hall.line == 4 and hall.line_age > 1.0)
+	await shot("08_passage")
+	await until(func(): return hall.bug_on)
+	keys([])
+	await until(func(): return hall.line == 5 and hall.line_age > 1.0)
+	await shot("09_big_bug")
+	await until(func(): return hall.flying and hall.eta() < 0.4)
+	await shot("10_gold")
+	await until(func(): return hall.eta() < 0.06)
+	keys([&"parry"])
+	await until(func(): return hall.returning)
+	await ticks(4)
+	keys([])
+	await shot("11_parried")
+	await until(func(): return hall.mood == Hall.Mood.RED and hall.mood_age > 0.8)
+	await shot("12_red")
+	keys([&"move_right"])
+	await until(func(): return hall.mood == Hall.Mood.CHARGE)
+	await ticks(5)
+	await shot("13_charge")
+	keys([])
+	await until(func(): return hall.mood == Hall.Mood.STUCK and hall.mood_age > 0.5)
+	await shot("14_stuck")
+	player.position = hall.bug_at + Vector2(0, 170)
+	keys([&"attack"])
+	await until(func(): return hall.mend > 0.7)
+	keys([])
+	await shot("15_mended")
+	player.position = Vector2(2740, -330)
 	await ticks(110)
-	await shot("8_door")
-	player.position = Vector2(1200, 590)
-	await ticks(28)
-	await shot("9_enter")
+	await shot("16_door")
+	keys([&"move_up"])
+	await until(func(): return hall.leave > 0.35)
+	await shot("17_enter")
+	await until(func(): return not hall.on)
+	keys([])
+	print("walk seconds ", clock / 60.0)
+	for at: float in [2.2, 4.4, 5.8]:
+		await until(func(): return game.INTRO_DURATION - game.intro_left > at)
+		await shot("18_entrance_%d" % int(at))
 	quit()

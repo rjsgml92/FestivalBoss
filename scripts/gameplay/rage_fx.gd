@@ -180,11 +180,6 @@ func _on_cue(cue: StringName) -> void:
 	var foot := boss.position
 	match cue:
 		&"boss_mic_impact":
-			if boss.melee != null:
-				# The last leap wave borrows this sound; its own bolts fill the floor already.
-				ring(foot, 320.0, WHITE, 0.42, 30.0)
-				crack(foot, 320.0, 8)
-				return
 			var r := boss.mic_radius()
 			for i in 3:
 				ring(foot, r * (1.0 + i * 0.12), [WHITE, VIOLET, RED][i], 0.42 + i * 0.12, 30.0 - i * 6.0)
@@ -277,7 +272,7 @@ func step(delta: float) -> void:
 		bolt(body + Vector2.from_angle(a) * 55.0, body + Vector2.from_angle(a + randf_range(-0.7, 0.7)) * randf_range(110.0, 175.0), RED if boss.phase == 1 else VIOLET, 0.16, 7.0)
 
 func session_on() -> bool:
-	return game.session.is_playing() and game.prologue_left <= 0.0 and game.intro_left <= 0.0 and not game.hall.on
+	return game.session.is_playing() and game.intro_left <= 0.0 and not game.hall.on
 
 static func _snap(p: Vector2) -> Vector2:
 	return p.snapped(Vector2(4, 4))

@@ -540,29 +540,6 @@ func _on_melee_impact(world_pos: Vector2, kind: StringName) -> void:
 			else:
 				light(stage.to_3d(world_pos, 0.55), RED, 9.5, 6.5, 0.42)
 				burst(stage.to_3d(world_pos, 0.35), HOT, true, Vector3.UP, 140.0)
-		&"leap_land":
-			kick(2.0)
-			screen_flash(0.28)
-			light(stage.to_3d(world_pos, 0.5), HOT, 11.5, 8.0, 0.48)
-			burst(stage.to_3d(world_pos, 0.25), HOT, true, Vector3.UP, 160.0)
-			burst(stage.to_3d(world_pos, 0.25), WHITE, true, Vector3.UP, 90.0)
-			for i in 3 if arena.wild() else 6:
-				puff(stage.to_3d(world_pos + Vector2.from_angle(i * TAU / (3.0 if arena.wild() else 6.0)) * 145.0, 0.1), 0.9)
-		&"leap_wave", &"leap_wave_final":
-			var is_final := kind == &"leap_wave_final"
-			kick(1.6 if is_final else 1.2)
-			# Three waves in a second (wild mode): only the last one lights the whole picture.
-			if is_final or boss.melee == null:
-				screen_flash(0.20)
-			light(stage.to_3d(world_pos, 0.6), GOLD if is_final else RED, 10.0 if is_final else 8.0, 7.0, 0.38)
-			burst(stage.to_3d(world_pos, 0.3), GOLD if is_final else HOT, true, Vector3.UP, 140.0)
-			# The wild mode has lightning of its own; more lights on top cost frames and hide the floor.
-			if boss.melee != null and not arena.wild():
-				var w_idx := maxi(1, boss.melee.active_wave_index)
-				for dir in boss.melee.get_cross_dirs_for_wave(w_idx):
-					var p_mid := world_pos + dir * 320.0
-					light(stage.to_3d(p_mid, 0.45), RED, 6.5, 4.5, 0.30)
-					puff(stage.to_3d(p_mid, 0.08), 0.5)
 		_:
 			kick(0.75)
 			light(stage.to_3d(world_pos, 0.55), Color(1, 0.22, 0.34), 8.5, 6.0, 0.32)
@@ -899,7 +876,7 @@ func _intro_beats() -> void:
 		boss_white = 0.6
 	if intro_seen < 1.9 and age >= 1.9:
 		screen_flash(0.3)
-	if intro_seen < 3.2 and age >= 3.2:
+	if intro_seen < arena.Cinematic.INTRO_TITLE and age >= arena.Cinematic.INTRO_TITLE:
 		screen_flash(0.35)
 		kick(0.9)
 		light(at(boss.get_body_center(), boss.position.y) + Vector3(0, 0, 0.6), RED, 10.0, 7.0, 0.8)

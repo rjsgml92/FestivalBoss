@@ -101,7 +101,7 @@ static func _prompt(c: CanvasItem, wait: float, at: Vector2) -> void:
 	c.draw_rect(Rect2(480, y - 74, 960, 5), MINT)
 	c.draw_set_transform(Vector2(960, y), 0.0, Vector2(pop, pop))
 	var font := Cine.FONT
-	var words := Pad.words("좌클릭  ·  마지막 오류를 베어라")
+	var words := Pad.words("좌클릭  ·  마지막 버그를 베어라")
 	var w := font.get_string_size(words, HORIZONTAL_ALIGNMENT_LEFT, -1, 46).x
 	c.draw_string(font, Vector2(-w * 0.5, 0), words, HORIZONTAL_ALIGNMENT_LEFT, -1, 46, CREAM)
 	c.draw_set_transform(Vector2.ZERO)

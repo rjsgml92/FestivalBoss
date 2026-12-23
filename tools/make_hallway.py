@@ -9,18 +9,21 @@
 Set BLENDER to the program's path if it is not in the usual place. Everything is original: the
 layout follows a walk through the school, the posters are made up, and no photo is used.
 
-The plan, in meters (X east, Z south; the game looks north, then turns to look east):
+The plan, in meters (X east, Z south; the game always looks north, so every wall that matters faces south):
 
-        | lab ... print room ... council |   the second corridor, X -5.2..0, walked north
-        |                                |
-    ----+                                +---- glass ---- doors ---- teal wall ----
+     music | LAB | print room | council     the top corridor, Z -12..-6.8
+     ------+     +----------------------
+     class |     |                          the passage, X -5.2..0, walked north
+    -------+     +---- glass ---- doors ---- teal wall ----
       first corridor, Z 0..5.2, walked west
     ------------------------- library ------------------+ stairs +-----------------
                                                         | up     |
 
+In the real school the last corridor turns right and the lab is on its side wall; that wall is
+turned to face the viewer here, in its real order.
+
 Each wall is drawn in its own space: x along it, h up, z out of it toward the viewer. Parts are named
-by the wall they stand on (N_ faces south, E_ faces west), so the game can hide a wall seen edge-on;
-L_ parts are floors and low things that show from every side. One picture pixel is 3 cm.
+N_ (walls) and L_ (floors and low things). One picture pixel is 3 cm.
 """
 import os
 import sys
@@ -59,6 +62,7 @@ def paint():
     words('sign_print', '인쇄실', '#e9e6f4', '#5a5470', 3)
     words('sign_council', '학생회의실', '#30402c', '#e7f3dc', 4)
     words('sign_music', '음악실', '#f1dfc8', '#4a2a22', 4)
+    words('sign_way', '정보실 ↑', '#10152c', '#8ff0e0', 4)
 
     # The lab's sign, with a circuit line running out of both ends.
     im, d = new(92, 26, '#7f95da')
@@ -206,6 +210,89 @@ def paint():
             d.line([(x + 1, y + 4), (x + 6, y + 4)], fill='#0d3b55')
     im.save(PICTURES / 'lab_window.png')
 
+    # The bugs: broken error windows that grew legs. One sheet each, five cels side by side:
+    # two of a scuttle, hurt, winding up, on its back.
+    ink, red, dark, eye = '#160713', '#ff2a50', '#3a0f26', '#fff1b8'
+
+    def bug(name, w, h, big):
+        cw, ch = w + 28 + (8 if big else 0), h + 16 + (8 if big else 0)
+        sheet = Image.new('RGBA', (cw * 5, ch), '#00000000')
+        for cel in range(5):
+            im, d = new(cw, ch, '#00000000')
+            x0, y0 = (cw - w) // 2, ch - h - 7
+            x1, y1 = x0 + w - 1, y0 + h - 1
+            lift = {0: 0, 1: 1, 2: 1, 3: 2, 4: 0}[cel]
+            y0, y1 = y0 - lift, y1 - lift
+            # Three jointed legs a side; the pairs swap between the two cels.
+            for side in (-1, 1):
+                for k in range(3):
+                    up = (k + cel) % 2 if cel < 2 else 0
+                    hip = (x0 + 2 if side < 0 else x1 - 2, y1 - 3 - k * (h // 5))
+                    knee = (hip[0] + side * (6 + 2 * k), hip[1] - 6 - up * 2)
+                    foot = (hip[0] + side * (9 + 3 * k + up), ch - 2 - k * 2 - up * 3)
+                    d.line([hip, knee, foot], fill=ink, width=4 if big else 3)
+                    d.line([hip, knee, foot], fill='#b01a3c', width=2 if big else 1)
+                    d.point(foot, fill='#ff8a9c')
+            # Feelers with burning tips, bent back while it winds up.
+            for side in (-1, 1):
+                root = (x0 + w // 3 if side < 0 else x1 - w // 3, y0)
+                tip = (root[0] + side * (7 if cel == 3 else 3), y0 - (3 if cel == 3 else 6) - (2 if big else 0))
+                d.line([root, tip], fill=ink, width=3)
+                d.line([root, tip], fill='#b01a3c')
+                d.rectangle([tip[0] - 1, tip[1] - 1, tip[0] + 1, tip[1] + 1], fill='#ff8a5c')
+            # The window itself: rim, title bar, dark glass.
+            d.rounded_rectangle([x0 - 1, y0 - 1, x1 + 1, y1 + 1], 3, fill=ink)
+            d.rounded_rectangle([x0, y0, x1, y1], 2, fill='#8d1734')
+            bar = 9 if big else 6
+            d.rectangle([x0 + 1, y0 + 1, x1 - 1, y0 + bar - 1], fill=red)
+            d.line([(x0 + 1, y0 + 1), (x1 - 1, y0 + 1)], fill='#ff8a9c')
+            for k in range(3):
+                d.rectangle([x1 - 5 - k * 5, y0 + 3, x1 - 3 - k * 5, y0 + (6 if big else 4)], fill='#ffe3e6' if k == 0 else '#b01a3c')
+            gx0, gy0, gx1, gy1 = x0 + 2, y0 + bar + 1, x1 - 2, y1 - 2
+            d.rectangle([gx0, gy0, gx1, gy1], fill=dark)
+            for y in range(gy0 + 1, gy1, 3):
+                d.line([(gx0, y), (gx1, y)], fill='#4a1531')
+            mx, my = (gx0 + gx1) // 2, (gy0 + gy1) // 2 - (2 if big else 1)
+            s = 2 if big else 1
+            if cel == 4:
+                # Switched off: two flat lines where the eyes were.
+                for side in (-1, 1):
+                    cx = mx + side * 6 * s
+                    d.line([(cx - 3 * s, my + s), (cx + 3 * s, my + s)], fill='#8d5a68', width=s)
+            elif cel == 2:
+                for side in (-1, 1):
+                    cx = mx + side * 6 * s
+                    d.line([(cx - 2 * s, my - 2 * s), (cx + 2 * s, my + 2 * s)], fill=eye, width=s)
+                    d.line([(cx - 2 * s, my + 2 * s), (cx + 2 * s, my - 2 * s)], fill=eye, width=s)
+            else:
+                glow = '#ffd35a' if cel == 3 else eye
+                for side in (-1, 1):
+                    cx = mx + side * 6 * s
+                    d.polygon([(cx - 3 * s, my if side > 0 else my - 2 * s), (cx + 3 * s, my - 2 * s if side > 0 else my), (cx + 3 * s, my + 2 * s), (cx - 3 * s, my + 2 * s)], fill=glow)
+                    d.rectangle([cx - side * s - s // 2, my, cx - side * s + s // 2, my + 2 * s], fill=ink)
+            ty = gy1 - 3 * s
+            for k in range(-4, 4):
+                d.line([(mx + k * 2 * s, ty + (k % 2) * 2 * s), (mx + (k + 1) * 2 * s, ty + ((k + 1) % 2) * 2 * s)], fill='#5d1a34' if cel == 4 else red, width=s)
+            if big:
+                for side in (-1, 1):
+                    horn = x0 + 3 if side < 0 else x1 - 3
+                    d.polygon([(horn - 3, y0), (horn + 3, y0), (horn + side * 5, y0 - 8)], fill=ink)
+                    d.polygon([(horn - 2, y0), (horn + 2, y0), (horn + side * 4, y0 - 6)], fill='#ff8a5c')
+                d.line([(x0 + 6, y1), (x0 + 11, y1 - 8), (x0 + 8, y1 - 13)], fill='#ff8a5c')
+            if cel == 2:
+                px = im.load()
+                for y in range(ch):
+                    for x in range(cw):
+                        r, g, b_, a_ = px[x, y]
+                        if a_:
+                            px[x, y] = ((r + 510) // 3, (g + 510) // 3, (b_ + 510) // 3, a_)
+            if cel == 4:
+                im = im.transpose(Image.FLIP_TOP_BOTTOM)
+            sheet.paste(im, (cel * cw, 0))
+        sheet.save(PICTURES / f'{name}.png')
+    bug('bug', 30, 24, False)
+    bug('bug_big', 56, 44, True)
+
 
 # ------------------------------------------------------------------ model
 def model():
@@ -238,12 +325,12 @@ def model():
             shader.inputs['Base Color'].default_value = linear(rest)
         return m
 
-    here = {'east': False, 'shift': 0.0, 'mirror': None}
+    here = {'back': 0.0, 'shift': 0.0, 'mirror': None}
 
-    def stand(east=False, shift=0.0, mirror=None):
-        """What follows stands on the north wall (or the east one), moved along it by `shift`, or laid
-        out from right to left with x measured from `mirror` (pictures keep reading left to right)."""
-        here.update(east=east, shift=shift, mirror=mirror)
+    def stand(back=0.0, shift=0.0, mirror=None):
+        """What follows stands on the wall line Z = back, moved along it by `shift`, or laid out from
+        right to left with x measured from `mirror` (pictures keep reading left to right)."""
+        here.update(back=back, shift=shift, mirror=mirror)
 
     def quad(part, name, corners, uv=((0, 0), (1, 0), (1, 1), (0, 1))):
         verts, faces, uvs = parts.setdefault((part, name), ([], [], []))
@@ -252,8 +339,7 @@ def model():
             corners = [(x + here['shift'], h, z) for x, h, z in corners]
         else:
             corners = [(here['mirror'] - corners[i][0], *corners[i][1:]) for i in (1, 0, 3, 2)]
-        if here['east']:
-            corners = [(-z, h, x) for x, h, z in corners]
+        corners = [(x, h, z + here['back']) for x, h, z in corners]
         verts.extend((x, -z, h) for x, h, z in corners)
         faces.append((n, n + 1, n + 2, n + 3))
         uvs.extend(uv)
@@ -428,22 +514,42 @@ def model():
     STEP, RISE, DOWN = 0.3, 0.17, 8
     up0, up1 = 17.0, 21.4            # the stairs
     lib0, lib1 = 8.6, 10.7           # the library door
+    TOP, WEST, EAST = -12.0, -7.4, 10.2  # the lab's corridor
+    SIDE = TOP + DEEP                # its near edge
     landing = DEEP + STEP * (DOWN - 1)
     floor(-15.0, 25.5, -0.3, DEEP)
-    floor(-DEEP, 0.3, -20.0, -0.3)
+    floor(-DEEP, 0.0, TOP + DEEP, -0.3)
+    floor(WEST, EAST, TOP - 0.3, TOP + DEEP)
     floor(lib0, lib1, DEEP, 5.5)
     floor(up0, up1, landing, 10.4, -RISE * DOWN)
-    mass(-15.0, -1.6, DEEP, 13)
+    mass(-15.0, -1.6, DEEP, 15)
     mass(-1.6, lib0, DEEP, 5.5)
     mass(lib1, 15.4, DEEP, 5.5)
-    mass(15.4, up0, DEEP, 13)
-    mass(up1, 27.0, DEEP, 13)
-    mass(up0, up1, 11.7, 13)
-    mass(-15.0, -9.6, -20.0, -0.02)
+    mass(15.4, up0, DEEP, 15)
+    mass(up1, 27.0, DEEP, 15)
+    mass(up0, up1, 11.7, 15)
+    # Round the passage and the lab's corridor: solid school on the right, a class room on the left.
+    mass(0.0, 27.0, SIDE, -0.02)
+    mass(EAST, 27.0, TOP - 4.0, SIDE)
+    mass(-15.0, WEST, TOP - 4.0, SIDE)
+    mass(-15.0, -9.6, SIDE, -0.02)
     mass(-9.6, -DEEP, -1.4, -0.02)
-    for a, b in ((-20.0, -9.6), (-8.4, -1.4)):
-        mass(-DEEP - 0.22, -DEEP, a, b)
-        box('L_rooms', '#7a4b30', -DEEP - 0.16, -DEEP - 0.06, 0.33, 0.5, a, b)
+    mass(-9.6, -DEEP - 0.22, SIDE, SIDE + 0.22)
+    mass(-DEEP - 0.22, -DEEP, SIDE, -1.4)
+    box('L_rooms', '#7a4b30', -DEEP - 0.16, -DEEP - 0.06, 0.33, 0.5, SIDE + 0.1, -1.4)
+    # Skirting along the cut walls and two plants: the passage is somewhere, too.
+    box('L_library', '#4a506c', -DEEP, -DEEP + 0.05, 0, 0.16, SIDE, -0.3)
+    box('L_library', '#4a506c', -0.05, 0.0, 0, 0.16, SIDE, -0.3)
+    for xx, zz in ((-4.95, -6.2), (1.0, SIDE - 0.75)):
+        shade('L_library', xx - 0.1, xx + 0.6, zz - 0.05, zz + 0.55, 0.45)
+        box('L_library', '#b06a45', xx, xx + 0.42, 0, 0.42, zz, zz + 0.42)
+        box('L_library', '#d08a5c', xx - 0.03, xx + 0.45, 0.42, 0.48, zz - 0.03, zz + 0.45)
+        for k, (dx, h, tone) in enumerate(((-0.12, 1.1, '#2f6b4a'), (0.06, 1.42, '#3f8a5c'), (0.24, 1.2, '#2f6b4a'), (0.38, 0.95, '#57a870'))):
+            box('L_library', tone, xx + dx, xx + dx + 0.16, 0.48, h, zz + 0.12 + 0.05 * (k % 2), zz + 0.2 + 0.05 * (k % 2))
+    # A dotted guide path up to the lab door.
+    for k in range(30):
+        zz = -0.2 - k * 0.36
+        quad('L_library', 'pic:dots', [(-2.78, 0.004, zz), (-2.42, 0.004, zz), (-2.42, 0.004, zz - 0.36), (-2.78, 0.004, zz - 0.36)])
 
     # 2. The stairs up from the floor below, a slogan on every riser.
     p = 'L_stairs'
@@ -507,7 +613,7 @@ def model():
     quad(p, 'flat:#e9ebf0', [(15.7, 0.735, 4.85), (15.95, 0.735, 4.88), (15.98, 0.735, 4.55), (15.73, 0.735, 4.52)])
     # Inside the library: carpet, shelves of books, reading tables.
     p = 'L_rooms'
-    quad(p, 'flat:#4b4f63', [(-1.6, 0.0, 13), (15.4, 0.0, 13), (15.4, 0.0, 5.5), (-1.6, 0.0, 5.5)])
+    quad(p, 'flat:#4b4f63', [(-1.6, 0.0, 15), (15.4, 0.0, 15), (15.4, 0.0, 5.5), (-1.6, 0.0, 5.5)])
     for x in (-0.9, 1.9, 4.7, 11.9):
         for z in (7.5, 9.6, 11.7):
             if x > 11 and z > 9:
@@ -531,11 +637,15 @@ def model():
         box(p, '#e6e2d4', x + 0.5, x + 0.85, 0.66, 0.68, z + 0.3, z + 0.55)
         box(p, '#b0574f', x + 1.5, x + 1.75, 0.66, 0.72, z + 0.45, z + 0.8)
     # Beside the second corridor, a class room somebody left the light on in.
-    quad(p, 'flat:#8b7a66', [(-9.6, 0.0, -1.4), (-DEEP, 0.0, -1.4), (-DEEP, 0.0, -20.0), (-9.6, 0.0, -20.0)])
-    for z in (-3.4, -5.4, -7.4, -11.4, -13.4, -15.4):
-        box(p, '#c9a272', -6.9, -5.95, 0.66, 0.71, z, z + 0.7)
-        box(p, '#7d8596', -6.85, -6.0, 0.0, 0.06, z + 0.1, z + 0.6)
-        box(p, '#5478ad', -7.6, -7.1, 0.4, 0.45, z + 0.1, z + 0.6)
+    quad(p, 'flat:#8b7a66', [(-9.6, 0.0, -1.4), (-DEEP, 0.0, -1.4), (-DEEP, 0.0, SIDE), (-9.6, 0.0, SIDE)])
+    for x, z in ((-6.9, -4.6), (-6.9, -5.9), (-8.4, -4.6), (-8.4, -5.9)):
+        shade(p, x - 0.05, x + 1.05, z + 0.1, z + 0.95, 0.35)
+        box(p, '#5478ad', x + 0.2, x + 0.75, 0.4, 0.45, z + 0.5, z + 0.9)
+        box(p, '#3f5f8c', x + 0.2, x + 0.75, 0.45, 0.8, z + 0.88, z + 0.92)
+        box(p, '#7d8596', x + 0.05, x + 0.1, 0.0, 0.66, z + 0.55, z + 0.6)
+        box(p, '#7d8596', x + 0.85, x + 0.9, 0.0, 0.66, z + 0.55, z + 0.6)
+        box(p, '#c9a272', x, x + 0.95, 0.66, 0.71, z, z + 0.6)
+        box(p, '#96744c', x, x + 0.95, 0.6, 0.66, z + 0.58, z + 0.6)
     p = 'L_library'
     # Moonlight from the windows over the bench.
     for x in (-0.6, 1.5, 7.0):
@@ -650,6 +760,10 @@ def model():
     box(p, '#15131a', 5.24, 5.4, 1.46, 1.5, 0.3, 0.34)
     box(p, '#15131a', 5.24, 5.28, 0.02, 1.5, 0.3, 0.34)
     pillar(p, steel, '#7b8496', 0.0, 0.4)
+    # At the turn, a lit sign on an arm out over the passage: this way to the lab.
+    box(p, '#39425a', -1.95, 0.05, 2.62, 2.68, 0.16, 0.22)
+    box(p, '#10152c', -1.95, -0.15, 1.92, 2.62, 0.14, 0.2)
+    picture(p, 'sign_way', -1.9, 1.97, 0.21, lit=True, size=(1.7, 0.6))
 
     # 7. Past the turn: a wooden glass room and brick, in the dark.
     p = 'N_west'
@@ -674,10 +788,10 @@ def model():
     for x, tone in ((-8.1, '#4a7fd0'), (-7.95, '#d8dce4'), (-7.82, '#c22a30')):
         box(p, tone, x, x + 0.04, 0.5, 1.75, 0.55, 0.59)
 
-    # 8. Round the corner, still from right to left: the student council, the print room.
-    p = 'E_glass'
-    stand(east=True, mirror=42.0)
-    pillar(p, steel, '#7b8496', 42.0, 42.4)
+    # 8. The lab's corridor, from right to left: the student council, the print room.
+    p = 'N_rooms'
+    stand(back=TOP, mirror=52.6)
+    wall(p, 42.0, 42.4, low)
     wall(p, 42.4, 50.4, low, holes=[(42.95, 44.05, 0, 2.3), (44.55, 47.0, 1.1, 2.85), (47.2, 48.2, 0, 2.3), (48.35, 50.3, 1.1, 2.85)])
     z = sunk(p, 42.95, 44.05, 2.3, '#86a89f', steel, deep=0.16)
     fill(p, 'glass_door', 42.95, 44.05, 0, 2.3, z + 0.01, lit=True)
@@ -721,7 +835,7 @@ def model():
     box(p, '#c4cad6', 48.25, 50.4, 1.0, 1.05, 0, 0.12)
 
     # 9. The lab, and the music room at the very end.
-    p = 'E_lab'
+    p = 'N_lab'
     blue = '#7389cf'
     wall(p, 51.4, 58.4, blue, holes=[(54.0, 56.4, 0, 2.2)])
     casing(p, '#5267ad', 54.0, 56.4, 2.2, wide=0.14, out=0.1)
@@ -758,7 +872,7 @@ def model():
         x = 53.9 + i * 0.16
         sag = 0.14 * (1 - ((i % 4) - 2) ** 2 / 4)
         box(p, ('glow:#ffd98a', 'glow:#ff8f8f', 'glow:#8fe8ff')[i % 3], x, x + 0.05, 2.3 - sag, 2.35 - sag, 0.12, 0.14)
-    for name, x0, knob in (('E_DoorR', 54.0, 55.04), ('E_DoorL', 55.2, 55.28)):
+    for name, x0, knob in (('N_DoorR', 54.0, 55.04), ('N_DoorL', 55.2, 55.28)):
         box(name, '#e0cda0', x0, x0 + 1.2, 0, 2.2, -0.24, -0.2)
         box(name, '#b39c6c', x0, x0 + 0.05, 0, 2.2, -0.2, -0.19)
         box(name, '#b39c6c', x0 + 1.15, x0 + 1.2, 0, 2.2, -0.2, -0.19)
@@ -783,12 +897,11 @@ def model():
     picture(p, 'sign_music', 59.2 - 0.66, 2.36, 0.04)
 
     # The cut ceiling with its tubes: a few still burn.
-    p = 'E_ceiling'
+    p = 'N_lips'
     lip(p, 42.0, 53.3)
     lip(p, 57.1, 60.0)
     for x, lit, mirrored in ((45.8, True, True), (49.4, False, False), (52.2, True, False)):
         tube(p, x, lit, mirrored)
-    box(p, '#1b2133', 60.0, 60.3, 0, WALL, -0.3, DEEP)
     p = 'N_ceiling'
     stand()
     lip(p, 0, 25.5)

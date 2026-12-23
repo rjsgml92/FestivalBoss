@@ -295,10 +295,7 @@ func _process(delta: float) -> void:
 		var actor_hidden := false
 		if actor == arena.boss and arena.boss.melee != null and arena.boss.state in [BossController.State.TELEGRAPH, BossController.State.ACTIVE]:
 			var m_alpha: float = arena.boss.melee.visual_alpha
-			var m_air: float = arena.boss.melee.visual_air_height
 			actor_hidden = m_alpha <= 0.05
-			if not actor_hidden and m_air > 0.5:
-				wide *= clampf(1.0 - m_air / 700.0, 0.28, 1.0)
 		card.visible = actor.visible and not actor_hidden
 		blob.position = to_3d(foot) + Vector3(0.0, 0.02, 0.0)
 		blob.scale = Vector3(wide, 1.0, wide * 0.62)
@@ -419,8 +416,8 @@ func _intro_shot(age: float) -> Vector3:
 		var out := smoothstep(pull, pull + 0.6, age)
 		var at := Vector2(head.x - 260.0, head.y + 60.0).lerp(focus, out)
 		return Vector3(at.x, at.y, lerpf(whole_scale(4.0 / 3.0), whole_scale(zoom), out))
-	if age >= 3.2:
+	if age >= arena.Cinematic.INTRO_TITLE:
 		return Vector3(head.x - 260.0, head.y + 60.0, 4.0 / 3.0)
-	if age >= 1.9:
+	if age >= 1.3:
 		return Vector3(head.x, head.y + 30.0, 2.0)
 	return Vector3(head.x, head.y + 40.0, 8.0 / 3.0)

@@ -99,7 +99,7 @@ func run() -> void:
 				game.boss.hp = game.boss.PHASE_THRESHOLD
 			player.restore(100)
 			game.boss.force_pattern_for_test(p)
-			await watch("AI room " + p, 4.2 if p in [&"shadow_step", &"leap_slam"] else 2.8)
+			await watch("AI room " + p, 4.2 if p == &"shadow_step" else 2.8)
 	# Counters back to back, faster than the teacher ever attacks.
 	for p in [&"red_shift", &"combo_slash", &"afterimage_rend"]:
 		player.stand_up()

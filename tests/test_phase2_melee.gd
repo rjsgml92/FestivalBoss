@@ -36,13 +36,13 @@ func run() -> void:
 	player = game.player
 	game.set_mode(3)
 
-	# 1. Verify Phase 2 melee rotation order (all 5 melee patterns)
+	# 1. Verify Phase 2 melee rotation order (all 4 melee patterns)
 	enter_p2()
 	var order: Array[StringName] = []
 	for _k in 6:
 		boss._begin_next_pattern()
 		order.append(boss.current_pattern.pattern_id)
-	verify(order == [&"red_shift", &"combo_slash", &"shadow_step", &"afterimage_rend", &"leap_slam", &"red_shift"], "phase 2 melee rotation order")
+	verify(order == [&"red_shift", &"combo_slash", &"shadow_step", &"afterimage_rend", &"red_shift", &"combo_slash"], "phase 2 melee rotation order")
 
 	# 2. Pattern #5: combo_slash — golden parryable + readable beat gaps
 	enter_p2()
@@ -55,7 +55,7 @@ func run() -> void:
 	step(2)
 	verify(player.hp == 100, "golden combo parry prevents player damage")
 	verify(boss.state == BossController.State.STUNNED, "golden combo parry stuns boss")
-	verify(boss.hp == hp_before_parry - boss.HEAVY_PARRY_DAMAGE, "golden combo parry deals counter damage")
+	verify(boss.hp == hp_before_parry - boss.dealt(boss.HEAVY_PARRY_DAMAGE), "golden combo parry deals counter damage")
 
 	# Edge & point-blank combo_slash parry checks (uses full player.get_parry_radius() + no blind spot behind lunge!)
 	enter_p2()
@@ -146,7 +146,7 @@ func run() -> void:
 	step(1)
 	verify(absf(angle_difference(boss.melee.blade_angle(), PI * 0.5)) < 0.5 and boss.global_position.distance_to(boss.melee.finish) < 1.0, "blade, step and blow meet")
 
-	# The festival: seven attacks, none of them from the night lab; one leap wave; an early mark.
+	# The festival: five attacks, none of them from the night lab; an early mark.
 	game.set_mode(1)
 	enter_p2()
 	var seen: Array[StringName] = []
@@ -155,7 +155,7 @@ func run() -> void:
 		seen.append(boss.current_pattern.pattern_id)
 	for id: StringName in [&"glasses_beam", &"code_transmission", &"error_zone", &"red_compile", &"mic_shockwave"]:
 		verify(not seen.has(id), "not in the festival AI room: " + id)
-	for id: StringName in [&"matrix_cross", &"data_drop", &"red_shift", &"combo_slash", &"shadow_step", &"leap_slam"]:
+	for id: StringName in [&"matrix_cross", &"data_drop", &"red_shift", &"combo_slash", &"shadow_step"]:
 		verify(seen.has(id), "in the festival AI room: " + id)
 	player.global_position = Vector2(960, 660)
 	boss.force_pattern_for_test(&"shadow_step")
@@ -168,15 +168,7 @@ func run() -> void:
 	player.global_position = Vector2(500, 400)
 	step(20)
 	verify(boss.melee.finish == risen, "the marked spot does not move")
-	boss.force_pattern_for_test(&"leap_slam")
 	verify(not seen.has(&"afterimage_rend"), "the second golden dash is wild mode only")
-	verify(boss.melee.get_cross_dirs().is_empty(), "no cross under the festival leap")
-	player.rise_grace = 0.0
-	player.hp = 100
-	boss._activate_current_pattern()
-	player.global_position = boss.melee.finish + Vector2(320, 0)
-	step(40)
-	verify(player.hp == 100 and boss.state == BossController.State.STUNNED, "beside the circle is safe, then the teacher is open")
 	game.set_mode(3)
 
 	# 3. Pattern #6: shadow_step — 2s stationary glitch -> 1.5s completely invisible -> huge 430px ambush behind player
@@ -230,57 +222,6 @@ func run() -> void:
 	step(42) # scar detonates at 0.78s -> hits at 95px offset (-28)
 	verify(player.hp == 72, "delayed scar detonation hits wide area once (-28)")
 
-	# 5. Pattern #9: leap_slam — 3s sky-vanish homing + fixed (+) cross 3x ground waves (팡 · 팡 · 팡) + shake
-	enter_p2()
-	var impact_events: Array[StringName] = []
-	boss.melee_impact.connect(func(_p: Vector2, k: StringName): impact_events.append(k))
-	boss.global_position = Vector2(960, 360)
-	player.global_position = Vector2(960, 600)
-	boss.force_pattern_for_test(&"leap_slam")
-	verify(is_equal_approx(boss.current_pattern.telegraph_duration, 3.0), "leap slam 3s telegraph")
-	step(45) # 0.75s into 3s telegraph -> risen off-map & invisible!
-	verify(boss.melee.visual_alpha == 0.0 and boss.melee.visual_air_height > 500.0 and boss.is_vanished(), "leap slam vanishes off-map during 3s telegraph")
-	var hp_leap_vanished := boss.hp
-	player.global_position = boss.global_position
-	verify(player.constrained_feet(boss.global_position).is_equal_approx(boss.global_position), "off-map leap boss has no body collision on floor")
-	player.trigger_test_attack(Vector2.UP)
-	var r_leap := boss.receive_heavy_skill_hit(91002, boss.global_position, 220.0, 100)
-	verify(boss.hp == hp_leap_vanished and not bool(r_leap["hit"]) and not bool(r_leap["interrupted"]) and boss.state == BossController.State.TELEGRAPH, "off-map leap boss cannot be hit or interrupted by melee or R skill")
-	player.global_position = Vector2(960, 600)
-	# Move player during telegraph -> fixed + cross tracks player feet!
-	player.global_position = Vector2(720, 720)
-	step(30)
-	verify(boss.melee.finish.distance_to(Vector2(720, 720)) < 2.0, "leap slam cross tracks player feet during 3s homing")
-	# Verify all 3 waves keep the EXACT SAME fixed + direction (never rotates!)
-	var dirs1 := boss.melee.get_cross_dirs_for_wave(1)
-	var dirs2 := boss.melee.get_cross_dirs_for_wave(2)
-	var dirs3 := boss.melee.get_cross_dirs_for_wave(3)
-	verify(dirs1 == dirs2 and dirs2 == dirs3 and dirs1[0] == Vector2.RIGHT, "all 3 leap waves stay fixed + cross")
-	boss._activate_current_pattern()
-	var land_spot := boss.melee.finish
-	# Stand at +X 400px -> Wave 1, Wave 2, Wave 3 ALL hit along the fixed + axis (-30 each)!
-	player.global_position = land_spot + Vector2(400, 0)
-	step(24) # land (0.10s) + Wave 1 (0.22s)
-	verify(player.hp == 70, "leap wave 1 (fixed +) hits (-30)")
-	player.rise_grace = 0.0 # the mercy after a hit would cover it
-	step(22) # Wave 2 (0.58s) -> still fixed +!
-	verify(player.hp == 40, "leap wave 2 (fixed +) hits (-30)")
-	player.rise_grace = 0.0
-	step(26) # Wave 3 (0.94s) -> still fixed +!
-	verify(player.hp == 10, "leap wave 3 (fixed + final) hits (-30)")
-	verify(impact_events.has(&"leap_land") and impact_events.count(&"leap_wave") == 2 and impact_events.has(&"leap_wave_final"), "leap slam fires landing + 3 wave shake events")
-
-	# Diagonal pocket stays completely safe through ALL 3 fixed + waves, and boss enters 1.5s STUNNED afterwards!
-	enter_p2()
-	boss.global_position = Vector2(960, 360)
-	player.global_position = Vector2(960, 600)
-	boss.force_pattern_for_test(&"leap_slam")
-	boss._activate_current_pattern()
-	player.global_position = boss.melee.finish + Vector2(280, 280)
-	step(86) # 1.42s active finishes -> enters 1.5s STUNNED!
-	verify(player.hp == 100, "diagonal pocket safe through all 3 fixed + waves")
-	verify(boss.state == BossController.State.STUNNED and boss.state_timer > 1.35 and boss.state_timer <= 1.51, "leap slam puts boss into 1.5s stun after attack")
-
 	# 6. Golden dash parry + expanded 2x red_shift width + close-range afterimage_rend homing checks!
 	enter_p2()
 	boss.global_position = Vector2(600, 560)
@@ -309,7 +250,7 @@ func run() -> void:
 	boss._activate_current_pattern()
 	player.trigger_test_parry()
 	step(8)
-	verify(player.hp == 100 and game.hits == hits_before_rush_parry and boss.state == BossController.State.STUNNED and boss.hp == hp_before_rush_parry - boss.HEAVY_PARRY_DAMAGE, "red_shift golden dash can be parried with zero damage/hits")
+	verify(player.hp == 100 and game.hits == hits_before_rush_parry and boss.state == BossController.State.STUNNED and boss.hp == hp_before_rush_parry - boss.dealt(boss.HEAVY_PARRY_DAMAGE), "red_shift golden dash can be parried with zero damage/hits")
 	boss.damage_player_requested.emit(30, 99111, &"red_shift")
 	verify(player.is_parry_protected() and player.hp == 100 and game.hits == hits_before_rush_parry, "successful parry grants full post-parry invulnerability against boss damage")
 
@@ -341,7 +282,7 @@ func run() -> void:
 	boss._activate_current_pattern()
 	player.trigger_test_parry()
 	step(8)
-	verify(player.hp == 100 and boss.state == BossController.State.STUNNED and boss.hp == hp_before_rend_parry - boss.HEAVY_PARRY_DAMAGE, "afterimage_rend golden rocket dash can be parried to cancel blast & stun boss")
+	verify(player.hp == 100 and boss.state == BossController.State.STUNNED and boss.hp == hp_before_rend_parry - boss.dealt(boss.HEAVY_PARRY_DAMAGE), "afterimage_rend golden rocket dash can be parried to cancel blast & stun boss")
 
 	# 7. Precision mathematical RankEvaluator checks (F..S, ultra-strict S = 0 hits & <= 49.0s)
 	var r_s_edge := RankEvaluator.evaluate(true, 49.0, 0, 1, 0, 0, 6400, 0, 0)

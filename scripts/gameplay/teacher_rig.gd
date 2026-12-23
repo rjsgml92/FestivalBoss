@@ -141,9 +141,6 @@ func step(delta: float, boss: BossController) -> void:
 					else:
 						l = arm
 						r = 1
-			&"leap_slam":
-				l = 3 if not live else 2
-				r = l
 			&"error_zone":
 				l = 2
 				al = 1.0

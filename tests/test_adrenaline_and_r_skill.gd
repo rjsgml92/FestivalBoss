@@ -61,7 +61,7 @@ func run() -> void:
 	boss.state = BossController.State.IDLE
 	var hp_before_buff_atk := boss.hp
 	player.trigger_test_attack(Vector2.UP)
-	verify(boss.hp == hp_before_buff_atk - 30, "Buffed basic attack actually deals 30 dmg to boss")
+	verify(boss.hp == hp_before_buff_atk - boss.dealt(30), "Buffed basic attack actually deals 30 dmg to boss")
 
 	# 4. Taking damage immediately resets Adrenaline gauge & buff to 0
 	player.apply_damage(10, 5555)
@@ -78,7 +78,7 @@ func run() -> void:
 	player.trigger_test_heavy_skill(Vector2.UP)
 	verify(not player.slam_ready, "one slam per adrenaline")
 	step(14) # past 0.16s windup -> slam impacts
-	verify(boss.hp == hp_idle - 100, "R skill deals 100 base damage")
+	verify(boss.hp == hp_idle - boss.dealt(100), "R skill deals 100 base damage")
 	verify(boss.state == BossController.State.IDLE, "R skill does NOT stun when boss has no active trajectory")
 	verify(game.stage.shake >= 2.0, "R skill triggers heavy earthquake screen shake on hit")
 
@@ -90,7 +90,7 @@ func run() -> void:
 	var hp_traj := boss.hp
 	player.trigger_test_heavy_skill(Vector2.UP)
 	step(14) # impact hits boss during trajectory!
-	verify(boss.hp == hp_traj - 100, "R skill deals 100 damage on interrupt")
+	verify(boss.hp == hp_traj - boss.dealt(100), "R skill deals 100 damage on interrupt")
 	verify(boss.state == BossController.State.STUNNED, "R skill stuns boss when hitting during active trajectory")
 	verify(boss.state_timer > 1.15 and boss.state_timer <= 1.31, "Interrupt stun duration is 1.3s")
 	verify(game.stage.shake >= 2.2, "Interrupt R slam triggers maximum earthquake shake")

@@ -1,6 +1,6 @@
 extends Node2D
 
-const INTRO_DURATION := 6.2
+const INTRO_DURATION := 8.2
 ## Pressing Enter or clicking during the opening jumps to its last beat.
 const INTRO_SKIP_TO := 0.45
 const SKIP_GUARD := 0.25
@@ -43,6 +43,8 @@ const CUES := {
 	&"boss_reflect_arrival": preload("res://assets/audio/boss_reflect_arrival.wav"),
 	&"student_hit_heavy": preload("res://assets/audio/student_hit_heavy.wav"),
 	&"dash_step": preload("res://assets/audio/dash_step.wav"),
+	&"chime": preload("res://assets/audio/chime.wav"),
+	&"deflect": preload("res://assets/audio/deflect.wav"),
 	&"dash_ready": preload("res://assets/audio/dash_ready.wav"),
 	&"permission_ok": preload("res://assets/audio/permission_ok.wav"),
 	&"intro": preload("res://assets/audio/signal_intro.wav"),
@@ -130,12 +132,12 @@ const LOSS_ENDING := 2.0
 ## Booth difficulty (F2 outside a fight): damage taken, teacher health, and help for newcomers
 ## (first warnings 1.4 times longer, a slow first gold volley).
 const MODES := [
-	{"name": "연습", "taken": 0.6, "health": 0.8, "help": true, "ease": 1.25},
+	{"name": "연습", "taken": 0.5, "health": 0.8, "help": true, "ease": 1.25},
 	# Meant for one or two winners in ten first visits.
-	{"name": "축제", "taken": 0.85, "health": 1.0, "help": true, "ease": 1.1},
+	{"name": "축제", "taken": 0.75, "health": 1.0, "help": true, "ease": 1.1},
 	{"name": "도전", "taken": 1.0, "health": 1.0, "help": false, "ease": 1.0},
 	# The melee AI room on its own, drenched in effects (scripts/gameplay/rage_fx.gd).
-	{"name": "폭주", "taken": 1.0, "health": 1.0, "help": false, "ease": 1.0, "night": 0.85, "rest": 0.75, "wild": true},
+	{"name": "폭주", "taken": 1.0, "health": 0.5, "help": false, "ease": 1.0, "night": 0.85, "rest": 0.75, "wild": true},
 ]
 const FESTIVAL := 1
 const FIRST_LOOK := 1.4
@@ -147,7 +149,7 @@ const ENDING_LENGTH := 7.85 / 4.0 * 13.0
 const FROZEN_DB := -1.0
 const FROZEN_HZ := 1500.0
 const HALL_DB := -3.0
-const PLAY_LOG := "user://plays2.csv"
+const PLAY_LOG := "user://plays3.csv"
 const FIX_HEAL := 25
 const LAST_STAND_HEAL := 25
 const DODGE_CONFIRM := 0.3
@@ -223,8 +225,7 @@ var finish_wait := 0.0
 var finish_pressed := false
 var finish_from := Vector2.ZERO
 var finish_to := Vector2.ZERO
-var prologue_left := 0.0
-## The walk to the lab with its four lessons (scripts/gameplay/hall.gd). Off in automated runs.
+## The walk to the lab and its two bugs (scripts/gameplay/hall.gd). Off in automated runs.
 var hall: Hall
 var hall_wanted := false
 ## Teacher lines during the fight: which were said this round, and the one on screen.
@@ -242,6 +243,8 @@ const DEMO_NIGHT := 22.0
 const DEMO_AI := 26.0
 var demo: Autopilot = null
 var rage: RageFX
+## The same shapes, calmer, for the other modes.
+var blows: AttackFX
 var muffle: AudioEffectLowPassFilter
 var demo_time := 0.0
 var idle_time := 0.0
@@ -303,6 +306,8 @@ func _ready() -> void:
 	boss.set_target_player(player)
 	player.obstacle = boss
 	rage = RageFX.new(self)
+	blows = AttackFX.new(self)
+	boss.melee_impact.connect(blows._on_melee)
 	player.dash_started.connect(func(): _play_cue(&"dash_step"))
 	player.dash_ready.connect(_on_dash_ready)
 	player.damaged.connect(_on_player_damaged)
@@ -366,11 +371,11 @@ func reset_round(ready_only: bool = false) -> void:
 	ending_age = 0.0
 	finish_wait = 0.0
 	finish_pressed = false
-	prologue_left = 0.0
 	barks_said.clear()
 	dodges = 0
 	storm_age = -1.0
 	rage.reset()
+	blows.reset()
 	continues = 0
 	dev_used = dev_safe
 	dodge_action = -1
@@ -483,7 +488,7 @@ func _update_demo(delta: float) -> void:
 	if not session.is_playing():
 		stop_demo()
 		return
-	if prologue_left > 0.0 or intro_left > 0.0:
+	if intro_left > 0.0:
 		return
 	if boss.state == BossController.State.TRANSITION:
 		demo.release()
@@ -540,7 +545,7 @@ func _dev_key(event: InputEvent) -> bool:
 
 ## One huge blow, stopping at every stage: domain expansion, AI room, last question, kill.
 func dev_next() -> void:
-	if not session.is_playing() or prologue_left > 0.0 or intro_left > 0.0 or hall.on:
+	if not session.is_playing() or intro_left > 0.0 or hall.on:
 		return
 	dev_used = true
 	if boss.state == BossController.State.TRANSITION:
@@ -554,7 +559,7 @@ func dev_next() -> void:
 		dev_finish()
 
 func dev_finish() -> void:
-	if not session.is_playing() or prologue_left > 0.0 or intro_left > 0.0 or hall.on:
+	if not session.is_playing() or intro_left > 0.0 or hall.on:
 		return
 	dev_used = true
 	if boss.phase == 1:
@@ -621,6 +626,8 @@ func toggle_mute() -> void:
 	hud.queue_redraw()
 
 func _cue_level(cue: StringName) -> float:
+	if cue == &"chime": return -9.0
+	if cue == &"deflect": return -8.0
 	if cue == &"dash_ready": return -13.0
 	if cue == &"storm_rise": return -13.0
 	if cue == &"thunder": return -6.0
@@ -704,6 +711,7 @@ func _physics_process(delta: float) -> void:
 		return
 	hud.advance(delta)
 	rage.step(delta)
+	blows.step(delta)
 	if demo != null:
 		_update_demo(delta)
 	elif hud.menu.persistent and session.state == GameSession.State.READY and hud.menu.page == BoothMenu.Page.HOME and not start_requested:
@@ -739,20 +747,13 @@ func _physics_process(delta: float) -> void:
 				intro_left = INTRO_DURATION
 				player.set_controls_enabled(false)
 				boss.set_active_enabled(false)
-				prologue_left = Story.PROLOGUE_TIME
+				if hall_wanted:
+					intro_left = 0.0
+					hall.begin()
+				else:
+					_play_cue(&"intro")
 			if consumed_click:
 				consume_click()
-		return
-	if prologue_left > 0.0:
-		# The press that started the round must not also skip its opening.
-		var skip := prologue_left < Story.PROLOGUE_TIME - SKIP_GUARD and (Input.is_action_just_pressed("attack") or Input.is_action_just_pressed("restart"))
-		prologue_left = 0.0 if skip else maxf(0.0, prologue_left - delta)
-		if prologue_left <= 0.0:
-			if hall_wanted:
-				intro_left = 0.0
-				hall.begin()
-			else:
-				_play_cue(&"intro")
 		return
 	if hall.on:
 		hall.step(delta)
@@ -997,9 +998,9 @@ func _update_barks(delta: float) -> void:
 
 ## Opening beats: typing at the lab screen, looking up, then the title card.
 func _pose_intro_boss(age: float) -> void:
-	if age < 1.85:
+	if age < 1.3:
 		boss.cinematic_pose = 6 + int(age * 10.0) % 2
-	elif age < 2.0 or (age > 2.9 and age < 3.0):
+	elif age < 1.45 or (age > 3.4 and age < 3.5):
 		boss.cinematic_pose = 1
 	else:
 		boss.cinematic_pose = 0
@@ -1271,7 +1272,6 @@ func _on_boss_state_changed(new_state: int, _pattern_name: String, _hint_text: S
 			&"red_shift": _play_cue(&"lock_on")
 			&"combo_slash", &"afterimage_rend": _play_cue(&"lock_on")
 			&"shadow_step": _play_cue(&"pulse")
-			&"leap_slam": _play_cue(&"fall")
 			&"data_drop": _play_cue(&"fall")
 			&"mic_shockwave": _play_cue(&"pulse")
 			&"red_compile": _play_cue(&"typing")
@@ -1349,7 +1349,7 @@ func rank() -> Dictionary:
 	if wild() and continues == 0:
 		return _melee_rank()
 	var letter := _festival_grade()
-	var next := {"S": "최고 등급!", "A": "피격 1회 이하 + 1분 50초 안이면 S", "B": "피격 3회 이하 + 2분 20초 안이면 A", "C": "피격 6회 이하면 B"}
+	var next := {"S": "최고 등급!", "A": "피격 1회 이하 + 2분 10초 안이면 S", "B": "피격 3회 이하 + 2분 35초 안이면 A", "C": "피격 6회 이하면 B"}
 	if continues > 0:
 		next = {"B": "처음부터 한 번에 이기면 A부터", "C": "피격 6회 이하면 B"}
 	var tone := {"S": Color("ffdb67"), "A": Color("49f6d1"), "B": Color("62c8ff"), "C": Color("ffad55")}
@@ -1359,9 +1359,9 @@ func _festival_grade() -> String:
 	var time := session.get_elapsed_time()
 	if continues > 0:
 		return "B" if hits <= 6 else "C"
-	if hits <= 1 and time <= 110.0:
+	if hits <= 1 and time <= 130.0:
 		return "S"
-	if hits <= 3 and time <= 140.0:
+	if hits <= 3 and time <= 155.0:
 		return "A"
 	return "B" if hits <= 6 else "C"
 
@@ -1531,6 +1531,7 @@ func _draw_floor_hazards(canvas: CanvasItem) -> void:
 		hall.floor_layer(canvas)
 	elif session.is_playing():
 		rage.floor_layer(canvas)
+		blows.floor_layer(canvas)
 		if not adrenaline_known:
 			SignalFX.adrenaline_floor(canvas, player, boss)
 		SignalFX.beam_residue(canvas,beam_traces)
@@ -1562,6 +1563,7 @@ func _draw_upper_hazards(canvas: CanvasItem) -> void:
 		Cinematic.domain_world(canvas,boss.position,boss.domain_beat(),DOMAIN_PULSE,DOMAIN_SPEED)
 	if boss.state != BossController.State.TRANSITION:
 		rage.upper_layer(canvas)
+		blows.upper_layer(canvas)
 	if boss.exam != null:
 		ExamFX.upper(canvas, boss.exam)
 	SignalFX.upper(canvas, boss)

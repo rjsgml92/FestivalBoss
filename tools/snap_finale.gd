@@ -1,5 +1,5 @@
 extends "res://tools/snap_25d.gd"
-## The prologue, a teacher line, and the whole ending. Usage: godot --windowed --script tools/snap_finale.gd
+## The entrance, a teacher line, and the whole ending. Usage: godot --windowed --script tools/snap_finale.gd
 func run() -> void:
 	DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(out))
 	change_scene_to_file("res://arena.tscn")
@@ -9,7 +9,7 @@ func run() -> void:
 	root.mode = Window.MODE_WINDOWED
 	root.size = Vector2i(1920, 1080)
 	game.start_requested = true
-	while game.prologue_left <= 0.0 or game.prologue_left > 1.2:
+	while game.intro_left <= 0.0 or game.INTRO_DURATION - game.intro_left < 2.4:
 		await physics_frame
 	await snap("fin-0")
 	game.reset_round()

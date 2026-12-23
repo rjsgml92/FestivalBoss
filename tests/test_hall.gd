@@ -1,5 +1,5 @@
 extends SceneTree
-## The corridor before the first fight, walked with real key presses from the title to the teacher.
+## The way to the lab before the first fight, walked with real key presses from the title to the teacher.
 var checks := 0
 var failures := 0
 var game: Node
@@ -41,9 +41,10 @@ func until(done: Callable, limit: int) -> bool:
 func enter() -> void:
 	game.reset_round(true)
 	game.start_requested = true
-	await ticks(3)
-	game.prologue_left = 0.01
 	await until(func(): return hall.on, 30)
+
+func in_mood(mood: int) -> Callable:
+	return func(): return hall.mood == mood
 
 func run() -> void:
 	change_scene_to_file("res://arena.tscn")
@@ -55,9 +56,12 @@ func run() -> void:
 	check(not game.hall_wanted, "automated runs go straight to the fight")
 	game.hall_wanted = true
 	await enter()
-	check(hall.on and not game.boss.visible and game.intro_left == 0.0, "the prologue leads into the corridor")
+	check(hall.on and not game.boss.visible and game.intro_left == 0.0, "the first start is on the stairs, at once")
+	check(player.controls_enabled, "and the student can walk from the first moment")
+	var basis: Basis = hall.plan.transform.basis
 	hold(&"move_up", true)
-	check(await until(func(): return hall.step_now == Hall.ATTACK, 200), "climbing the stairs is the first lesson")
+	check(await until(func(): return hall.line == 0, 60), "the teacher speaks over the loudspeakers")
+	check(await until(func(): return player.position.y < Hall.NEAR, 260), "up the stairs")
 	hold(&"move_up", false)
 	hold(&"move_down", true)
 	player.position.x = 4500.0
@@ -66,49 +70,63 @@ func run() -> void:
 	hold(&"move_down", false)
 	player.position = Vector2(4900, 700)
 	hold(&"move_left", true)
-	await ticks(120)
-	check(player.position.x > Hall.WINDOWS[0] + 100.0 and hall.window_age > 0.0 and hall.window_now == 0, "an error window pops up in the way")
+	check(await until(func(): return hall.bug_on, 400), "a bug climbs out of the floor")
+	check(hall.said >= 2 and hall.line_age < 3.0, "after the voice said why")
+	await ticks(150)
+	check(player.position.x > hall.bug_at.x + 80.0, "it bars the way")
 	hold(&"move_down", true)
-	await ticks(40)
-	check(absf(hall.window_y - player.position.y) < 30.0 and player.position.x > Hall.WINDOWS[0] + 100.0, "it slides along, so nobody walks around it")
+	await ticks(60)
+	check(player.position.x > hall.bug_at.x + 80.0 and absf(hall.bug_at.y - player.position.y) < 90.0, "nobody walks around it")
 	hold(&"move_down", false)
 	hold(&"attack", true)
-	check(await until(func(): return hall.step_now == Hall.DASH, 400), "walking on and holding attack breaks all three")
+	check(await until(func(): return hall.mended == 1, 300), "walking on and holding attack mends it")
 	hold(&"attack", false)
-	check(game.boss.hp == game.boss.MAX_HP, "the teacher is not touched")
-	await ticks(200)
-	check(player.position.x > Hall.STRIP.y - 40.0 and hall.step_now == Hall.DASH, "walking does not cross the current")
-	check(player.hp == player.MAX_HP and game.hits == 0, "the current costs nothing")
-	for i in 6:
-		if hall.step_now != Hall.DASH:
-			break
-		await until(func(): return player.position.x < Hall.STRIP.y + 60.0 and player.dash_cooldown_timer <= 0.0 and player.knockback_velocity == Vector2.ZERO, 200)
-		await tap(&"dodge")
-		await ticks(12)
-	check(hall.step_now == Hall.PARRY and hall.turn == 0.0, "a dash crosses it")
-	check(await until(func(): return hall.turning, 200), "the corner starts the turn")
-	var near: Vector2 = Hall.planned(player.position, hall.turn)
-	check(Hall.seen(near, hall.turn).distance_to(player.position) < 0.1, "plan and screen agree")
-	check(await until(func(): return hall.turn == 1.0 and not hall.turning, 60), "the building turns a quarter")
-	check(player.led == Vector2.ZERO and absf(player.position.y - Hall.CORNER_AT.y) < 40.0, "and hands the student back")
-	check(await until(func(): return hall.flying, 400), "still holding left, a packet comes from the lab")
-	await ticks(200)
-	check(hall.flying and hall.missed == 0 and player.pace == 0.0, "the first packet waits for the button")
-	await tap(&"parry")
-	check(hall.returning and player.pace == 1.0, "parry sends it back")
+	check(game.boss.hp == game.boss.MAX_HP and game.hits == 0, "the teacher is not touched")
+	check(await until(func(): return player.position.x < 2760.0, 400), "on to the corner")
 	hold(&"move_left", false)
-	check(await until(func(): return hall.parried == 1, 90), "it hits the seal on the door")
-	check(await until(func(): return hall.missed == 1, 400), "the second one is on time")
-	check(player.hp == player.MAX_HP, "a miss costs nothing")
-	check(await until(func(): return hall.eta() <= 0.03, 400), "after a miss it waits again")
-	await tap(&"parry")
-	check(await until(func(): return hall.step_now == Hall.DOOR, 90), "two parries break the seal")
-	check(player.pace == 1.0 and game.parries == 0 and game.session.remaining_time == 180.0, "the round has not begun")
-	hold(&"move_left", true)
-	check(await until(func(): return player.position.x < Hall.DOOR_AT.x + 40.0, 300), "on to the door")
-	hold(&"move_left", false)
+	check(hall.plan.transform.basis == basis, "the view does not turn")
 	hold(&"move_up", true)
-	check(await until(func(): return not hall.on, 200), "through the door")
+	check(await until(func(): return hall.step_now == Hall.BUG_TWO and hall.bug_big, 500), "up the passage a big one waits at the door")
+	hold(&"attack", true)
+	check(await until(in_mood(Hall.Mood.GOLD), 260), "first it shows the gold sign")
+	check(hall.line == 5 and hall.line_age > 1.4, "after the voice said what it means")
+	check(player.position.distance_to(hall.bug_at) > 280.0, "walking on does not reach it")
+	hall.swing(hall.bug_at + Vector2(0, 60), Vector2.UP, 300.0, PI, 0)
+	check(hall.bug_hits == Hall.BIG_HITS, "the blade rings off while it is guarded")
+	hold(&"attack", false)
+	hold(&"move_up", false)
+	check(await until(func(): return hall.flying, 200), "then it throws")
+	check(await until(func(): return hall.missed == 1, 300), "standing still, the shot lands")
+	check(player.hp == player.MAX_HP and game.hits == 0, "a miss costs nothing")
+	check(await until(func(): return hall.missed == 2, 500), "twice")
+	check(await until(func(): return hall.flying and hall.eta() <= 0.03, 600), "the third comes slowly")
+	await ticks(30)
+	check(hall.flying and player.pace == 0.0, "and waits for the button")
+	await tap(&"parry")
+	check(hall.returning, "parry sends it back")
+	check(await until(in_mood(Hall.Mood.DIZZY), 90) and hall.parried == 1, "it staggers the bug")
+	hall.missed = 0
+	check(await until(in_mood(Hall.Mood.RED), 200), "then it marks a red path")
+	check(await until(in_mood(Hall.Mood.CHARGE), 200), "and charges")
+	check(hall.lane_to.y > player.position.y - 40.0, "through where the student stands")
+	check(await until(func(): return hall.red_misses == 1, 60), "standing in it, the student is knocked aside")
+	check(player.hp == player.MAX_HP, "that costs nothing either")
+	check(await until(in_mood(Hall.Mood.RED), 200), "it tries again")
+	await until(func(): return hall.mood_age > hall._tell_time() - 0.3, 200)
+	hold(&"move_right" if player.position.x < hall.bug_at.x + 20.0 else &"move_left", true)
+	await tap(&"dodge")
+	await ticks(16)
+	hold(&"move_right", false)
+	hold(&"move_left", false)
+	check(await until(in_mood(Hall.Mood.STUCK), 200) and hall.red_misses == 1, "dodged, it runs into the wall and lies on its back")
+	player.position = hall.bug_at + Vector2(0, -150)
+	hold(&"attack", true)
+	check(await until(func(): return hall.step_now == Hall.DOOR, 200) and hall.mended == 2, "now it can be mended, and the door opens")
+	hold(&"attack", false)
+	check(game.parries == 0 and game.session.remaining_time == 180.0, "the round has not begun")
+	player.position = Vector2(2740, -200)
+	hold(&"move_up", true)
+	check(await until(func(): return not hall.on, 400), "through the door")
 	hold(&"move_up", false)
 	check(player.led == Vector2.ZERO and player.pace == 1.0 and game.stage.slide.length() < 5000.0, "nothing keeps leading the student")
 	check(game.intro_left > 0.0 and game.boss.visible and player.position == game.PLAYER_SPAWN, "the teacher's entrance follows")
@@ -116,6 +134,15 @@ func run() -> void:
 	game.intro_left = 0.02
 	await ticks(5)
 	check(player.controls_enabled and game.boss.active_enabled, "the fight starts")
+	# Someone who never finds the buttons still gets through: three misses of each and it is over.
+	await enter()
+	hall.said = 5
+	hall.line = -1
+	hall._pass(Hall.QUIET)
+	player.position = Vector2(2740, -100)
+	await until(func(): return hall.bug_on, 200)
+	check(await until(func(): return hall.missed == 3 and hall.mood == Hall.Mood.DIZZY, 1900), "after three misses it goes on")
+	check(await until(func(): return hall.mood == Hall.Mood.STUCK, 1500), "and after three charges it trips by itself")
 	# A tap of START does not skip, a hold does, and leaving half way cleans up.
 	await enter()
 	await tap(&"restart")
