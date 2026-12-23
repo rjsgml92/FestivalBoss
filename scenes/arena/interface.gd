@@ -360,7 +360,7 @@ func _player_hint() -> void:
 		_tag(pos, game.aim_hint, MINT)
 
 func _tag(pos: Vector2, msg: String, tone: Color, size: int = 30) -> void:
-	var low := pos.y < 805 and not _teacher_below()
+	var low := pos.y < (890.0 if game.hall.on else 805.0) and not _teacher_below()
 	var y := pos.y + 142 if low else pos.y - (150 if _teacher_below() else 112)
 	msg = Pad.words(msg)
 	var width := FONT.get_string_size(msg,HORIZONTAL_ALIGNMENT_LEFT,-1,size).x + 36

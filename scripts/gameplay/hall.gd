@@ -1,7 +1,8 @@
 class_name Hall
 extends RefCounted
 ## The way to the lab, and the first half minute of the story: up the stairs, left along the dark
-## corridor, up the passage to the lab door. The view never turns. The teacher speaks over the
+## corridor, round the glass corner and up to the lab, on the right-hand wall as in the real
+## school. The view never turns. The teacher speaks over the
 ## school's loudspeakers while the student walks, and the bugs that got out of the student's old
 ## code are the first opponents: a small one to hit, a big one that throws gold (parry) and charges
 ## along red (dodge), with the teacher's own signs. Nothing here can hurt or fail the visitor, and
@@ -22,21 +23,23 @@ enum { WALK, BUG_ONE, QUIET, BUG_TWO, DOOR, LEAVE }
 enum Mood { ARRIVE, CRAWL, GOLD, FLYING, DIZZY, RED, CHARGE, STUCK }
 ## Where the plan's origin is in the 2D game.
 const ORIGIN := Vector2(3000.0, 450.0)
-## Where the feet may go: the stairwell, the first corridor, the passage, the lab's corridor.
+## Where the feet may go: the stairwell, the first corridor, the lab's corridor (the passage).
 const NEAR := 890.0
 const STAIRS := Vector2(4725.0, 5115.0)
 const LANDING := 1530.0
 const PASSAGE := Vector2(2530.0, 2950.0)
-const TOP_FAR := -690.0
-const TOP_NEAR := -270.0
-const TOP_SIDES := Vector2(2310.0, 3960.0)
+const TOP_FAR := -1290.0
 const SPAWN := Vector2(4920.0, 1490.0)
-const DOOR_AT := Vector2(2740.0, -720.0)
+## The open half of the lab's double door, in the right-hand wall.
+const DOOR_AT := Vector2(3000.0, -930.0)
+const HINGE := Vector3(0.1, 0.0, -14.4)
 const BUG_AT := Vector2(3960.0, 710.0)
 const BUG_SIGHT := 640.0
-const BIG_AT := Vector2(2740.0, -470.0)
+const BIG_AT := Vector2(2740.0, -900.0)
+## The bug appears when the student gets this far.
+const BIG_SIGHT := -560.0
 ## While it fights, the student stays on this side of the passage.
-const LINE_AT := 60.0
+const LINE_AT := -370.0
 ## Nobody fights in here at full speed: walking pace, and slower up the stairs.
 const STROLL := 0.72
 const CLIMB := 0.5
@@ -45,16 +48,19 @@ const BIG_HITS := 5
 ## The big bug keeps the student this far off until a shot has come back: a parry needs room.
 const BIG_ROOM := 310.0
 const LANE_HALF := 74.0
-const CHARGE_SPEED := 1500.0
-const PACKET_FLIGHT := 1.25
+const CHARGE_SPEED := 1150.0
+const PACKET_FLIGHT := 1.9
+## Two good parries: the first shot slows down and waits for the button, the second does not.
+const PARRIES := 2
 const LEAVE_TIME := 1.15
 const SKIP_HOLD := 0.7
 ## Left alone this long, the game goes back to the title for the next visitor.
 const IDLE_LIMIT := 45.0
 const ROUTE := 4400.0
 ## A line stays up at least this long before the next may replace it, and at most this long.
-const LINE_LEAST := 1.9
-const LINE_MOST := 4.2
+const LINE_LEAST := 2.8
+const LINE_MOST := 5.6
+const LETTER := 0.05
 const RED := Color("ff2a50")
 const GOLD := Color("ffd35a")
 const MINT := Color("49f6d1")
@@ -139,7 +145,7 @@ func _build(view: SubViewport) -> void:
 			made[key] = _material(key, source)
 		mesh.material_override = made[key]
 		mesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		if mesh.name.contains("Door"):
+		if mesh.name.contains("DoorL"):
 			doors.append(mesh)
 	# On the plan: x, z, height, color, strength, reach.
 	# White tubes with dark between them; color only where it means something.
@@ -148,14 +154,16 @@ func _build(view: SubViewport) -> void:
 			[13.0, 1.7, 2.3, "cfdcff", 2.2, 5.4], [7.4, 1.7, 2.3, "cfdcff", 2.0, 5.4],
 			[1.9, 1.7, 2.3, "cfdcff", 2.0, 5.2], [-7.5, 1.6, 1.6, "7f9cff", 0.8, 4.5],
 			[19.2, 8.4, 1.0, "9db8ff", 1.5, 5.0], [9.65, 7.6, 2.2, "bfe0cf", 1.5, 5.6],
-			[3.0, 8.4, 2.2, "8fa4d8", 1.0, 5.5], [-7.4, -4.4, 2.0, "ffc58a", 1.7, 4.6],
+			[3.0, 8.4, 2.2, "8fa4d8", 1.0, 5.5], [-7.4, -6.6, 2.0, "ffc58a", 1.7, 5.0],
+			[-7.4, -14.0, 2.0, "ffc58a", 1.5, 5.0],
 			[24.8, 1.1, 1.9, "35ff94", 0.6, 2.6], [15.8, 0.7, 1.5, "ff5050", 0.35, 1.8],
-			[-2.6, -3.4, 2.3, "b9ccff", 1.4, 4.6], [6.8, -10.3, 2.3, "c4dcff", 1.3, 4.6],
-			[0.6, -10.2, 2.3, "c4dcff", 1.8, 5.0], [-4.88, -11.3, 1.8, "ffb060", 0.8, 2.4]]:
+			[-2.6, -3.4, 2.3, "b9ccff", 1.4, 4.6], [-2.6, -9.2, 2.3, "c4dcff", 1.3, 4.8],
+			[-2.6, -16.4, 2.0, "d5e0ff", 1.5, 4.6], [3.2, -6.8, 1.8, "8fb4c8", 0.9, 4.2],
+			[4.4, -14.6, 1.9, "7fd8ff", 1.6, 5.6], [-0.4, -15.4, 1.8, "ffb060", 0.7, 2.2]]:
 		var l := _lamp(Vector2(lamp[0], lamp[1]), lamp[2], Color(lamp[3]), lamp[4], lamp[5])
-		if lamp[0] in [13.0, 6.8]:
+		if lamp[0] == 13.0 or lamp[1] == -9.2:
 			flicker.append(l)
-	door_light = _lamp(Vector2(-2.6, -11.0), 1.3, Color("63dcff"), 2.6, 5.4)
+	door_light = _lamp(Vector2(-0.5, -13.4), 1.3, Color("63dcff"), 2.6, 5.4)
 	bug_light = Classroom.omni(root, Vector3.ZERO, Color("ff4a64"), 0.0, 4.2)
 	student_light = Classroom.omni(root, Vector3.ZERO, Color("cfdcff"), 1.5, 4.4)
 
@@ -229,14 +237,11 @@ func light(env: Environment, now: float) -> void:
 	var sealed := step_now < DOOR
 	door_light.light_color = Color("ff5a70") if step_now == BUG_TWO else Color("63dcff")
 	door_light.light_energy = (2.0 if sealed else 3.0) + 0.4 * sin(now * 2.0) + 5.0 * open
-	# The leaves swing inward: seen from the front they narrow toward their hinges. After the big
-	# bug they stand ajar.
-	var ajar := 0.0 if sealed else 0.35 * smoothstep(0.0, 0.5, quiet_door)
-	var narrow := lerpf(1.0, 0.12, smoothstep(0.0, 1.0, maxf(open, ajar)))
+	# The far leaf swings into the lab. After the big bug it stands ajar.
+	var ajar := 0.0 if sealed else 0.6 * smoothstep(0.0, 0.7, quiet_door)
+	var swing_in := Basis(Vector3.UP, deg_to_rad(88.0) * smoothstep(0.0, 1.0, maxf(open, ajar)))
 	for door in doors:
-		var hinge := -3.8 if door.name.contains("DoorL") else -1.4
-		door.scale.x = narrow
-		door.position.x = hinge * (1.0 - narrow)
+		door.transform = Transform3D(swing_in, HINGE - swing_in * HINGE)
 
 ## Where the camera looks: ahead of the student. It slides, it never turns.
 func look() -> Vector2:
@@ -245,10 +250,10 @@ func look() -> Vector2:
 	var ahead := Vector2(p.x - 260.0, maxf(560.0, p.y - 230.0))
 	# On the stairs, straight up.
 	ahead.x += 260.0 * clampf((p.y - 900.0) / 200.0, 0.0, 1.0)
-	return ahead.lerp(Vector2(2900.0 + (p.x - 2740.0) * 0.4, p.y - 230.0), smoothstep(0.0, 1.0, north))
+	return ahead.lerp(Vector2(2900.0 + (p.x - 2740.0) * 0.4, p.y - 230.0 - 70.0 * clampf(-p.y / 400.0, 0.0, 1.0)), smoothstep(0.0, 1.0, north))
 
 func view_rect() -> Rect2:
-	return Rect2(1500.0, -1100.0, 4030.0, 2900.0)
+	return Rect2(1500.0, -1700.0, 4030.0, 3500.0)
 
 ## 0 at the foot of the stairs, 1 at the lab door: how clearly the music comes through.
 func nearness() -> float:
@@ -334,18 +339,15 @@ func _fence() -> void:
 			low.y = TOP_FAR
 		if p.x > STAIRS.x and p.x < STAIRS.y:
 			high.y = LANDING
-	elif p.y > TOP_NEAR + 2.0:
+	else:
 		low = Vector2(PASSAGE.x, TOP_FAR)
 		high = Vector2(PASSAGE.y, NEAR)
-	else:
-		low = Vector2(TOP_SIDES.x, TOP_FAR)
-		high = Vector2(TOP_SIDES.y, NEAR if p.x > PASSAGE.x and p.x < PASSAGE.y else TOP_NEAR)
 	if step_now == LEAVE:
-		low.y = DOOR_AT.y - 60.0
+		high.x = DOOR_AT.x + 90.0
 	elif bug_on and not bug_big:
 		low.x = maxf(low.x, bug_at.x + 95.0)
 	elif step_now == BUG_TWO:
-		# The fight stays in the lab's corridor.
+		# The fight stays before the lab.
 		high.y = minf(high.y, LINE_AT - 30.0)
 	player.area_min = low
 	player.area_max = high
@@ -391,7 +393,7 @@ func step(delta: float) -> void:
 	var player: PlayerController = game.player
 	if step_now == LEAVE:
 		leave += delta
-		player.position.x = move_toward(player.position.x, DOOR_AT.x, 420.0 * delta)
+		player.position.y = move_toward(player.position.y, DOOR_AT.y, 420.0 * delta)
 		if leave >= LEAVE_TIME:
 			game.leave_hall()
 		return
@@ -430,7 +432,7 @@ func step(delta: float) -> void:
 		QUIET:
 			if player.position.x < 3240.0:
 				_say(5)
-			if player.position.y < -60.0 and asked.is_empty():
+			if player.position.y < BIG_SIGHT and asked.is_empty():
 				_say(6)
 				_pass(BUG_TWO)
 				_appear(BIG_AT, true)
@@ -438,11 +440,11 @@ func step(delta: float) -> void:
 			if bug_on:
 				_big(delta, player)
 		DOOR:
-			if absf(player.position.x - DOOR_AT.x) < 150.0 and player.position.y < -610.0:
+			if absf(player.position.y - DOOR_AT.y) < 110.0 and player.position.x > DOOR_AT.x - 110.0:
 				_pass(LEAVE)
 				line = -1
 				asked.clear()
-				player.led = Vector2.UP
+				player.led = Vector2.RIGHT
 				player.pace = 0.55
 				game._play_cue(&"boss_reflect_arrival")
 	_fence()
@@ -468,7 +470,7 @@ func _small(delta: float, player: PlayerController) -> void:
 	mood_age += delta
 	bug_push = move_toward(bug_push, 0.0, 900.0 * delta)
 	if mood == Mood.ARRIVE:
-		if mood_age > 0.75:
+		if mood_age > 1.1:
 			_feel(Mood.CRAWL)
 		return
 	var gap := player.position.x - bug_at.x
@@ -476,7 +478,7 @@ func _small(delta: float, player: PlayerController) -> void:
 		_say(4)
 	bug_at.x -= bug_push * delta
 	if bug_push <= 0.0 and gap > 165.0:
-		bug_at.x += minf(150.0, gap - 165.0) * delta * 1.6
+		bug_at.x += minf(110.0, gap - 165.0) * delta * 1.4
 	bug_at.x = maxf(bug_at.x, 3500.0)
 	bug_at.y = lerpf(bug_at.y, clampf(player.position.y, 600.0, NEAR), 1.0 - exp(-delta * 3.5))
 
@@ -488,14 +490,12 @@ func _big(delta: float, player: PlayerController) -> void:
 	match mood:
 		Mood.ARRIVE:
 			# The sign is explained first, then shown.
-			if mood_age > 2.2 and asked.is_empty() and line_age > 1.4:
+			if mood_age > 2.6 and asked.is_empty() and line_age > 2.4:
 				_feel(Mood.GOLD)
 				game._play_cue(&"packet")
 		Mood.GOLD:
-			# In line with the passage while the student is still in it, so the charge fits through.
-			var deep := player.position.y > TOP_NEAR
-			bug_at.x = move_toward(bug_at.x, clampf(player.position.x, 2620.0 if deep else 2500.0, 2860.0 if deep else 3500.0), 150.0 * delta)
-			if mood_age > 0.9:
+			bug_at.x = move_toward(bug_at.x, clampf(player.position.x, 2620.0, 2860.0), 150.0 * delta)
+			if mood_age > 1.5:
 				_feel(Mood.FLYING)
 				flying = true
 				returning = false
@@ -507,14 +507,22 @@ func _big(delta: float, player: PlayerController) -> void:
 		Mood.FLYING:
 			_packet(delta, player)
 		Mood.DIZZY:
-			if mood_age > 1.5:
-				_wind_up(player)
+			if parried in range(1, PARRIES) and missed < 3:
+				if mood_age > 1.8:
+					_feel(Mood.GOLD)
+					game._play_cue(&"packet")
+			else:
+				# The other half of the sign, once it has been read.
+				_say(7)
+				if mood_age > 2.4 and asked.is_empty() and line_age > 2.4:
+					_wind_up(player)
 		Mood.RED:
 			var tell := _tell_time()
 			if mood_age < tell - 0.4:
 				_aim_lane(player)
 			if mood_age >= tell:
 				_feel(Mood.CHARGE)
+				_hush(0.25)
 				game._play_cue(&"boss_rush_drive")
 				game.stage.fx.puff(game.stage.to_3d(bug_at, 0.1), 0.7)
 		Mood.CHARGE:
@@ -531,7 +539,7 @@ func _big(delta: float, player: PlayerController) -> void:
 				for i in 3:
 					game.stage.fx.puff(game.stage.to_3d(bug_at + Vector2(80.0 * (i - 1), 0.0), 0.1), 0.8)
 		Mood.STUCK:
-			if mood_age > 3.4:
+			if mood_age > 5.0:
 				red_done = false
 				_wind_up(player)
 
@@ -548,7 +556,7 @@ func _keep_off(delta: float, player: PlayerController) -> void:
 	player.position = free
 
 func _tell_time() -> float:
-	return 1.15 + 0.45 * red_misses
+	return 1.9 + 0.5 * red_misses
 
 func _wind_up(player: PlayerController) -> void:
 	_feel(Mood.RED)
@@ -558,14 +566,16 @@ func _wind_up(player: PlayerController) -> void:
 ## Straight at the student and on to the wall behind them.
 func _aim_lane(player: PlayerController) -> void:
 	lane_from = bug_at
-	var way := (player.position - bug_at).normalized() if player.position.distance_to(bug_at) > 8.0 else Vector2.DOWN
+	# Never so close to a side wall that the bug would end up in it.
+	var goal := Vector2(clampf(player.position.x, PASSAGE.x + 60.0, PASSAGE.y - 60.0), player.position.y)
+	var way := (goal - bug_at).normalized() if goal.distance_to(bug_at) > 8.0 else Vector2.DOWN
 	lane_to = bug_at
 	while _roomy(lane_to + way * 20.0):
 		lane_to += way * 20.0
 
-## Floor the big bug can run on: the lab's corridor and the passage down to that line.
+## Floor the big bug can run on: the corridor down to that line.
 func _roomy(p: Vector2) -> bool:
-	return Rect2(TOP_SIDES.x + 50.0, TOP_FAR + 60.0, TOP_SIDES.y - TOP_SIDES.x - 100.0, TOP_NEAR - TOP_FAR - 60.0).has_point(p) or Rect2(PASSAGE.x - 40.0, TOP_NEAR - 10.0, PASSAGE.y - PASSAGE.x + 80.0, LINE_AT - TOP_NEAR - 20.0).has_point(p)
+	return Rect2(PASSAGE.x + 40.0, TOP_FAR + 60.0, PASSAGE.y - PASSAGE.x - 80.0, LINE_AT - TOP_FAR - 70.0).has_point(p)
 
 ## Caught by the charge: knocked aside, nothing lost. The third time the bug trips by itself.
 func _run_over(player: PlayerController) -> void:
@@ -590,9 +600,9 @@ func eta() -> float:
 		return INF
 	return (packet.distance_to(game.player.get_body_center()) - PlayerController.PARRY_RADIUS) / packet_speed
 
-## Missed twice: the next one comes in slow motion and waits for the button.
+## Until one has been sent back, a shot comes in slow motion and waits for the button.
 func _teaching() -> bool:
-	return missed >= 2
+	return parried == 0
 
 func _packet(delta: float, player: PlayerController) -> void:
 	if returning:
@@ -625,7 +635,7 @@ func _packet(delta: float, player: PlayerController) -> void:
 		game.impact_rings.back()["contact"] = packet
 		game.impact_rings.back()["normal"] = player.get_body_center().direction_to(packet)
 		game.impact_rings.back()["guard"] = true
-	elif left <= -0.12 or _teaching() and mood_age > 7.0:
+	elif left <= -0.12 or _teaching() and mood_age > 8.0:
 		flying = false
 		missed += 1
 		player.pace = 1.0
@@ -695,7 +705,10 @@ func floor_layer(c: CanvasItem) -> void:
 	if step_now == DOOR:
 		var glow := 0.5 + 0.2 * sin(time * 4.0)
 		for i in 4:
-			c.draw_rect(Rect2(DOOR_AT.x - 120.0 - i * 12.0, DOOR_AT.y - 26.0 + i * 36.0, 240.0 + i * 24.0, 36.0), Color(MINT, glow * (0.30 - i * 0.07)))
+			c.draw_rect(Rect2(DOOR_AT.x - 40.0 - (i + 1) * 36.0, DOOR_AT.y - 60.0 - i * 12.0, 36.0, 120.0 + i * 24.0), Color(MINT, glow * (0.30 - i * 0.07)))
+		for i in 2:
+			var tip := Vector2(DOOR_AT.x - 200.0 + i * 70.0, DOOR_AT.y)
+			c.draw_colored_polygon(PackedVector2Array([tip + Vector2(26, 0), tip + Vector2(-14, 30), tip + Vector2(-14, -30)]), Color(MINT, 0.25 + 0.4 * maxf(0.0, sin(time * 5.0 - i * 1.1))))
 
 ## The hole in the floor it climbs out of, its shadow, and the red path of its charge.
 func _shadow_floor(c: CanvasItem) -> void:
@@ -726,7 +739,7 @@ func _ahead(p: Vector2) -> Vector2:
 	if p.y >= 500.0 and p.x > PASSAGE.y - 20.0:
 		return Vector2.LEFT
 	if step_now == DOOR:
-		return p.direction_to(DOOR_AT)
+		return Vector2.UP if p.y > DOOR_AT.y + 110.0 else p.direction_to(DOOR_AT)
 	return Vector2.UP
 
 func _arrows(c: CanvasItem) -> void:
@@ -903,10 +916,10 @@ func _speech(h: Node2D) -> void:
 	h.draw_string(h.FONT, r.position + Vector2(38.0, 5.0), who, HORIZONTAL_ALIGNMENT_LEFT, -1, 24, Color(INK, a))
 	if teacher:
 		# A loudspeaker, humming while the voice runs.
-		var talking := line_age < words.length() * 0.035 + 0.3
+		var talking := line_age < words.length() * LETTER + 0.3
 		var at := r.position + Vector2(tab - 16.0, -5.0)
 		h.draw_rect(Rect2(at + Vector2(0, -5), Vector2(6, 10)), Color(INK, a))
 		h.draw_colored_polygon(PackedVector2Array([at + Vector2(6, -5), at + Vector2(14, -12), at + Vector2(14, 12), at + Vector2(6, 5)]), Color(INK, a))
 		if talking and fmod(time, 0.3) < 0.18:
 			h.draw_arc(at + Vector2(14, 0), 11.0, -0.8, 0.8, 6, Color(INK, a), 4)
-	h.draw_string(h.FONT, r.position + Vector2(38.0, 66.0), words.left(int(line_age / 0.035) + 1), HORIZONTAL_ALIGNMENT_LEFT, -1, 42, Color(PALE, a))
+	h.draw_string(h.FONT, r.position + Vector2(38.0, 66.0), words.left(int(line_age / LETTER) + 1), HORIZONTAL_ALIGNMENT_LEFT, -1, 42, Color(PALE, a))

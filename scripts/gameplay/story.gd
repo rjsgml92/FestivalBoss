@@ -18,7 +18,8 @@ const WAY := [
 	[TEACHER, "코드를 켜자 버그가 복도로 나왔다."],
 	[TEACHER, "그 칼이 수정 도구다. 베면 고쳐진다."],
 	[NARRATOR, "그땐 못 고쳐서, 지우려고만 했다."],
-	[TEACHER, "금색 표시는 받아치고, 없으면 피해라."],
+	[TEACHER, "금색 표시가 뜨면, 맞서서 받아쳐라."],
+	[TEACHER, "표시가 없으면, 빨간 길에서 피해라."],
 ]
 ## What a mended bug turns into: one working line.
 const MENDED := ["print(\"안녕!\")", "오류 = 오류 - 1"]

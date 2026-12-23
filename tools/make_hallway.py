@@ -9,18 +9,20 @@
 Set BLENDER to the program's path if it is not in the usual place. Everything is original: the
 layout follows a walk through the school, the posters are made up, and no photo is used.
 
-The plan, in meters (X east, Z south; the game always looks north, so every wall that matters faces south):
+The plan, in meters (X east, Z south; the game always looks north):
 
-     music | LAB | print room | council     the top corridor, Z -12..-6.8
-     ------+     +----------------------
-     class |     |                          the passage, X -5.2..0, walked north
-    -------+     +---- glass ---- doors ---- teal wall ----
+           music
+          +-----+                    Z -18
+     room |     > LAB                the lab's corridor, X -5.2..0, walked north;
+     class|     > print room         its doors are on the right-hand wall, in the real order
+          |     > council
+    ------+     +---- glass ---- doors ---- teal wall ----
       first corridor, Z 0..5.2, walked west
     ------------------------- library ------------------+ stairs +-----------------
                                                         | up     |
 
-In the real school the last corridor turns right and the lab is on its side wall; that wall is
-turned to face the viewer here, in its real order.
+A side wall is seen edge-on, so it is cut low: its rooms show behind it, the door frames stand up
+from it, and the name signs stick out into the corridor like the real ones.
 
 Each wall is drawn in its own space: x along it, h up, z out of it toward the viewer. Parts are named
 N_ (walls) and L_ (floors and low things). One picture pixel is 3 cm.
@@ -514,12 +516,11 @@ def model():
     STEP, RISE, DOWN = 0.3, 0.17, 8
     up0, up1 = 17.0, 21.4            # the stairs
     lib0, lib1 = 8.6, 10.7           # the library door
-    TOP, WEST, EAST = -12.0, -7.4, 10.2  # the lab's corridor
-    SIDE = TOP + DEEP                # its near edge
+    END = -18.0                      # the far end of the lab's corridor
+    LAB = (-14.4, -12.0)             # the lab's double door on the right-hand wall
     landing = DEEP + STEP * (DOWN - 1)
     floor(-15.0, 25.5, -0.3, DEEP)
-    floor(-DEEP, 0.0, TOP + DEEP, -0.3)
-    floor(WEST, EAST, TOP - 0.3, TOP + DEEP)
+    floor(-DEEP, 0.3, END - 0.3, -0.3)
     floor(lib0, lib1, DEEP, 5.5)
     floor(up0, up1, landing, 10.4, -RISE * DOWN)
     mass(-15.0, -1.6, DEEP, 15)
@@ -528,28 +529,57 @@ def model():
     mass(15.4, up0, DEEP, 15)
     mass(up1, 27.0, DEEP, 15)
     mass(up0, up1, 11.7, 15)
-    # Round the passage and the lab's corridor: solid school on the right, a class room on the left.
-    mass(0.0, 27.0, SIDE, -0.02)
-    mass(EAST, 27.0, TOP - 4.0, SIDE)
-    mass(-15.0, WEST, TOP - 4.0, SIDE)
-    mass(-15.0, -9.6, SIDE, -0.02)
-    mass(-9.6, -DEEP, -1.4, -0.02)
-    mass(-9.6, -DEEP - 0.22, SIDE, SIDE + 0.22)
-    mass(-DEEP - 0.22, -DEEP, SIDE, -1.4)
-    box('L_rooms', '#7a4b30', -DEEP - 0.16, -DEEP - 0.06, 0.33, 0.5, SIDE + 0.1, -1.4)
-    # Skirting along the cut walls and two plants: the passage is somewhere, too.
-    box('L_library', '#4a506c', -DEEP, -DEEP + 0.05, 0, 0.16, SIDE, -0.3)
-    box('L_library', '#4a506c', -0.05, 0.0, 0, 0.16, SIDE, -0.3)
-    for xx, zz in ((-4.95, -6.2), (1.0, SIDE - 0.75)):
+    # Left of the lab's corridor: two class rooms. Right: the print room and the lab.
+    mass(-15.0, -10.2, END - 5.0, -0.02)
+    mass(-10.2, -DEEP - 0.25, -3.4, -0.02)
+    mass(-10.2, -DEEP - 0.25, -10.9, -10.5)
+    mass(-10.2, -DEEP, END - 5.0, END + 0.3)
+    mass(0.3, 27.0, -3.9, -0.02)
+    mass(6.2, 27.0, -9.8, -3.9)
+    mass(0.3, 27.0, -10.2, -9.8)
+    mass(8.4, 27.0, END - 5.0, -10.2)
+    mass(0.0, 8.4, END - 5.0, END + 0.3)
+
+    def low(tone, x0, x1, z0, z1):
+        """A side wall, cut low, in the color it has in the school."""
+        box('L_rooms', tone, x0, x1, 0, 0.42, z0, z1)
+        box('L_rooms', '#15131a', x0 - 0.03, x1 + 0.03, 0, 0.13, z0, z1)
+    for tone, z0, z1 in (('#aeb6c4', -0.95, -0.02), ('#8fb0a8', -5.2, -2.05), ('#8fb0a8', -9.8, -6.2), ('#8296dc', LAB[1], -9.8), ('#8296dc', END, LAB[0])):
+        low(tone, 0.0, 0.3, z0, z1)
+    for tone, z0, z1 in (('#7a4b30', -3.4, -0.02), ('#8a5a3c', -10.6, -4.6), ('#8a5a3c', END, -11.8)):
+        low(tone, -DEEP - 0.25, -DEEP, z0, z1)
+
+    def gate(part, tone, z0, z1, h, x0=-0.02, x1=0.2, thick=0.14):
+        """A door frame in the right-hand wall: two posts and the head between them."""
+        box(part, tone, x0, x1, 0, h + thick, z1, z1 + thick)
+        box(part, tone, x0, x1, 0, h + thick, z0 - thick, z0)
+        box(part, tone, x0, x1, h, h + thick, z0, z1)
+
+    def blade(part, name, w, t, h, z, rim, root=0.0):
+        """A name sign sticking out of the right-hand wall, facing whoever walks up the corridor."""
+        box(part, rim, root - w - 0.16, root, h - 0.06, h + t + 0.06, z - 0.05, z)
+        picture(part, name, root - w - 0.1, h, z + 0.01, lit=True, size=(w, t))
+
+    # Two plants, a stack of paper boxes by the print room.
+    for xx, zz in ((-4.95, -4.2), (-0.75, -17.3)):
         shade('L_library', xx - 0.1, xx + 0.6, zz - 0.05, zz + 0.55, 0.45)
         box('L_library', '#b06a45', xx, xx + 0.42, 0, 0.42, zz, zz + 0.42)
         box('L_library', '#d08a5c', xx - 0.03, xx + 0.45, 0.42, 0.48, zz - 0.03, zz + 0.45)
         for k, (dx, h, tone) in enumerate(((-0.12, 1.1, '#2f6b4a'), (0.06, 1.42, '#3f8a5c'), (0.24, 1.2, '#2f6b4a'), (0.38, 0.95, '#57a870'))):
             box('L_library', tone, xx + dx, xx + dx + 0.16, 0.48, h, zz + 0.12 + 0.05 * (k % 2), zz + 0.2 + 0.05 * (k % 2))
-    # A dotted guide path up to the lab door.
-    for k in range(30):
+    shade('L_library', -0.75, 0.0, -7.6, -6.4, 0.4)
+    for z, h, tone in ((-7.0, 0.0, '#c09a68'), (-7.55, 0.0, '#b48d5c'), (-7.25, 0.34, '#caa573')):
+        box('L_library', tone, -0.62, -0.08, h, h + 0.33, z, z + 0.48)
+        box('L_library', '#8f6d42', -0.38, -0.32, h, h + 0.33, z + 0.48, z + 0.485)
+        box('L_library', '#f0ebe0', -0.56, -0.42, h + 0.12, h + 0.22, z + 0.48, z + 0.485)
+    # A dotted guide path up the corridor, then right to the lab door.
+    middle = -13.8
+    for k in range(38):
         zz = -0.2 - k * 0.36
         quad('L_library', 'pic:dots', [(-2.78, 0.004, zz), (-2.42, 0.004, zz), (-2.42, 0.004, zz - 0.36), (-2.78, 0.004, zz - 0.36)])
+    for k in range(4):
+        xx = -2.42 + k * 0.36
+        quad('L_library', 'pic:dots', [(xx, 0.004, middle + 0.18), (xx + 0.36, 0.004, middle + 0.18), (xx + 0.36, 0.004, middle - 0.18), (xx, 0.004, middle - 0.18)])
 
     # 2. The stairs up from the floor below, a slogan on every riser.
     p = 'L_stairs'
@@ -636,16 +666,49 @@ def model():
                 box(p, '#46615a', x + a, x + a + 0.55, 0.3, 0.38, zz + 0.38, zz + 0.4)
         box(p, '#e6e2d4', x + 0.5, x + 0.85, 0.66, 0.68, z + 0.3, z + 0.55)
         box(p, '#b0574f', x + 1.5, x + 1.75, 0.66, 0.72, z + 0.45, z + 0.8)
-    # Beside the second corridor, a class room somebody left the light on in.
-    quad(p, 'flat:#8b7a66', [(-9.6, 0.0, -1.4), (-DEEP, 0.0, -1.4), (-DEEP, 0.0, SIDE), (-9.6, 0.0, SIDE)])
-    for x, z in ((-6.9, -4.6), (-6.9, -5.9), (-8.4, -4.6), (-8.4, -5.9)):
-        shade(p, x - 0.05, x + 1.05, z + 0.1, z + 0.95, 0.35)
-        box(p, '#5478ad', x + 0.2, x + 0.75, 0.4, 0.45, z + 0.5, z + 0.9)
-        box(p, '#3f5f8c', x + 0.2, x + 0.75, 0.45, 0.8, z + 0.88, z + 0.92)
-        box(p, '#7d8596', x + 0.05, x + 0.1, 0.0, 0.66, z + 0.55, z + 0.6)
-        box(p, '#7d8596', x + 0.85, x + 0.9, 0.0, 0.66, z + 0.55, z + 0.6)
-        box(p, '#c9a272', x, x + 0.95, 0.66, 0.71, z, z + 0.6)
-        box(p, '#96744c', x, x + 0.95, 0.6, 0.66, z + 0.58, z + 0.6)
+    # Left of the lab's corridor, two rooms somebody left the light on in.
+    for z0, z1 in ((-10.5, -3.4), (END + 0.3, -10.9)):
+        quad(p, 'flat:#8b7a66', [(-10.2, 0.0, z1), (-DEEP - 0.25, 0.0, z1), (-DEEP - 0.25, 0.0, z0), (-10.2, 0.0, z0)])
+    for x in (-7.2, -8.7):
+        for z in (-5.2, -6.6, -8.0, -9.4, -12.4, -13.8, -15.2, -16.6):
+            shade(p, x - 0.05, x + 1.05, z + 0.1, z + 0.95, 0.35)
+            box(p, '#5478ad', x + 0.2, x + 0.75, 0.4, 0.45, z + 0.5, z + 0.9)
+            box(p, '#3f5f8c', x + 0.2, x + 0.75, 0.45, 0.8, z + 0.88, z + 0.92)
+            box(p, '#7d8596', x + 0.05, x + 0.1, 0.0, 0.66, z + 0.55, z + 0.6)
+            box(p, '#7d8596', x + 0.85, x + 0.9, 0.0, 0.66, z + 0.55, z + 0.6)
+            box(p, '#c9a272', x, x + 0.95, 0.66, 0.71, z, z + 0.6)
+            box(p, '#96744c', x, x + 0.95, 0.6, 0.66, z + 0.58, z + 0.6)
+    # The print room: two copiers and shelves of paper, in the dark.
+    quad(p, 'flat:#4d5364', [(0.3, 0.0, -3.9), (6.2, 0.0, -3.9), (6.2, 0.0, -9.8), (0.3, 0.0, -9.8)])
+    for x in (1.6, 3.6):
+        shade(p, x - 0.1, x + 1.3, -8.6, -7.5, 0.4)
+        box(p, '#c9ced8', x, x + 1.2, 0, 0.95, -8.5, -7.7)
+        box(p, '#8f96a6', x + 0.06, x + 1.14, 0.12, 0.5, -7.7, -7.68)
+        box(p, '#3a4056', x - 0.02, x + 1.22, 0.95, 1.08, -8.5, -7.75)
+        box(p, 'glow:#49f6a0', x + 0.95, x + 1.05, 1.0, 1.03, -7.75, -7.74)
+        box(p, '#f0ebe0', x + 0.3, x + 0.75, 1.08, 1.12, -8.3, -7.95)
+    for x, h, tone in ((4.9, 0.0, '#c09a68'), (5.45, 0.0, '#b48d5c'), (5.15, 0.36, '#caa573')):
+        box(p, tone, x, x + 0.5, h, h + 0.35, -5.4, -4.9)
+    # The lab: gray tiles, white tables with the screens left on, chairs pushed in.
+    quad(p, 'flat:#6a7288', [(0.3, 0.0, -10.2), (8.4, 0.0, -10.2), (8.4, 0.0, END + 0.3), (0.3, 0.0, END + 0.3)])
+    for k in range(1, 14):
+        box(p, '#5a6178', 0.3 + k * 0.6, 0.32 + k * 0.6, 0.0, 0.003, END + 0.3, -10.2)
+    for k in range(1, 13):
+        box(p, '#5a6178', 0.3, 8.4, 0.0, 0.003, END + 0.3 + k * 0.6, END + 0.32 + k * 0.6)
+    for x in (2.5, 5.4):
+        for z in (-11.6, -13.6, -15.6):
+            shade(p, x - 0.1, x + 2.4, z, z + 1.3, 0.35)
+            box(p, '#dfe3ec', x, x + 2.2, 0.66, 0.72, z, z + 0.75)
+            box(p, '#a9b0c0', x, x + 2.2, 0.56, 0.66, z + 0.73, z + 0.75)
+            for a in (0.04, 2.1):
+                box(p, '#8088a0', x + a, x + a + 0.06, 0, 0.6, z + 0.62, z + 0.7)
+            for a in (0.2, 1.25):
+                box(p, '#1a1f30', x + a, x + a + 0.72, 0.84, 1.3, z + 0.12, z + 0.18)
+                box(p, '#1a1f30', x + a + 0.3, x + a + 0.42, 0.72, 0.86, z + 0.1, z + 0.2)
+                fill(p, 'lab_window', x + a + 0.04, x + a + 0.68, 0.88, 1.26, z + 0.19, lit=True)
+                box(p, '#c9ced8', x + a + 0.1, x + a + 0.62, 0.72, 0.74, z + 0.36, z + 0.54)
+                box(p, '#4a5470', x + a + 0.12, x + a + 0.6, 0.4, 0.46, z + 0.86, z + 1.26)
+                box(p, '#5c6888', x + a + 0.12, x + a + 0.6, 0.46, 0.86, z + 1.24, z + 1.29)
     p = 'L_library'
     # Moonlight from the windows over the bench.
     for x in (-0.6, 1.5, 7.0):
@@ -788,120 +851,76 @@ def model():
     for x, tone in ((-8.1, '#4a7fd0'), (-7.95, '#d8dce4'), (-7.82, '#c22a30')):
         box(p, tone, x, x + 0.04, 0.5, 1.75, 0.55, 0.59)
 
-    # 8. The lab's corridor, from right to left: the student council, the print room.
+    # 8. The right-hand wall of the lab's corridor: the student council, the print room.
     p = 'N_rooms'
-    stand(back=TOP, mirror=52.6)
-    wall(p, 42.0, 42.4, low)
-    wall(p, 42.4, 50.4, low, holes=[(42.95, 44.05, 0, 2.3), (44.55, 47.0, 1.1, 2.85), (47.2, 48.2, 0, 2.3), (48.35, 50.3, 1.1, 2.85)])
-    z = sunk(p, 42.95, 44.05, 2.3, '#86a89f', steel, deep=0.16)
-    fill(p, 'glass_door', 42.95, 44.05, 0, 2.3, z + 0.01, lit=True)
-    box(p, '#e8edf4', 43.85, 43.9, 0.8, 1.35, z + 0.02, z + 0.08)
-    box(p, '#c4cad6', 42.95, 44.05, 0.0, 0.14, z + 0.01, z + 0.03)
-    quad(p, 'gloss:0.12', [(43.1, 0.2, z + 0.03), (43.3, 0.2, z + 0.03), (43.75, 2.3, z + 0.03), (43.55, 2.3, z + 0.03)])
-    picture(p, 'sign_council', 43.5 - 0.99, 2.44, 0.1)
-    for i, name in enumerate(('glass_a', 'glass_b', 'glass_c')):
-        picture(p, name, 44.55 + i * 0.817, 1.1, -0.12, lit=True, tile=True, size=(0.817, 1.74))
-    pane(p, 44.55, 47.0, 1.1, 2.85, steel, deep=0.12, bars=2)
-    for x in (44.8, 46.0):
-        quad(p, 'gloss:0.10', [(x, 1.1, -0.1), (x + 0.28, 1.1, -0.1), (x + 0.78, 2.85, -0.1), (x + 0.5, 2.85, -0.1)])
-    box(p, '#c4cad6', 44.45, 47.05, 1.0, 1.05, 0, 0.12)
-    for x in (45.37, 46.18):
-        box(p, '#c2bdb6', x - 0.01, x + 0.01, 0.17, 1.0, 0, 0.012)
-    outlet(p, 46.6)
-    # Umbrellas by the council door, paper boxes for the print room.
-    shade(p, 44.5, 45.1, 0.25, 0.75, 0.4)
-    box(p, '#4a5266', 44.55, 45.0, 0.04, 0.5, 0.25, 0.6)
-    for x, tone in ((44.6, '#c22a30'), (44.72, '#2f4f94'), (44.86, '#d8b04a')):
-        box(p, tone, x, x + 0.07, 0.3, 0.82, 0.38, 0.45)
-        box(p, '#20222c', x + 0.02, x + 0.05, 0.82, 0.95, 0.4, 0.43)
-    shade(p, 48.45, 49.75, 0.2, 0.9, 0.45)
-    for x, h, tone in ((48.5, 0.0, '#c09a68'), (49.08, 0.0, '#b48d5c'), (48.72, 0.34, '#caa573')):
-        box(p, tone, x, x + 0.54, h, h + 0.33, 0.2, 0.68)
-        box(p, '#8f6d42', x + 0.24, x + 0.3, h, h + 0.33, 0.68, 0.685)
-        box(p, '#f0ebe0', x + 0.06, x + 0.2, h + 0.12, h + 0.22, 0.68, 0.685)
-    z = sunk(p, 47.2, 48.2, 2.3, '#5f877d', steel, deep=0.16)
-    box(p, '#7fa79c', 47.3, 48.1, 0.1, 2.0, z, z + 0.01)
-    picture(p, 'poster_note', 47.45, 1.1, z + 0.02)
-    fittings(p, 47.2, 48.2, 2.3, z + 0.01, -1, vent=False)
-    box(p, '#1c1c22', 47.24, 47.32, 1.12, 1.4, z, z + 0.05)
-    box(p, 'glow:#49f6a0', 47.26, 47.3, 1.33, 1.36, z + 0.05, z + 0.055)
-    picture(p, 'sign_print', 47.7 - 0.62, 2.44, 0.1)
-    fill(p, 'glass_plain', 48.35, 50.3, 1.1, 2.85, -0.12, lit=True)
-    pane(p, 48.35, 50.3, 1.1, 2.85, steel, deep=0.12, bars=1)
-    wall(p, 50.4, 51.4, '#aeb4c8')
-    for i in range(8):
-        box(p, '#8d94ac', 50.45 + i * 0.12, 50.48 + i * 0.12, 0.17, LIP, 0, 0.015)
-    switch(p, 50.8, 1.2, wide=0.2)
-    box(p, '#c4cad6', 48.25, 50.4, 1.0, 1.05, 0, 0.12)
+    stand()
+    gate(p, steel, -2.05, -0.95, 2.3)
+    blade(p, 'sign_council', 2.04, 0.57, 2.3, -2.2, '#30402c')
+    gate(p, steel, -6.2, -5.2, 2.3)
+    box(p, '#5f877d', 0.05, 0.12, 0, 2.3, -6.2, -5.2)
+    blade(p, 'sign_print', 1.26, 0.51, 2.3, -6.35, '#5a5470')
 
-    # 9. The lab, and the music room at the very end.
+    # 9. The lab, as in the real corridor: a blue portal standing out of the wall, fairy lights,
+    # two wooden leaves. The far one (N_DoorL) swings in, the near one stays shut.
     p = 'N_lab'
-    blue = '#7389cf'
-    wall(p, 51.4, 58.4, blue, holes=[(54.0, 56.4, 0, 2.2)])
-    casing(p, '#5267ad', 54.0, 56.4, 2.2, wide=0.14, out=0.1)
-    # Network trunking runs along the wall into the lab; a card reader, a camera, a noticeboard.
-    box(p, '#a9b8e6', 51.4, 53.3, 2.5, 2.6, 0, 0.06)
-    box(p, '#8fa1da', 51.4, 53.3, 2.5, 2.515, 0.06, 0.065)
-    for x in (51.9, 52.6):
-        box(p, '#6d80c2', x, x + 0.03, 2.5, 2.6, 0.06, 0.065)
-    box(p, '#a9b8e6', 51.62, 51.72, 0.17, 2.5, 0, 0.05)
-    box(p, '#dfe6f8', 51.55, 51.79, 1.5, 1.8, 0, 0.07)
-    for k in range(3):
-        box(p, 'glow:#63dcff', 51.6 + k * 0.06, 51.63 + k * 0.06, 1.7, 1.73, 0.07, 0.075)
-    box(p, '#3f4f8c', 52.05, 53.3, 1.15, 2.2, 0, 0.04)
-    box(p, '#263056', 52.12, 53.23, 1.22, 2.13, 0.04, 0.045)
-    picture(p, 'poster_stars', 52.17, 1.2, 0.05, size=(0.5, 0.75))
-    for x, h, name in ((52.75, 1.75, 'sheet_a'), (52.99, 1.72, 'sheet_b'), (52.77, 1.36, 'sheet_b'), (53.0, 1.33, 'sheet_a')):
-        picture(p, name, x, h, 0.05)
-    box(p, '#1a2036', 53.58, 53.74, 1.0, 1.3, 0, 0.06)
-    box(p, 'glow:#ff4a5a', 53.62, 53.7, 1.22, 1.25, 0.06, 0.065)
-    box(p, '#6b7cb8', 53.6, 53.72, 1.05, 1.17, 0.06, 0.065)
-    box(p, '#6078c4', 51.4, 53.86, 0.95, 0.99, 0, 0.02)
-    box(p, '#6078c4', 56.54, 58.4, 0.95, 0.99, 0, 0.02)
-    box(p, '#39466e', 54.1, 56.3, 0, 0.02, 0.35, 1.0)
-    box(p, '#7f95da', 54.2, 56.2, 0.02, 0.024, 0.45, 0.9)
-    box(p, '#39466e', 54.26, 56.14, 0.024, 0.028, 0.5, 0.85)
-    shade(p, 53.8, 56.6, 0, 0.3, 0.35)
-    box(p, '#7f95da', 53.3, 57.1, 2.42, 3.5, 0, 0.24)
-    box(p, '#4a5ea3', 53.3, 57.1, 2.36, 2.42, 0, 0.24)
-    picture(p, 'sign_lab', 55.2 - 1.8, 2.42, 0.25)
-    box(p, '#0b2a40', 54.0, 56.4, 0, 2.2, -0.9, -0.85)
-    fill(p, 'lab_window', 54.15, 55.15, 0.35, 1.3, -0.84, lit=True)
-    fill(p, 'lab_window', 55.25, 56.25, 0.35, 1.3, -0.84, lit=True)
-    for i in range(17):
-        x = 53.9 + i * 0.16
+    blue, deep_blue = '#8296dc', '#5267ad'
+    z0, z1 = LAB
+    gate(p, blue, z0, z1, 2.4, x0=-0.34, x1=0.3, thick=0.34)
+    box(p, deep_blue, -0.36, -0.3, 0, 2.4, z1 - 0.01, z1 + 0.36)
+    box(p, '#15131a', -0.36, 0.3, 0, 0.13, z1, z1 + 0.37)
+    for i in range(14):
+        zz = z0 + 0.1 + i * 0.17
         sag = 0.14 * (1 - ((i % 4) - 2) ** 2 / 4)
-        box(p, ('glow:#ffd98a', 'glow:#ff8f8f', 'glow:#8fe8ff')[i % 3], x, x + 0.05, 2.3 - sag, 2.35 - sag, 0.12, 0.14)
-    for name, x0, knob in (('N_DoorR', 54.0, 55.04), ('N_DoorL', 55.2, 55.28)):
-        box(name, '#e0cda0', x0, x0 + 1.2, 0, 2.2, -0.24, -0.2)
-        box(name, '#b39c6c', x0, x0 + 0.05, 0, 2.2, -0.2, -0.19)
-        box(name, '#b39c6c', x0 + 1.15, x0 + 1.2, 0, 2.2, -0.2, -0.19)
-        for h0, h1 in ((0.12, 0.8),):
-            frame(name, '#b39c6c', x0 + 0.18, x0 + 1.02, h0, h1, -0.2, thick=0.04, deep=0.01)
-        fill(name, 'lab_window', x0 + 0.25, x0 + 0.95, 0.95, 1.77, -0.195, lit=True)
-        frame(name, '#a08c62', x0 + 0.2, x0 + 1.0, 0.9, 1.82, -0.2, thick=0.05, deep=0.03)
-        box(name, '#f0f4fa', knob, knob + 0.09, 0.78, 0.88, -0.2, -0.12)
-        quad(name, 'shade:0.4', [(x0, 1.86, -0.16), (x0 + 1.2, 1.86, -0.16), (x0 + 1.2, 2.2, -0.16), (x0, 2.2, -0.16)])
-    box(p, '#4a3a2a', 57.4, 57.56, 1.65, 1.78, 0, 0.1)
-    box(p, 'glow:#ffb868', 57.41, 57.55, 1.78, 2.0, 0.02, 0.14)
-    box(p, '#4a5a94', 57.66, 58.3, 1.1, 2.0, 0, 0.05)
-    picture(p, 'poster_note', 57.74, 1.2, 0.06)
-    brown = '#5a352a'
-    wall(p, 58.4, 60.0, brown, holes=[(58.65, 59.75, 0, 2.1)])
-    z = sunk(p, 58.65, 59.75, 2.1, '#7c3328', '#3d221b')
-    frame(p, '#e6d5bb', 58.8, 59.6, 0.2, 1.85, z, thick=0.03, deep=0.01)
-    picture(p, 'sheet_a', 59.08, 1.2, z + 0.02)
-    box(p, '#d8b04a', 59.62, 59.68, 0.9, 1.1, z, z + 0.05)
-    for x, h, tone in ((59.86, 1.5, '#ff8a3a'), (59.82, 1.34, '#e2602a'), (59.88, 1.18, '#ffb04a')):
-        box(p, tone, x, x + 0.1, h, h + 0.12, 0, 0.04)
-    picture(p, 'sign_music', 59.2 - 0.66, 2.36, 0.04)
+        box(p, ('glow:#ffd98a', 'glow:#ff8f8f', 'glow:#8fe8ff')[i % 3], -0.38, -0.33, 2.36 - sag, 2.41 - sag, zz, zz + 0.05)
+    box(p, '#4a3a2a', -0.16, 0.0, 1.65, 1.78, z0 - 1.2, z0 - 1.05)
+    box(p, 'glow:#ffb868', -0.15, -0.01, 1.78, 2.0, z0 - 1.19, z0 - 1.06)
+    blade(p, 'sign_lab', 2.7, 0.77, 2.3, z0 - 0.36, '#4a5ea3', root=-0.34)
+    box(p, '#39466e', -1.15, -0.4, 0, 0.02, z0 + 0.05, z1 - 0.05)
+    box(p, '#7f95da', -1.08, -0.47, 0.02, 0.024, z0 + 0.13, z1 - 0.13)
+    box(p, '#39466e', -1.04, -0.51, 0.024, 0.028, z0 + 0.18, z1 - 0.18)
 
-    # The cut ceiling with its tubes: a few still burn.
-    p = 'N_lips'
-    lip(p, 42.0, 53.3)
-    lip(p, 57.1, 60.0)
-    for x, lit, mirrored in ((45.8, True, True), (49.4, False, False), (52.2, True, False)):
-        tube(p, x, lit, mirrored)
+    def leaf(part, a, b, knob):
+        box(part, '#e0cda0', 0.06, 0.13, 0, 2.2, a, b)
+        for x in (0.05, 0.14):
+            quad(part, 'lit:lab_window', [(x, 0.95, b - 0.25), (x, 0.95, a + 0.25), (x, 1.77, a + 0.25), (x, 1.77, b - 0.25)] if x > 0.1 else
+                 [(x, 0.95, a + 0.25), (x, 0.95, b - 0.25), (x, 1.77, b - 0.25), (x, 1.77, a + 0.25)])
+        for x0, x1 in ((0.03, 0.06), (0.13, 0.16)):
+            box(part, '#a08c62', x0, x1, 0.88, 0.95, a + 0.2, b - 0.2)
+            box(part, '#a08c62', x0, x1, 1.77, 1.84, a + 0.2, b - 0.2)
+            box(part, '#a08c62', x0, x1, 0.95, 1.77, a + 0.2, a + 0.26)
+            box(part, '#a08c62', x0, x1, 0.95, 1.77, b - 0.26, b - 0.2)
+            box(part, '#f0f4fa', x0 - 0.02, x1 + 0.02, 0.76, 0.86, knob, knob + 0.09)
+    half = (z0 + z1) / 2
+    leaf('N_DoorL', z0, half, half - 0.16)
+    leaf('N_DoorR', half, z1, half + 0.07)
+
+    # The lab's back wall, over the tables: white panels, a board, the circuit line.
+    p = 'N_inside'
+    stand(back=END + 0.3)
+    wall(p, 0.3, 8.4, '#b9c2da', '#8296dc', split=1.0)
+    box(p, '#6d7690', 2.4, 6.0, 1.15, 2.65, 0, 0.05)
+    box(p, '#24465a', 2.5, 5.9, 1.25, 2.55, 0.05, 0.055)
+    for k, (a, w) in enumerate(((0.2, 1.4), (0.45, 1.9), (0.45, 1.1), (0.2, 0.7), (0.45, 1.6))):
+        box(p, '#8fd8d0' if k != 2 else '#ff8a9c', 2.6 + a, 2.6 + a + w, 2.32 - k * 0.2, 2.36 - k * 0.2, 0.055, 0.058)
+    picture(p, 'poster_stars', 6.6, 1.3, 0.02, size=(0.62, 0.93))
+    picture(p, 'sheet_a', 7.5, 1.5, 0.02)
+    lip(p, 0.3, 8.4)
+
+    # The far end, facing the viewer: the music room, and a bare cream wall beside it.
+    p = 'N_end'
+    stand(back=END)
+    brown = '#6a4032'
+    wall(p, -DEEP, -1.7, brown, holes=[(-4.05, -2.95, 0, 2.1)])
+    z = sunk(p, -4.05, -2.95, 2.1, '#8c3b2e', '#4a2a20')
+    frame(p, '#e6d5bb', -3.9, -3.1, 0.2, 1.85, z, thick=0.03, deep=0.01)
+    picture(p, 'sheet_a', -3.62, 1.2, z + 0.02)
+    box(p, '#d8b04a', -3.08, -3.02, 0.9, 1.1, z, z + 0.05)
+    picture(p, 'sign_music', -3.5 - 0.66, 2.36, 0.04)
+    for x, h, tone in ((-2.42, 1.5, '#ff8a3a'), (-2.46, 1.34, '#e2602a'), (-2.4, 1.18, '#ffb04a')):
+        box(p, tone, x, x + 0.14, h, h + 0.12, 0, 0.04)
+    wall(p, -1.7, 0.0, '#d8c8a4')
+    lip(p, -DEEP, 0.0)
+    tube(p, -2.6, True, True)
     p = 'N_ceiling'
     stand()
     lip(p, 0, 25.5)
