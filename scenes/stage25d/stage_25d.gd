@@ -317,19 +317,12 @@ func _process(delta: float) -> void:
 	if walking:
 		target = arena.hall.look()
 	elif follow > 0.0:
-		var anchor: Vector2 = arena.player.position if arena.boss.is_vanished() else arena.player.position.lerp(arena.boss.position, 0.35)
-		var mid: Vector2 = anchor + Vector2(0.0, -50.0)
-		target = VIEW_CENTER.lerp(mid, follow)
+		target = framing(arena.player.position, arena.player.position if arena.boss.is_vanished() else arena.boss.position)
 	var play := whole_scale(zoom)
 	focus = _clamp_focus(focus.lerp(target, 1.0 - exp(-delta * 5.0)), play)
 	var at := focus
 	var scale_now := play
-	if intro_age >= 0.0:
-		var shot := _intro_shot(intro_age)
-		at = Vector2(shot.x, shot.y)
-		# Holds land on whole screen pixels; only the pull-back glides between them.
-		scale_now = shot.z if _intro_pulling(intro_age) else whole_scale(shot.z)
-	elif cine.z > 0.0:
+	if cine.z > 0.0:
 		at = Vector2(cine.x, cine.y)
 		scale_now = whole_scale(cine.z)
 	cam_scale = scale_now
@@ -377,9 +370,9 @@ func whole_scale(scale_wanted: float) -> float:
 	var px := maxf(2.0, roundf(View.TEXEL_WORLD * scale_wanted * window_scale))
 	return px / (View.TEXEL_WORLD * window_scale)
 
-func _intro_pulling(age: float) -> bool:
-	var pull: float = arena.INTRO_DURATION - 1.45
-	return age >= pull and age < pull + 0.6
+## Where the fight's camera looks with the student and the teacher standing there.
+func framing(student: Vector2, teacher: Vector2) -> Vector2:
+	return VIEW_CENTER.lerp(student.lerp(teacher, 0.35) + Vector2(0.0, -50.0), follow)
 
 ## Keep the view inside the room.
 func _clamp_focus(p: Vector2, scale_now: float) -> Vector2:
@@ -400,19 +393,3 @@ func _ai_reveal() -> float:
 	if boss.state == BossController.State.TRANSITION:
 		return smoothstep(arena.DOMAIN_PULSE, 5.26, boss.domain_beat())
 	return 1.0
-
-## Opening framing: (focus x, focus y in world pixels, screen pixels per world pixel).
-## Holds use whole pixel scales (8, 6, 4 screen pixels per sprite pixel); the only
-## continuous move is the 0.6 s pull-back to the play framing.
-func _intro_shot(age: float) -> Vector3:
-	var head: Vector2 = arena.boss.position + Vector2(0.0, -100.0)
-	var pull: float = arena.INTRO_DURATION - 1.45
-	if age >= pull:
-		var out := smoothstep(pull, pull + 0.6, age)
-		var at := Vector2(head.x - 260.0, head.y + 60.0).lerp(focus, out)
-		return Vector3(at.x, at.y, lerpf(whole_scale(4.0 / 3.0), whole_scale(zoom), out))
-	if age >= arena.Cinematic.INTRO_TITLE:
-		return Vector3(head.x - 260.0, head.y + 60.0, 4.0 / 3.0)
-	if age >= 1.3:
-		return Vector3(head.x, head.y + 30.0, 2.0)
-	return Vector3(head.x, head.y + 40.0, 8.0 / 3.0)

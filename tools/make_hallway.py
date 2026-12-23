@@ -68,39 +68,6 @@ def paint():
     words('sign_counsel', '상담실', '#f3e6d2', '#5a3424', 4)
     words('sign_career', '커리어룸', '#f4f0ff', '#6a5a92', 4)
 
-    # The lab as it looks in the fight: code on every screen, the night in the windows.
-    def code(name, w, h, seed, ink, step):
-        im, d = new(w, h, '#061826')
-        rng = random.Random(seed)
-        for y in range(2, h - 2, step):
-            x, end = 2 + rng.randint(0, 3) * 2, rng.randint(w // 3, w - 3)
-            while x < end:
-                n = rng.randint(2, 6)
-                d.line([(x, y), (min(w - 3, x + n - 1), y)], fill=ink if rng.random() > 0.15 else '#ff6b8b')
-                x += n + 1
-        im.save(PICTURES / f'{name}.png')
-    for i in range(3):
-        code(f'code_{i}', 22, 14, i + 5, '#7fe8ff', 2)
-    code('code_big', 110, 48, 3, '#4cc9e8', 3)
-    im, d = new(46, 55, '#0b1236')
-    rng = random.Random(7)
-    for y in range(55):
-        u = (y / 55) ** 2
-        d.line([(0, y), (45, y)], fill=tuple(round(a + (b - a) * u) for a, b in zip((11, 18, 54), (51, 69, 138))))
-    x = 0
-    while x < 46:
-        w, h = rng.randint(4, 9), rng.randint(8, 20)
-        d.rectangle([x, 55 - h, x + w - 1, 54], fill='#080b1c')
-        for yy in range(56 - h, 54, 3):
-            for xx in range(x + 1, x + w - 1, 2):
-                if rng.random() < 0.35:
-                    d.point([xx, yy], fill='#ffd27a')
-        x += w + rng.randint(0, 2)
-    for y in range(3, 26, 4):
-        d.line([(0, y), (45, y)], fill='#8b97b4')
-        d.line([(0, y + 1), (45, y + 1)], fill='#4a5678')
-    im.save(PICTURES / 'night.png')
-
     # The lab's sign, with a circuit line running out of both ends.
     im, d = new(92, 26, '#7f95da')
     d.text((24, 7), '정보실', font=font, fill='#10152c')
@@ -565,7 +532,8 @@ def model():
     mass(up1, 27.0, DEEP, 15)
     mass(up0, up1, 11.7, 15)
     # Left of the lab's corridor: counselling, the career room, a class room. Right: the print
-    # room, then the lab, which is the room of the fight at its full size (classroom.gd).
+    # room, then the lab: only its door is made here, the room itself is the one of the fight
+    # (classroom.gd), which hall.gd puts behind that door.
     COUNSEL, CAREER, LAST = (-4.8, -3.6), (-7.8, -6.5), (-17.2, -16.2)   # the doors on the left
     LAB_NEAR = -9.7                                                      # the lab's near wall
     mass(-15.0, -10.2, END - 5.0, -0.02)
@@ -574,9 +542,7 @@ def model():
     mass(-10.2, -DEEP, END - 5.0, END + 0.3)
     mass(0.3, 27.0, -3.9, -0.02)
     mass(6.2, 27.0, LAB_NEAR + 0.4, -3.9)
-    mass(0.3, 27.0, LAB_NEAR, LAB_NEAR + 0.4)
-    mass(17.0, 27.0, END - 5.0, LAB_NEAR)
-    mass(0.0, 17.0, END - 5.0, END + 0.3)
+    mass(0.3, 28.2, LAB_NEAR, LAB_NEAR + 0.4)
 
     def low(tone, x0, x1, z0, z1):
         """A side wall, cut low, in the color it has in the school."""
@@ -757,41 +723,6 @@ def model():
         box(p, '#f0ebe0', x + 0.3, x + 0.75, 1.08, 1.12, -8.3, -7.95)
     for x, h, tone in ((4.9, 0.0, '#c09a68'), (5.45, 0.0, '#b48d5c'), (5.15, 0.36, '#caa573')):
         box(p, tone, x, x + 0.5, h, h + 0.35, -5.4, -4.9)
-    # The lab, measure for measure the room of the fight (classroom.gd): the desks along the wall
-    # with the gap at the door, the open floor, the windows and the code screen at the back.
-    back = END + 0.3
-    quad('L_labfloor', 'floor:lab', [(0.3, 0.0, LAB_NEAR), (17.0, 0.0, LAB_NEAR), (17.0, 0.0, back), (0.3, 0.0, back)])
-    for col, cx in enumerate((4.6, 1.65)):
-        for row in range(4):
-            if col == 1 and row in (1, 2):
-                continue
-            z = back + 1.24 + 1.95 * row
-            shade(p, cx - 1.2, cx + 1.25, z - 0.3, min(z + 0.95, LAB_NEAR), 0.4)
-            box(p, '#767d92', cx - 1.15, cx + 1.15, 0.71, 0.77, z - 0.39, z + 0.39)
-            box(p, '#39405a', cx - 1.15, cx + 1.15, 0.11, 0.71, z + 0.355, z + 0.385)
-            for a in (-0.57, 0.57):
-                x = cx + a
-                box(p, '#10121b', x - 0.05, x + 0.05, 0.77, 0.93, z - 0.25, z - 0.19)
-                box(p, '#10121b', x - 0.34, x + 0.34, 0.89, 1.37, z - 0.225, z - 0.175)
-                fill(p, f'code_{(row + col + (a > 0)) % 3}', x - 0.3, x + 0.3, 0.94, 1.34, z - 0.17, lit=True)
-                box(p, '#2a2f3c', x - 0.24, x + 0.24, 0.77, 0.79, z + 0.05, z + 0.21)
-                if row < 3:
-                    box(p, '#1c1f2a', x - 0.04, x + 0.04, 0, 0.44, z + 0.66, z + 0.74)
-                    box(p, '#26357a', x - 0.25, x + 0.25, 0.44, 0.51, z + 0.46, z + 0.94)
-                    box(p, '#26357a', x - 0.24, x + 0.24, 0.54, 1.06, z + 0.885, z + 0.955)
-    # The lamp somebody left on.
-    x, z = 5.55, back + 3.19
-    box(p, '#2b2b33', x - 0.025, x + 0.025, 0.77, 1.13, z - 0.12, z - 0.08)
-    box(p, '#c9a05a', x - 0.12, x + 0.12, 1.07, 1.17, z - 0.14, z + 0.06)
-    box(p, 'glow:#ffc87a', x - 0.09, x + 0.09, 1.05, 1.07, z - 0.11, z + 0.07)
-    # The moon through the windows: two clear panes, then the shadow of the blinds.
-    for x in (1.55, 5.1, 8.65):
-        for a in (0.05, 1.47):
-            z = back + 1.75
-            quad(p, 'moon:0.42', [(x + a + 0.2, 0.006, z + 0.75), (x + a + 1.5, 0.006, z + 0.75), (x + a + 1.33, 0.006, z), (x + a, 0.006, z)])
-            for k in range(6):
-                h = z + 0.8 + k * 0.14
-                quad(p, 'moon:0.24', [(x + a + 0.24 + k * 0.03, 0.006, h + 0.07), (x + a + 1.54 + k * 0.03, 0.006, h + 0.07), (x + a + 1.52 + k * 0.03, 0.006, h), (x + a + 0.22 + k * 0.03, 0.006, h)])
     p = 'L_library'
     # Moonlight from the windows over the bench.
     for x in (-0.6, 1.5, 7.0):
@@ -1019,21 +950,6 @@ def model():
     half = (z0 + z1) / 2
     leaf('N_DoorL', z0, half, half - 0.16)
     leaf('N_DoorR', half, z1, half + 0.07)
-
-    # The lab's back wall as in the fight: windows on the night, then the code screen.
-    p = 'N_inside'
-    stand(back=back)
-    windows = [(x, x + 2.85) for x in (1.55, 5.1, 8.65)]
-    wall(p, 0.3, 17.0, '#2b3550', '#1d2438', split=0.7, holes=[(a, b, 0.95, 2.6) for a, b in windows])
-    box(p, '#44527a', 0.3, 17.0, 0.69, 0.74, 0, 0.07)
-    for a, b in windows:
-        for k in range(2):
-            x = a + k * 1.425
-            fill(p, 'night', x, x + 1.425, 0.95, 2.6, -0.1, lit=True)
-        frame(p, '#8e9ab4', a, b, 0.95, 2.6, -0.08, thick=0.07, deep=0.12, bars=1)
-    box(p, '#10121b', 12.3, 15.8, 0.81, 2.43, 0, 0.07)
-    fill(p, 'code_big', 12.4, 15.7, 0.9, 2.34, 0.08, lit=True)
-    lip(p, 0.3, 17.0)
 
     # The far end, facing the viewer: the music room, and a bare cream wall beside it.
     p = 'N_end'

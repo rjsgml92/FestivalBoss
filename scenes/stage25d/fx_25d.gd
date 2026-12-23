@@ -754,7 +754,7 @@ func _finale_beats() -> void:
 	var body := at(boss.get_body_center(), boss.position.y)
 	var gap: float = arena.player.position.distance_to(boss.position)
 	var mid: Vector2 = arena.player.position.lerp(boss.position, 0.55)
-	if age >= Finale.STAMP - 0.3 or arena.ending_left <= 0.0:
+	if age >= Finale.STAMP or arena.ending_left <= 0.0:
 		stage.cine = Vector3.ZERO
 	elif age >= Finale.SHATTER and age < Finale.HOME:
 		# Wide while the room breaks, so the change is seen.
@@ -782,7 +782,7 @@ func _finale_beats() -> void:
 			puff(stage.to_3d(q, 0.1), 0.8)
 	finale_seen = maxf(age, 0.0)
 
-## One-shot beats of the opening: the glasses catch the light, then the title slams in.
+## One-shot beats of the opening: the teacher is suddenly there, then the title slams in.
 func _intro_beats() -> void:
 	var age := -1.0
 	if arena.intro_left > 0.0:
@@ -790,13 +790,12 @@ func _intro_beats() -> void:
 	if age < 0.0:
 		intro_seen = -1.0
 		return
-	var eyes := at(boss.get_glasses_pos(), boss.position.y)
-	if intro_seen < 2.02 and age >= 2.02:
-		burst(eyes + Vector3(0.25, 0.05, 0.2), WHITE, false)
-		light(eyes + Vector3(0, 0, 0.4), WHITE, 5.0, 2.5, 0.25)
-		boss_white = 0.6
-	if intro_seen < 1.9 and age >= 1.9:
-		screen_flash(0.3)
+	if intro_seen < arena.Cinematic.INTRO_APPEAR and age >= arena.Cinematic.INTRO_APPEAR:
+		# Out of nowhere, in front of the lit screen.
+		screen_flash(0.35)
+		kick(0.8)
+		blink(boss.position)
+		light(at(boss.get_body_center(), boss.position.y) + Vector3(0, 0, 0.6), RED, 9.0, 6.0, 0.6)
 	if intro_seen < arena.Cinematic.INTRO_TITLE and age >= arena.Cinematic.INTRO_TITLE:
 		screen_flash(0.35)
 		kick(0.9)

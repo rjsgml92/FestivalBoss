@@ -1,6 +1,7 @@
 extends Node2D
 
-const INTRO_DURATION := 5.3
+## Four bars of the night exam: the fight starts as its first full section does.
+const INTRO_DURATION := 7.5
 ## Pressing Enter or clicking during the opening jumps to its last beat.
 const INTRO_SKIP_TO := 0.45
 const SKIP_GUARD := 0.25
@@ -8,6 +9,8 @@ const SKIP_GUARD := 0.25
 const DOMAIN_PULSE := 3.94
 const DOMAIN_WAVE := 4.9
 const DOMAIN_SPEED := 1520.0
+## How far the wave carries the student.
+const DOMAIN_CARRY := 440.0
 const Cinematic := preload("res://scenes/arena/cinematic.gd")
 const Stage25D := preload("res://scenes/stage25d/stage_25d.gd")
 var stage: Node
@@ -76,6 +79,7 @@ const CUES := {
 	&"strike_heavy": preload("res://assets/audio/strike_heavy.wav"),
 	&"last_breath": preload("res://assets/audio/last_breath.wav"),
 	&"final_slash": preload("res://assets/audio/final_slash.wav"),
+	&"shockwave": preload("res://assets/audio/shockwave.wav"),
 	&"power_down": preload("res://assets/audio/power_down.wav"),
 	&"finisher_cut": preload("res://assets/audio/finisher_cut.wav"),
 	&"domain_shatter": preload("res://assets/audio/domain_shatter.wav"),
@@ -208,7 +212,8 @@ var finish_to := Vector2.ZERO
 ## The walk to the lab and its two bugs (scripts/gameplay/hall.gd). Off in automated runs.
 var hall: Hall
 var hall_wanted := false
-## Teacher lines during the fight: which were said this round, and the one on screen.
+## Whether this visitor has been shown the dash sign once more, at the first red attack.
+var reminded := false
 var ending_music: AudioStreamPlayer
 ## Today's winning times, read once when a round ends.
 var ranking: Array[float] = []
@@ -296,7 +301,7 @@ func _ready() -> void:
 	player.parry_succeeded.connect(_on_player_parry_succeeded)
 	player.knocked_down.connect(_on_player_knocked_down)
 	player.hit_floor.connect(func(_at: Vector2): _play_cue(&"down_thud"))
-	player.dazed.connect(func(_at: Vector2): if player.down_mash: _play_cue(&"down_dazed"))
+	player.dazed.connect(func(_at: Vector2): _play_cue(&"down_dazed"))
 	player.got_up.connect(func(_at: Vector2): _play_cue(&"down_rise"))
 	boss.code_parried.connect(_on_packet_contact)
 	boss.state_changed.connect(_on_boss_state_changed)
@@ -322,6 +327,7 @@ func reset_round(ready_only: bool = false) -> void:
 		_set_paused(false)
 	hall.stop()
 	intro_left = 0.0
+	boss.visible = true
 	boss.cinematic_pose = -1
 	domain_frozen = false
 	domain_pushed = false
@@ -335,6 +341,7 @@ func reset_round(ready_only: bool = false) -> void:
 	if ready_only:
 		# The next visitor has not learned it yet.
 		adrenaline_known = false
+		reminded = false
 	burst_left = 0.0
 	burst_amount = 0
 	freeze_ticks = 0
@@ -594,6 +601,7 @@ func _cue_level(cue: StringName) -> float:
 	if cue in [&"down_slide", &"down_thud", &"down_rise"]: return -4.0
 	if cue == &"down_dazed": return -2.0
 	if cue == &"heal": return -5.0
+	if cue == &"shockwave": return -13.0
 	if cue in SWINGS: return -9.5
 	if cue == &"strike_3": return -10.0
 	if cue == &"strike_heavy": return -8.0
@@ -717,6 +725,7 @@ func _physics_process(delta: float) -> void:
 		_pose_intro_boss(INTRO_DURATION-intro_left)
 		if intro_left <= 0.0:
 			boss.cinematic_pose = -1
+			player.cinematic_lift = 0.0
 			_unlock_player()
 			boss.set_active_enabled(true)
 		_redraw()
@@ -751,9 +760,13 @@ func _step_rings(delta: float) -> void:
 		if impact_rings[i].t >= 1.0:
 			impact_rings.remove_at(i)
 
-## Through the lab door: everything starts fresh, with the teacher's entrance.
+## In the middle of the lab, or skipped ahead: everything starts fresh, with the teacher's entrance.
+## The corridor's copy of the room gives way to the real one without the picture moving.
 func leave_hall() -> void:
+	var seen: Vector2 = stage.focus - Hall.LAB if hall.arrived() else stage.framing(PLAYER_SPAWN, BOSS_SPAWN)
 	hall.stop()
+	stage.focus = seen
+	boss.visible = false
 	freeze_ticks = 0
 	player.reset_for_round(PLAYER_SPAWN)
 	player.set_controls_enabled(false)
@@ -817,7 +830,7 @@ func _pose_finale(before: float) -> void:
 		# Up again, eyes closed for a moment.
 		boss.cinematic_pose = 1 if ending_age < Finale.RISE + 0.35 else 0
 
-## Starts as the room shatters; the stamp lands on its third bar.
+## Starts as the room shatters; the stamp lands on its big chord in the fifth bar.
 func _ending_song(from: float) -> void:
 	if (AudioServer.get_driver_name() == "Dummy" and not OS.has_feature("movie")) or ending_music.stream == null:
 		return
@@ -847,14 +860,15 @@ func _update_dodge(delta: float) -> void:
 		_spawn_ring(player.get_body_center(), SignalFX.MINT, 110, "회피!")
 		_play_cue(&"dash_ready")
 
-## Opening beats: typing at the lab screen, looking up, then the title card.
+## Opening beats: an empty room, the teacher all at once, the student's start.
 func _pose_intro_boss(age: float) -> void:
-	if age < 1.3:
-		boss.cinematic_pose = 6 + int(age * 10.0) % 2
-	elif age < 1.45:
-		boss.cinematic_pose = 1
-	else:
-		boss.cinematic_pose = 0
+	var here := age >= Cinematic.INTRO_APPEAR
+	if here and not boss.visible:
+		_play_cue(&"boss_error_arm")
+		_play_cue(&"boss_rush_plant")
+	boss.visible = here
+	boss.cinematic_pose = 0
+	player.cinematic_lift = snappedf(30.0 * sin(PI * clampf((age - Cinematic.INTRO_APPEAR - 0.1) / 0.24, 0.0, 1.0)), 3.0)
 	boss.queue_redraw()
 
 func _update_attack_feedback(delta: float) -> void:
@@ -1049,11 +1063,23 @@ func _on_phase_changed(_number: int) -> void:
 	domain_from = player.position
 	var floor_distance := (domain_from-boss.position)/Vector2(1.0,0.66)
 	domain_arrival = DOMAIN_PULSE + floor_distance.length()/DOMAIN_SPEED
+	domain_to = _carried_to()
+
+## Away from the teacher with the wave, turned along the wall where there is no room behind.
+## In a corner that means bouncing off it.
+func _carried_to() -> Vector2:
 	var away := boss.position.direction_to(domain_from)
 	if away.is_zero_approx(): away = Vector2.DOWN
-	domain_to = (domain_from + away*220.0).clamp(player.ARENA_MIN,player.ARENA_MAX)
-	if domain_to.distance_to(domain_from)<80.0:
-		domain_to = domain_from.move_toward(Vector2(960,650),180).clamp(player.ARENA_MIN,player.ARENA_MAX)
+	# Toward the open side of the room first.
+	var open := signf((Vector2(960, 602) - domain_from).dot(away.orthogonal()))
+	if open == 0.0: open = 1.0
+	var best := domain_from
+	for turn: float in [0.0, 0.3, -0.3, 0.6, -0.6, 0.9, -0.9, 1.2, -1.2, 1.5, -1.5, 1.9, -1.9]:
+		var way := away.rotated(turn * -open)
+		var end := (domain_from + way * DOMAIN_CARRY).clamp(player.ARENA_MIN, player.ARENA_MAX)
+		if end.distance_to(domain_from) > best.distance_to(domain_from) + 40.0:
+			best = end
+	return best
 
 func _update_domain() -> void:
 	var time := boss.domain_beat()
@@ -1069,12 +1095,15 @@ func _update_domain() -> void:
 	if time >= DOMAIN_PULSE and not domain_pushed:
 		domain_pushed = true
 		_play_cue(&"override")
+		_play_cue(&"shockwave")
 	if time >= domain_arrival:
-		# The wave throws the student down; they stand up exactly as the transition ends.
+		# The wave picks the student up; they stand again exactly as the transition ends.
 		if player.state != PlayerController.State.DOWN and time - domain_arrival < 0.1:
 			player.knock_down(domain_to-domain_from, 0.0, boss.state_timer)
-		var u := clampf((time-domain_arrival)/0.30,0,1)
-		player.position = domain_from.lerp(domain_to,1.0-pow(1.0-u,3.0))
+		var since := time - domain_arrival
+		var air := clampf(since / player.BLOWN_FLY, 0.0, 1.0)
+		var skid := clampf((since - player.BLOWN_FLY) / player.BLOWN_SKID, 0.0, 1.0)
+		player.position = domain_from.lerp(domain_to, 0.84 * (1.0 - pow(1.0 - air, 1.5)) + 0.16 * (1.0 - pow(1.0 - skid, 2.0)))
 
 func burst_progress() -> float:
 	return 1.0 - burst_left / (BURST_DURATION * (1.5 if burst_last else 1.0))
@@ -1098,6 +1127,8 @@ func _on_boss_state_changed(new_state: int, _pattern_name: String, _hint_text: S
 		cue_players[&"boss_lens_reprime"].stop()
 	if new_state != BossController.State.TELEGRAPH:
 		cue_players[&"boss_lens_prime"].stop()
+	if new_state in [BossController.State.RECOVER, BossController.State.STUNNED] and id != &"" and not boss.PARRYABLE.has(id):
+		reminded = true
 	if new_state == BossController.State.TRANSITION or new_state == BossController.State.DEFEATED:
 		_stop_boss_audio()
 	if new_state == BossController.State.TRANSITION and music_on:
@@ -1267,7 +1298,8 @@ func _update_music(delta: float) -> void:
 	var frozen := session.state == GameSession.State.VICTORY and ending_age <= Finale.ASK
 	if hall.on:
 		_leak()
-		target_db += HALL_DB
+		# It dies away as the student walks into the dark lab.
+		target_db += HALL_DB - 60.0 * smoothstep(0.1, 0.8, hall.walked())
 	else:
 		_muffle(frozen, delta)
 	if frozen:

@@ -81,6 +81,13 @@ const DOWN_MASH := 0.05
 const DOWN_MASH_MAX := 0.25
 const DOWN_PUSH := 240.0
 const DOWN_SKID_STEP := 80.0
+## Carried off by the domain wave: through the air, a bounce and a skid, out cold, a stir,
+## then up on the planted blade.
+const BLOWN_FLY := 0.55
+const BLOWN_SKID := 0.30
+const BLOWN_RISE := 0.75
+const BLOWN_STIR := 0.40
+const BLOWN_LIFT := 132.0
 const RISE_GRACE := 0.40
 ## Invulnerable, blinking, after taking a hit.
 const HIT_GRACE := 0.80
@@ -103,6 +110,11 @@ const SLASH_DURATION := 0.16
 const SHEET := preload("res://assets/sprites/duelist.png")
 var anim_time := 0.0
 var cinematic_lean := 0.0
+## A hop in place, in pixels off the floor.
+var cinematic_lift := 0.0
+## How the last drawing showed the body: flat on the floor or in the air, and how high.
+var shown_flat := false
+var shown_lift := 0.0
 ## A sheet frame held by the ending, or -1.
 var cinematic_pose := -1
 var obstacle: CharacterBody2D
@@ -170,6 +182,7 @@ func reset_for_round(spawn_pos: Vector2) -> void:
 	state = State.MOVE
 	anim_time = 0
 	cinematic_lean = 0.0
+	cinematic_lift = 0.0
 	cinematic_pose = -1
 	hp = MAX_HP
 	facing = Vector2.UP
@@ -310,6 +323,8 @@ func _update_down(delta: float) -> void:
 			slammed.emit(placed)
 	if before < floor_at and down_time >= floor_at:
 		hit_floor.emit(global_position)
+	if not down_mash and down_time > floor_at and down_time < lie_at and int(before / 0.09) != int(down_time / 0.09):
+		skidded.emit(global_position)
 	if before < lie_at and down_time >= lie_at:
 		dazed.emit(global_position)
 	# Every fresh key press before the rise shortens the struggle, up to DOWN_MASH_MAX.
@@ -379,7 +394,11 @@ func _update_control(delta: float) -> void:
 
 	match state:
 		State.MOVE:
-			if _pressed(&"dodge") and dash_cooldown_timer <= 0.0:
+			if led != Vector2.ZERO:
+				# Being walked somewhere: only the feet move.
+				velocity = led * MOVE_SPEED * pace
+				global_position += velocity * delta
+			elif _pressed(&"dodge") and dash_cooldown_timer <= 0.0:
 				_start_dash(move_input)
 			elif _pressed(&"parry") and can_start_parry():
 				_start_parry()
@@ -637,10 +656,10 @@ func knock_down(direction: Vector2, push: float = DOWN_PUSH, stand_in: float = -
 	if stand_in < 0.0:
 		down_beats = PackedFloat32Array([DOWN_IMPACT, DOWN_SLIDE, DOWN_FALL, DOWN_LIE, DOWN_RISE])
 	else:
-		var lie := maxf(0.1, stand_in - 0.30 - DOWN_FALL - 0.25)
-		down_beats = PackedFloat32Array([0.0, 0.30, DOWN_FALL, lie, 0.25])
+		var lie := maxf(0.1, stand_in - BLOWN_FLY - BLOWN_SKID - BLOWN_RISE)
+		down_beats = PackedFloat32Array([0.0, BLOWN_FLY, BLOWN_SKID, lie, BLOWN_RISE])
 		# Little time left: every beat shrinks in proportion so the stand-up still lands on time.
-		var total := 0.30 + DOWN_FALL + lie + 0.25
+		var total := BLOWN_FLY + BLOWN_SKID + lie + BLOWN_RISE
 		var fit := maxf(stand_in, 0.3) / total
 		if fit < 1.0:
 			for i in down_beats.size():
@@ -703,15 +722,21 @@ func _update_afterimages(delta: float) -> void:
 		if float(afterimages[i]["alpha"]) <= 0.0:
 			afterimages.remove_at(i)
 
-## Three small stars circling over the head of the lying cels, one turn per 0.3 s.
+## Three stars circling over the head of the lying cels: small and quick when dazed, big and
+## slow when out cold.
 func _draw_daze(head: float) -> void:
-	var center := Vector2(39.0 * head, -78.0)
+	var cold := not down_mash and state == State.DOWN
+	var center := Vector2(39.0 * head, -96.0 if cold else -78.0)
+	var size := 2.0 if cold else 1.0
 	for i in 3:
-		var a := down_time * TAU / 0.3 + i * TAU / 3.0
-		var p := (center + Vector2(cos(a) * 27.0, sin(a) * 9.0)).snapped(Vector2(3, 3))
-		var tint := Color("ffed83") if i % 2 == 0 else Color("fffdf0")
-		draw_rect(Rect2(p - Vector2(4.5, 1.5), Vector2(9, 3)), tint)
-		draw_rect(Rect2(p - Vector2(1.5, 4.5), Vector2(3, 9)), tint)
+		var a := down_time * TAU / (1.0 if cold else 0.3) + i * TAU / 3.0
+		var p := (center + Vector2(cos(a) * 27.0 * (1.5 if cold else 1.0), sin(a) * 9.0 * size)).snapped(Vector2(3, 3))
+		var tint := Color("ffd35a") if cold else (Color("ffed83") if i % 2 == 0 else Color("fffdf0"))
+		if cold:
+			draw_rect(Rect2(p - Vector2(12, 6), Vector2(24, 12)), Color("101127"))
+			draw_rect(Rect2(p - Vector2(6, 12), Vector2(12, 24)), Color("101127"))
+		draw_rect(Rect2(p - Vector2(4.5, 1.5) * size, Vector2(9, 3) * size), tint)
+		draw_rect(Rect2(p - Vector2(1.5, 4.5) * size, Vector2(3, 9) * size), tint)
 
 func _draw() -> void:
 	var row := 1 if absf(facing.x) > 0.6 else (2 if facing.y < 0 else 0)
@@ -740,6 +765,28 @@ func _draw() -> void:
 		var u := down_beat_progress()
 		var head := 1.0 if down_dir.x >= 0.0 else -1.0
 		match beat:
+			_ when not down_mash and state == State.DOWN:
+				# Out of a cutscene's wave: everything below, longer and higher.
+				if beat < 4:
+					row = 0
+					flip = head
+				if beat <= 1:
+					frame = FRAME_HIT if u < 0.12 else (FRAME_TOPPLE if u < 0.45 else FRAME_LYING)
+					lift = snappedf(BLOWN_LIFT * 4.0 * u * (1.0 - u), 3.0)
+				elif beat == 2:
+					flat = true
+					frame = FRAME_LYING
+					lift = snappedf(24.0 * sin(PI * clampf(u / 0.55, 0.0, 1.0)), 3.0)
+				elif beat == 3:
+					flat = true
+					var left := (1.0 - u) * down_beats[3]
+					frame = FRAME_LYING_RAISED if left < BLOWN_STIR and fmod(left, 0.2) < 0.1 else FRAME_LYING
+				else:
+					flat = u < 0.18
+					if flat:
+						row = 0
+						flip = head
+					frame = FRAME_LYING_RAISED if flat else (FRAME_KNEEL if u < 0.78 else 0)
 			0, 1:
 				frame = FRAME_HIT
 			2:
@@ -770,6 +817,14 @@ func _draw() -> void:
 	draw_set_transform(Vector2.ZERO)
 	if state == State.SKILL and skill_elapsed < SKILL_WINDUP:
 		lift = maxf(lift, 48.0 * sin(PI * clampf(skill_elapsed / SKILL_WINDUP, 0.0, 1.0)))
+	lift = maxf(lift, cinematic_lift)
+	shown_flat = flat
+	shown_lift = lift
+	if beat == 1 and not down_mash and state == State.DOWN:
+		# Air torn open behind the body.
+		for k in 5:
+			var side := down_dir.orthogonal() * (k - 2) * 17.0
+			BladeFX.shard(self, Vector2(0, -34 - lift) + side - down_dir * (52.0 + 20.0 * (k % 3)), -down_dir, 150.0 * (1.0 - down_beat_progress()) + 20.0, 7.0, Color(Color("ff9aa8") if k % 2 else Color.WHITE, 0.8 * (1.0 - down_beat_progress())))
 	if skill_impact_fx_timer > 0.0:
 		var u := 1.0 - (skill_impact_fx_timer / 0.36)
 		var power := 1.0 - u
@@ -820,6 +875,6 @@ func _draw() -> void:
 	draw_set_transform(Vector2.ZERO)
 	if not overhead:
 		BladeFX.draw_student(self,flip)
-	if beat == 3:
+	if beat == 3 and (down_mash or down_beat_progress() * down_beats[3] > 0.12):
 		_draw_daze(1.0 if down_dir.x >= 0.0 else -1.0)
 	draw_rect(Rect2(-6,-6,12,12), Color.WHITE)

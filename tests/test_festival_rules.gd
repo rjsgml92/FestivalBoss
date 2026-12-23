@@ -229,10 +229,10 @@ func endings() -> void:
 		step(1)
 	boss.apply_damage(9999, 22)
 	var ticks := 0
-	while game.ending_left > 0.0 and ticks < 1200:
+	while game.ending_left > 0.0 and ticks < 1500:
 		step(1)
 		ticks += 1
-	check(ticks > 500 and ticks < 620, "nobody pressing: the ending still finishes")
+	check(ticks > 700 and ticks < 820, "nobody pressing: the ending still finishes")
 
 func resume() -> void:
 	game.reset_round()

@@ -16,7 +16,7 @@
 | 6 | 마지막 일격 | | 시간이 멈추면 공격 한 번 | `scripts/gameplay/finale.gd` |
 | 7 | 결과 | | 등급, 오늘 순위. 2페이즈에서 졌으면 2페이즈부터 다시 | `interface.gd` |
 
-이야기와 대사는 없습니다. 전체 흐름은 `arena.gd`가 이끕니다. 복도의 정보실은 싸우는 방(`scenes/stage25d/classroom.gd`)과 같은 치수로 `tools/make_hallway.py`가 만듭니다. 한쪽을 바꾸면 다른 쪽도 바꿉니다.
+선생님 대사는 입장, 영역 전개, 승리 세 곳에만 있습니다(`scenes/arena/cinematic.gd`의 `ENTRANCE`, `DOMAIN_LINE`과 `scripts/gameplay/finale.gd`의 `LINES`). 배경 이야기는 없습니다. 전체 흐름은 `arena.gd`가 이끕니다. 복도 문 뒤의 정보실은 싸우는 방(`scenes/stage25d/classroom.gd`) 그 자체이고, 문의 위치만 `tools/make_hallway.py`와 맞춥니다.
 
 ## 조작
 

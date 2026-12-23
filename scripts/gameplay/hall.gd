@@ -51,13 +51,22 @@ const CHARGE_SPEED := 1150.0
 const PACKET_FLIGHT := 1.9
 ## Two good parries: the first shot slows down and waits for the button, the second does not.
 const PARRIES := 2
-const LEAVE_TIME := 1.15
+## Behind the door stands the fight room itself, this far from where the fight has it.
+const LAB := Vector2(3445.0, -1536.0)
+## Through the door the student walks by themselves: past the desks, then to the middle.
+const PAST_DESKS := Vector2(330.0, 606.0)
+const WALK_IN := 0.64
+## A breath in the quiet room before anything happens.
+const SETTLE := 0.45
 const SKIP_HOLD := 0.7
 ## Left alone this long, the game goes back to the title for the next visitor.
 const IDLE_LIMIT := 45.0
 const ROUTE := 4400.0
 ## Light and shadow painted on the floor.
 const PAINTED := {"shade": Color("05070f"), "moon": Color("7f9be0"), "gloss": Color("9db8ff"), "frost": Color("c4f0e2"), "spill": Color("ffc4b4")}
+## The two signs worth remembering: the button, then what it does.
+const GOLD_SIGN := ["우클릭", "금색을 받아치기"]
+const RED_SIGN := ["SPACE", "빨간 길 밖으로"]
 const RED := Color("ff2a50")
 const GOLD := Color("ffd35a")
 const MINT := Color("49f6d1")
@@ -93,6 +102,10 @@ var parried := 0
 var missed := 0
 var shocked := 0.0
 var leave := 0.0
+var leg := 0
+var settled := 0.0
+## The first charge waits for the dash, as the first shot waits for the parry.
+var dashed := false
 var skip := 0.0
 var skip_armed := false
 var quiet := 0.0
@@ -133,6 +146,7 @@ func _build(view: SubViewport) -> void:
 			made[key] = _material(key, source)
 		mesh.material_override = made[key]
 		mesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		mesh.layers = Classroom.CORRIDOR_LAYER
 		if mesh.name.contains("DoorL"):
 			doors.append(mesh)
 	# On the plan: x, z, height, color, strength, reach.
@@ -147,7 +161,7 @@ func _build(view: SubViewport) -> void:
 			[24.8, 1.1, 1.9, "35ff94", 0.6, 2.6], [15.8, 0.7, 1.5, "ff5050", 0.35, 1.8],
 			[-2.6, -3.4, 2.3, "b9ccff", 1.4, 4.6], [-2.6, -9.2, 2.3, "c4dcff", 1.3, 4.8],
 			[-2.6, -16.4, 2.0, "d5e0ff", 1.5, 4.6], [3.2, -6.8, 1.8, "8fb4c8", 0.9, 4.2],
-			[4.6, -16.2, 1.2, "4fcfff", 1.2, 3.0], [4.6, -12.2, 1.2, "4fcfff", 1.2, 3.0], [5.5, -14.2, 1.0, "ffb36b", 1.8, 3.6], [11.0, -14.6, 2.2, "6f86d8", 1.0, 6.0], [-0.4, -15.4, 1.8, "ffb060", 0.7, 2.2]]:
+			[-0.4, -15.4, 1.8, "ffb060", 0.7, 2.2]]:
 		var l := _lamp(Vector2(lamp[0], lamp[1]), lamp[2], Color(lamp[3]), lamp[4], lamp[5])
 		if lamp[0] == 13.0 or lamp[1] == -9.2:
 			flicker.append(l)
@@ -175,22 +189,13 @@ func _tiles() -> ShaderMaterial:
 	tiles.set_shader_parameter("arena_max", Vector2(1000, 1000))
 	return tiles
 
-## The lab's own floor, with the fight's edge where it is in the fight.
-func _lab_floor() -> ShaderMaterial:
-	var tiles := ShaderMaterial.new()
-	tiles.shader = FLOOR_SHADER
-	tiles.set_shader_parameter("own_space", 1.0)
-	tiles.set_shader_parameter("arena_min", Vector2(5.75, -17.6))
-	tiles.set_shader_parameter("arena_max", Vector2(22.35, -10.08))
-	return tiles
-
 func _material(key: String, source: Material) -> Material:
 	var kind := key.get_slice(":", 0)
 	var rest := key.get_slice(":", 1)
 	if kind == "glow":
 		return Classroom.glow_mat(Color(rest), 2.4)
 	if kind == "floor":
-		return _tiles() if rest == "stone" else _lab_floor()
+		return _tiles()
 	var m := StandardMaterial3D.new()
 	if kind in ["shade", "moon", "gloss", "gleam", "frost", "spill"]:
 		# Painted light and shadow on the floor and under the door heads.
@@ -213,15 +218,19 @@ func _material(key: String, source: Material) -> Material:
 	if kind == "lit":
 		m.emission_enabled = true
 		m.emission_texture = m.albedo_texture
-		m.emission_energy_multiplier = {"exit": 0.8, "lab_window": 1.1, "sign_way": 0.9, "code_0": 1.0, "code_1": 1.0, "code_2": 1.0, "code_big": 1.0, "night": 0.5}.get(rest, 0.10)
+		m.emission_energy_multiplier = {"exit": 0.8, "lab_window": 1.1, "sign_way": 0.9}.get(rest, 0.10)
 	return m
 
 ## Called by the stage each frame, after the lab's own lights were set.
 func light(env: Environment, now: float) -> void:
-	env.ambient_light_color = Color("46527e")
-	env.ambient_light_energy = 0.75
-	env.volumetric_fog_density = 0.004
+	# The corridor's air gives way to the lab's, so that the fight's first picture is this one.
+	var inside := smoothstep(0.15, 0.8, walked())
+	env.ambient_light_color = Color("46527e").lerp(env.ambient_light_color, inside)
+	env.ambient_light_energy = lerpf(0.75, env.ambient_light_energy, inside)
+	env.volumetric_fog_density = lerpf(0.004, env.volumetric_fog_density, inside)
+	(game.stage.room.moon as DirectionalLight3D).light_volumetric_fog_energy = Classroom.MOON_HAZE * inside
 	var p: Vector2 = game.player.position
+	student_light.light_energy = 1.5 * (1.0 - inside)
 	student_light.position = View.SHEAR * spot(p + Vector2(0.0, 30.0), 1.7)
 	for l in flicker:
 		# A tired tube: a short dip every few seconds, well under three a second.
@@ -241,14 +250,16 @@ func light(env: Environment, now: float) -> void:
 
 ## Where the camera looks: ahead of the student. It slides, it never turns.
 func look() -> Vector2:
-	var p: Vector2 = game.player.position
+	var p: Vector2 = game.player.position if step_now != LEAVE else DOOR_AT
 	var north := clampf((3300.0 - p.x) / 420.0, 0.0, 1.0)
 	var ahead := Vector2(p.x - 260.0, maxf(560.0, p.y - 230.0))
 	# On the stairs, straight up.
 	ahead.x += 260.0 * clampf((p.y - 900.0) / 200.0, 0.0, 1.0)
 	# By the lab, further right: the room behind the wall is where this leads.
 	var lab := 260.0 * smoothstep(-300.0, -800.0, p.y)
-	return ahead.lerp(Vector2(2900.0 + lab + (p.x - 2740.0) * 0.4, p.y - 230.0 - 70.0 * clampf(-p.y / 400.0, 0.0, 1.0)), smoothstep(0.0, 1.0, north))
+	var beside := ahead.lerp(Vector2(2900.0 + lab + (p.x - 2740.0) * 0.4, p.y - 230.0 - 70.0 * clampf(-p.y / 400.0, 0.0, 1.0)), smoothstep(0.0, 1.0, north))
+	# Into the room, to exactly where the fight will be seen from.
+	return beside.lerp(LAB + game.stage.framing(game.PLAYER_SPAWN, game.BOSS_SPAWN), smoothstep(0.0, 0.85, walked()))
 
 func view_rect() -> Rect2:
 	return Rect2(1500.0, -1700.0, 4030.0, 3500.0)
@@ -275,6 +286,9 @@ func begin() -> void:
 	red_done = false
 	shocked = 0.0
 	leave = 0.0
+	leg = 0
+	settled = 0.0
+	dashed = false
 	quiet_door = 0.0
 	skip = 0.0
 	skip_armed = false
@@ -314,7 +328,7 @@ func stop() -> void:
 
 func _show(hall: bool) -> void:
 	root.visible = hall
-	game.stage.room.root.visible = not hall
+	Classroom.stand_at(game.stage.room, Vector3(LAB.x, 0.0, LAB.y) * View.S, hall)
 	game.boss.visible = not hall
 
 ## Where the feet may go: the four stretches join like the real floor, and a bug bars the way.
@@ -335,7 +349,8 @@ func _fence() -> void:
 		low = Vector2(PASSAGE.x, TOP_FAR)
 		high = Vector2(PASSAGE.y, NEAR)
 	if step_now == LEAVE:
-		high.x = DOOR_AT.x + 90.0
+		low = Vector2(PASSAGE.x, TOP_FAR)
+		high = LAB + PlayerController.ARENA_MAX
 	elif bug_on and not bug_big:
 		low.x = maxf(low.x, bug_at.x + 95.0)
 	elif step_now == BUG_TWO:
@@ -364,9 +379,7 @@ func step(delta: float) -> void:
 	var player: PlayerController = game.player
 	if step_now == LEAVE:
 		leave += delta
-		player.position.y = move_toward(player.position.y, DOOR_AT.y, 420.0 * delta)
-		if leave >= LEAVE_TIME:
-			game.leave_hall()
+		_walk_in(delta, player)
 		return
 	# Held, not tapped, so a curious press never skips the walk.
 	var holding := Input.is_action_pressed("restart")
@@ -404,10 +417,38 @@ func step(delta: float) -> void:
 		DOOR:
 			if absf(player.position.y - DOOR_AT.y) < 110.0 and player.position.x > DOOR_AT.x - 110.0:
 				_pass(LEAVE)
-				player.led = Vector2.RIGHT
-				player.pace = 0.55
+				player.pace = WALK_IN
 				game._play_cue(&"boss_reflect_arrival")
 	_fence()
+
+## How far in, 0 at the door and 1 in the middle of the room.
+func walked() -> float:
+	if step_now != LEAVE:
+		return 0.0
+	return clampf((game.player.position.x - DOOR_AT.x) / (LAB.x + game.PLAYER_SPAWN.x - DOOR_AT.x), 0.0, 1.0)
+
+func arrived() -> bool:
+	return on and step_now == LEAVE and leg >= 2
+
+func _walk_in(delta: float, player: PlayerController) -> void:
+	if leave > 0.3 and Input.is_action_just_pressed("restart"):
+		game.leave_hall()
+		return
+	if leg < 2:
+		var goal: Vector2 = LAB + (PAST_DESKS if leg == 0 else game.PLAYER_SPAWN)
+		if player.position.distance_to(goal) > 12.0:
+			player.led = player.position.direction_to(goal)
+			return
+		leg += 1
+		if leg == 2:
+			player.position = goal
+			player.led = Vector2.ZERO
+			player.set_controls_enabled(false)
+			player.facing = Vector2.UP
+		return
+	settled += delta
+	if settled >= SETTLE:
+		game.leave_hall()
 
 # ------------------------------------------------------------------ the bugs
 func _appear(at: Vector2, big: bool) -> void:
@@ -481,7 +522,7 @@ func _big(delta: float, player: PlayerController) -> void:
 				game.stage.fx.puff(game.stage.to_3d(bug_at, 0.1), 0.7)
 		Mood.CHARGE:
 			var before := bug_at
-			bug_at = bug_at.move_toward(lane_to, CHARGE_SPEED * delta)
+			bug_at = bug_at.move_toward(lane_to, CHARGE_SPEED * _patience(player) * delta)
 			if not red_done and Geometry2D.get_closest_point_to_segment(player.position, before, bug_at).distance_to(player.position) < LANE_HALF + 14.0 and not player.is_invulnerable():
 				_run_over(player)
 			elif bug_at == lane_to:
@@ -496,6 +537,26 @@ func _big(delta: float, player: PlayerController) -> void:
 			if mood_age > 5.0:
 				red_done = false
 				_wind_up(player)
+
+## Until one charge has been dodged it slows down before the student and waits for the dash.
+func _patience(player: PlayerController) -> float:
+	if dashed:
+		return 1.0
+	var way := (lane_to - lane_from).normalized()
+	var off := player.position - bug_at
+	if absf(off.dot(way.orthogonal())) > LANE_HALF + 14.0 or off.dot(way) < 0.0:
+		return 1.0
+	if player.state == PlayerController.State.DASH:
+		# That was it, whichever way it went.
+		dashed = true
+		red_done = true
+		return 1.0
+	if mood_age > 8.0:
+		return 1.0
+	var gap := off.dot(way) - LANE_HALF - 40.0
+	var slow := clampf(gap / 380.0, 0.0, 1.0)
+	player.pace = lerpf(0.12, 1.0, slow)
+	return maxf(slow, 0.05) if gap > 0.0 else 0.0
 
 ## Eased out of arm's reach, sideways where a wall is in the way.
 func _keep_off(delta: float, player: PlayerController) -> void:
@@ -762,25 +823,34 @@ func _hint() -> Array:
 	match mood:
 		Mood.GOLD, Mood.FLYING:
 			if not returning and eta() >= 1.2:
-				return [_keys("패링", "우클릭"), "금색을 받아치기"]
-		Mood.RED: return [_keys("대시", "SPACE"), "빨간 길 밖으로"]
+				return GOLD_SIGN
+		Mood.RED: return RED_SIGN
+		Mood.CHARGE: return RED_SIGN if not dashed and not red_done else []
 		Mood.STUCK: return [_keys("공격", "좌클릭"), "지금!"]
 	return []
 
+## In the fight, over the student: the first red attack, with the button practised here.
+func remind(h: Node2D, body: Vector2, words: String) -> void:
+	_chip(h, Vector2(clampf(body.x, 330.0, 1590.0), maxf(body.y - 176.0, 96.0)), RED_SIGN[0], words, RED.lightened(0.35), 1.0)
+
 func _chip(h: Node2D, at: Vector2, key: String, words: String, tone: Color, alpha: float) -> void:
+	key = Pad.words(key)
 	var font: Font = h.FONT
 	var key_w := font.get_string_size(key, HORIZONTAL_ALIGNMENT_LEFT, -1, 36).x + 32.0
 	var w := key_w + 20.0 + font.get_string_size(words, HORIZONTAL_ALIGNMENT_LEFT, -1, 36).x + 36.0
 	var x := roundf(at.x - w * 0.5)
 	var y := roundf(at.y)
 	h._box(x, y, w, 66, Color(INK, 0.88 * alpha))
-	var push := 4.0 if fmod(time, 0.9) < 0.3 else 0.0
+	var push := 4.0 if fmod(h.elapsed, 0.9) < 0.3 else 0.0
 	h._box(x + 10, y + 52, key_w, 6, Color(tone.darkened(0.5), alpha))
 	h._box(x + 10, y + 6 + push, key_w, 46, Color(tone, alpha))
 	h.draw_string(font, Vector2(x + 26, y + 42 + push), key, HORIZONTAL_ALIGNMENT_LEFT, -1, 36, Color(INK, alpha))
 	h.draw_string(font, Vector2(x + key_w + 28, y + 46), words, HORIZONTAL_ALIGNMENT_LEFT, -1, 36, Color(PALE, alpha))
 
 func screen(h: Node2D) -> void:
+	if step_now == LEAVE:
+		game.Cinematic.bars(h, roundf(game.Cinematic.BAR * smoothstep(0.15, 0.7, walked())))
+		return
 	var hold := _keys("START", "Enter") + " 꾹: 건너뛰기"
 	var wide: float = h.FONT.get_string_size(hold, HORIZONTAL_ALIGNMENT_LEFT, -1, 24).x
 	h._box(1878.0 - wide, 18, wide + 24.0, 50, Color(INK, 0.6))
@@ -796,7 +866,7 @@ func screen(h: Node2D) -> void:
 		BladeFX.shard(h, p, Vector2.UP, 13, 7, PALE)
 	var hint := _hint()
 	if not hint.is_empty():
-		_chip(h, body + Vector2(0.0, -176.0), hint[0], hint[1], RED.lightened(0.35) if shocked > 0.0 or mood == Mood.RED and bug_on else GOLD if hint[0] == _keys("패링", "우클릭") else MINT, 1.0)
+		_chip(h, body + Vector2(0.0, -176.0), hint[0], hint[1], RED.lightened(0.35) if shocked > 0.0 or hint == RED_SIGN else GOLD if hint == GOLD_SIGN else MINT, 1.0)
 	var left := eta()
 	if left < 1.2:
 		# The same closing ring as in the fight: white, then gold means press.
@@ -805,7 +875,5 @@ func screen(h: Node2D) -> void:
 		h.draw_arc(body, radius, 0, TAU, 24, INK, 11)
 		h.draw_arc(body, radius, 0, TAU, 24, GOLD if gold else PALE, 9 if gold else 5)
 		h._tag(body, _keys("패링!", "우클릭!") if gold else "원이 노래지면 " + _keys("패링", "우클릭"), GOLD if gold else PALE, 60 if gold else 36)
-	if step_now == LEAVE:
-		h._box(0, 0, 1920, 1080, Color(Color("05050c"), smoothstep(0.55, LEAVE_TIME - 0.1, leave)))
-	elif time < 0.6:
+	if time < 0.6:
 		h._box(0, 0, 1920, 1080, Color(Color("05050c"), 1.0 - time / 0.6))

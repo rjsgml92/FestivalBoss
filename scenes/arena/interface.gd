@@ -134,7 +134,7 @@ func _draw_screen() -> void:
 		if game.ending_left > 0.0:
 			_ending()
 		if game.intro_left > 0.0:
-			game.Cinematic.intro(self,game.INTRO_DURATION-game.intro_left,game.INTRO_DURATION)
+			game.Cinematic.intro(self,game.INTRO_DURATION-game.intro_left,game.INTRO_DURATION,_screen(player.get_body_center()))
 		elif boss.state == BossController.State.TRANSITION:
 			game.Cinematic.domain(self,boss.domain_beat(),game.DOMAIN_PULSE)
 
@@ -381,7 +381,12 @@ func _first_look() -> void:
 	var id := boss.current_pattern.pattern_id
 	if boss.teaching_parry() and id == &"code_transmission":
 		return # the ring itself says it, much louder
-	var tone := GOLD if boss.PARRYABLE.has(id) else ROSE
+	var gold: bool = boss.PARRYABLE.has(id)
+	var tone := GOLD if gold else ROSE
+	if game.hall_wanted and not gold and not game.reminded:
+		# The first red one: the same sign as on the way here. The first gold one has its ring.
+		game.hall.remind(self, _screen(player.get_body_center()), PATTERNS[id][1].trim_suffix(" 대시"))
+		return
 	var hint := Pad.words(PATTERNS.get(id, ["", ""])[1])
 	var w := FONT.get_string_size(hint, HORIZONTAL_ALIGNMENT_LEFT, -1, 36).x + 72.0
 	_box(960 - w / 2, 96, w, 62, NIGHT)

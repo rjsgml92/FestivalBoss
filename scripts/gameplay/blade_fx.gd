@@ -127,7 +127,13 @@ static func weapon(c: CanvasItem,hand: Vector2,direction: Vector2,length: float,
 static func draw_student(c: PlayerController,flip: float) -> void:
 	if c.state == PlayerController.State.DEFEATED: return
 	var beat := c.down_phase()
-	if beat == 3 or (beat == 2 and c.down_beat_progress() >= 0.35):
+	if beat == 1 and not c.down_mash:
+		# Torn out of the hand: it spins along and lands beside the body.
+		var side := 1.0 if c.down_dir.x >= 0.0 else -1.0
+		var u := c.down_beat_progress()
+		weapon(c,Vector2(-24*side,-3-c.shown_lift*1.2-14*sin(PI*u)),Vector2(-side,0.06).normalized().rotated(side*TAU*2.0*(1.0-u)),92.0,false)
+		return
+	if beat == 3 or c.shown_flat:
 		# Dropped flat on the floor beside the body.
 		var head := 1.0 if c.down_dir.x >= 0.0 else -1.0
 		weapon(c,Vector2(-24*head,-3),Vector2(-head,0.06).normalized(),92.0,false)

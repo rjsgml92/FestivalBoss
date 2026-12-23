@@ -102,7 +102,7 @@ func run() -> void:
 	await until(func(): return not hall.on)
 	keys([])
 	print("walk seconds ", clock / 60.0)
-	for at: float in [1.6, 3.2, 4.6]:
+	for at: float in [1.0, 3.6, 5.4]:
 		await until(func(): return game.INTRO_DURATION - game.intro_left > at)
 		await shot("18_entrance_%d" % int(at))
 	quit()

@@ -1,15 +1,18 @@
 class_name Finale
 extends RefCounted
 ## The last blow, on the arena's ending clock: everything stops, the student lands the final
-## cut by hand, the AI room shatters back into the quiet lab, the teacher gets up, the stamp.
+## cut by hand, the AI room shatters back into the quiet lab, the teacher gets up, says it, the stamp.
 const ASK := 0.5          # the clock waits here for the final press
 const ASK_LIMIT := 1.2    # and goes on alone after this long
 const DASH := 0.10
 const SHATTER := 1.55
 const HOME := 3.3         # the night lab is back
 const RISE := 3.9         # the teacher gets up
-const STAMP := 5.475      # two bars into the ending song
-const END := 7.4          # the stamp is looked at before the results come
+const STAMP := 9.4        # the big chord of the ending song, four bars after the room breaks
+const END := 11.4         # the stamp is looked at before the results come
+## [from, to, words] on the ending clock. The last word lands right before the stamp.
+const LINES := [[4.4, 6.35, "여기까지 해낼 줄은 몰랐는데..."], [6.35, 7.85, "전력을 다하고도 졌군."],
+	[7.85, 8.8, "두말할 것 없지."], [8.8, 9.4, "두말할 것 없지. 합격이다."]]
 const PAST := 175.0       # how far beyond the teacher the cut ends
 const INK := Color("100d21")
 const CREAM := Color("fff2dc")
@@ -81,6 +84,8 @@ static func screen(c: CanvasItem, age: float, wait: float, at: Vector2) -> void:
 		_cracks(c, at, smoothstep(0.95, SHATTER - 0.05, age))
 	elif age >= SHATTER and age < SHATTER + 1.5:
 		_shards(c, at, age - SHATTER)
+	for line: Array in LINES:
+		Cine.say(c, age, line, 966.0, 9 if line == LINES[-1] else 0)
 	if age > SHATTER + 1.0 and age < STAMP - 0.3:
 		Cine.line_text(c, Vector2(1650, 1048), "Enter  건너뛰기", 24, Color(CREAM, 0.55))
 

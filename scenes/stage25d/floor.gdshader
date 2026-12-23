@@ -16,6 +16,8 @@ uniform float wet = 0.0;
 uniform float uneven = 1.0;
 // 1 = the tiles belong to the mesh and turn with it (the corridor); 0 = to the room.
 uniform float own_space = 0.0;
+// Where the room stands in the world (behind its door while the corridor is walked).
+uniform vec2 origin = vec2(0.0);
 // Terrazzo: how much each 3 cm grain differs.
 uniform float grain = 0.0;
 uniform float time_s = 0.0;
@@ -37,7 +39,7 @@ void vertex() {
 }
 
 void fragment() {
-	vec2 room = mix(vec2(wpos.x, wpos.z / floor_squash), own, own_space);
+	vec2 room = mix(vec2(wpos.x - origin.x, (wpos.z - origin.y) / floor_squash), own, own_space);
 	vec2 g = room / tile_size;
 	vec2 id = floor(g);
 	vec2 f = fract(g);

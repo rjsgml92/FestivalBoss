@@ -4,26 +4,63 @@ const TEACHER := preload("res://assets/sprites/instructor_portrait.png")
 const DOMAIN_TEACHER := TEACHER
 const FONT := preload("res://assets/fonts/Galmuri11-Bold.ttf")
 const INK := Color("100d21")
+const BAR := 100.0
 const RED := Color("ff365b")
 const CREAM := Color("fff2dc")
 const MINT := Color("60ffe3")
-## When the title card slams in, on the entrance clock.
-const INTRO_TITLE := 2.4
+const TEACHER_NAME := "정보 선생님"
+## The entrance clock starts with the student in the middle of the dark lab: the monitors
+## crackle, the teacher is there, two lines, then the title card slams in.
+const INTRO_APPEAR := 0.7
+const INTRO_TITLE := 4.6
+## [from, to, words] in seconds.
+const ENTRANCE := [[1.5, 2.75, "도전하러 왔나?"], [2.75, 4.5, "문제는 하나다. 나를 이겨 봐."]]
+## On the beat clock, as the teacher stands up again.
+const DOMAIN_LINE := [2.42, 3.25, "이제부터 실전이다!"]
 
 static func line_text(c: CanvasItem, at: Vector2, words: String, size: int, color: Color) -> void:
 	words = Pad.words(words)
 	c.draw_string_outline(FONT,at,words,HORIZONTAL_ALIGNMENT_LEFT,-1,size,10,INK)
 	c.draw_string(FONT,at,words,HORIZONTAL_ALIGNMENT_LEFT,-1,size,color)
 
-## Opening: letterbox, then a slammed title card.
+## What the teacher says, in the lower black bar.
+static func say(c: CanvasItem, age: float, line: Array, y: float = 966.0, already: int = 0) -> void:
+	if age < line[0] or age >= line[1]:
+		return
+	var words: String = line[2]
+	var shown := mini(words.length(), already + int((age - line[0]) / 0.03) + 1)
+	var wide := maxf(800.0, FONT.get_string_size(words, HORIZONTAL_ALIGNMENT_LEFT, -1, 40).x + 84.0)
+	var x := roundf(960.0 - wide * 0.5)
+	c.draw_rect(Rect2(x, y, wide, 104), Color(INK, 0.94))
+	c.draw_rect(Rect2(x, y, 6, 104), RED)
+	line_text(c, Vector2(x + 38, y + 38), TEACHER_NAME, 24, RED)
+	line_text(c, Vector2(x + 38, y + 88), words.substr(0, shown), 40, CREAM)
+
+static func bars(c: CanvasItem, high: float) -> void:
+	c.draw_rect(Rect2(0, 0, 1920, high), Color("05050c"))
+	c.draw_rect(Rect2(0, 1080 - high, 1920, high), Color("05050c"))
+
+## The "!" that jumps up over the student's head.
+static func startle(c: CanvasItem, head: Vector2, t: float) -> void:
+	if t < 0.0 or t > 0.95:
+		return
+	var pop := smoothstep(0.0, 0.07, t) * (1.0 + 0.5 * (1.0 - smoothstep(0.05, 0.16, t)))
+	var fade := 1.0 - smoothstep(0.75, 0.95, t)
+	c.draw_set_transform(head + Vector2(0, -104), 0.0, Vector2(pop, pop))
+	for layer: Array in [[7.0, INK], [0.0, Color("ffd35a")]]:
+		var g: float = layer[0]
+		c.draw_colored_polygon(PackedVector2Array([Vector2(-13 - g, -66 - g), Vector2(13 + g, -66 - g), Vector2(7 + g, -16 + g), Vector2(-7 - g, -16 + g)]), Color(layer[1], fade))
+		c.draw_rect(Rect2(-9 - g, -7 - g, 18 + g * 2, 18 + g * 2), Color(layer[1], fade))
+	c.draw_set_transform(Vector2.ZERO)
+
+## Opening: letterbox, the teacher's two lines, then a slammed title card.
 ## The 3D camera and room power-on run on the same clock (stage_25d.gd).
-static func intro(c: CanvasItem, age: float, duration: float) -> void:
+static func intro(c: CanvasItem, age: float, duration: float, head: Vector2) -> void:
 	var leave := smoothstep(duration - 1.45, duration - 0.85, age)
-	var bar := 128.0 * (1.0 - leave)
-	if age < 0.55:
-		c.draw_rect(Rect2(0, 0, 1920, 1080), Color(0, 0, 0, 1.0 - age / 0.55))
-	c.draw_rect(Rect2(0, 0, 1920, bar), Color("05050c"))
-	c.draw_rect(Rect2(0, 1080 - bar, 1920, bar), Color("05050c"))
+	bars(c, BAR * (1.0 - leave))
+	startle(c, head, age - INTRO_APPEAR - 0.1)
+	for line: Array in ENTRANCE:
+		say(c, age, line)
 	if age >= INTRO_TITLE and leave < 1.0:
 		var t := age - INTRO_TITLE
 		var a := clampf(t / 0.06, 0.0, 1.0) * (1.0 - leave)
@@ -54,6 +91,7 @@ static func intro(c: CanvasItem, age: float, duration: float) -> void:
 		line_text(c, Vector2(1650, 1048), "Enter  건너뛰기", 24, Color(CREAM, 0.55))
 
 static func domain(c: CanvasItem, elapsed: float, pulse: float) -> void:
+	say(c, elapsed, DOMAIN_LINE, 850.0)
 	if elapsed >= 3.25 and elapsed < pulse+0.78:
 		var alpha := smoothstep(3.25,3.62,elapsed)*(1.0-smoothstep(pulse+0.33,pulse+0.78,elapsed))
 		var x := 1920.0-824.0*alpha
