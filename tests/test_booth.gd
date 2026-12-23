@@ -50,6 +50,7 @@ func run() -> void:
 	test_reflection()
 	test_blade()
 	test_feedback()
+	test_ranking()
 	game.queue_free()
 	await process_frame
 	print("Booth and shift checks ", checks, ", failed ", failed)
@@ -305,3 +306,24 @@ func test_feedback() -> void:
 	check(not game.beam_traces.is_empty(), "beam leaves non-damaging residue")
 	game.reset_round()
 	check(game.beam_traces.is_empty(), "retry clears scars")
+
+func test_ranking() -> void:
+	game.reset_round(true)
+	click(menu.HOME_RANKING.get_center())
+	check(menu.page == menu.Page.RANKING and menu.ranking_mode == 0, "ranking button opens time ranking")
+	var k3 := InputEventKey.new()
+	k3.physical_keycode = KEY_3
+	k3.pressed = true
+	game._unhandled_input(k3)
+	check(menu.ranking_mode == 1, "3 toggles grade+percent ranking")
+	game._unhandled_input(k3)
+	check(menu.ranking_mode == 0, "3 toggles back to time ranking")
+	key(&"pause_round")
+	check(menu.page == menu.Page.HOME, "Esc closes ranking page")
+	var k9 := InputEventKey.new()
+	k9.physical_keycode = KEY_9
+	k9.pressed = true
+	game._unhandled_input(k9)
+	check(menu.page == menu.Page.RESET_CONFIRM and menu.focus == 1, "hidden 9 opens reset confirmation defaulting to No")
+	click(menu.RESET_NO.get_center())
+	check(menu.page == menu.Page.HOME, "No cancels reset confirmation")

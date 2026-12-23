@@ -278,6 +278,21 @@ func cut_flash(frames: int = 2) -> void:
 func _process(delta: float) -> void:
 	if not arena:
 		return
+	var menu_obscured: bool = (
+		arena.demo == null
+		and not arena.session.is_playing()
+		and arena.ending_left <= 0.0
+		and (arena.session.state == GameSession.State.READY or arena.hud.menu.page != BoothMenu.Page.HOME)
+	)
+	var target_mode := SubViewport.UPDATE_DISABLED if menu_obscured else SubViewport.UPDATE_ALWAYS
+	if view.render_target_update_mode != target_mode:
+		view.render_target_update_mode = target_mode
+		floor_view.render_target_update_mode = target_mode
+		upper_view.render_target_update_mode = target_mode
+		for av: SubViewport in actor_views.values():
+			av.render_target_update_mode = target_mode
+	if menu_obscured:
+		return
 	time += delta
 	for actor: Node2D in actor_views:
 		var v: SubViewport = actor_views[actor]

@@ -51,10 +51,15 @@ signal melee_impact(world_pos: Vector2, kind: StringName)
 signal attack_sound(cue: StringName)
 const CROSS := preload("res://resources/patterns/matrix_cross.tres")
 const DROP := preload("res://resources/patterns/data_drop.tres")
-## The AI room shares no attack with the night lab.
+## The AI room shares no attack with the night lab (친구 개편판 적용 중).
 const PHASE_TWO: Array[BossPatternData] = [CROSS, COMBO_SLASH, RUSH, DROP, SHADOW_STEP]
-## The wild mode: blades only.
+## The wild mode: blades only (친구 개편판: leap_slam 제거, 3연타 배후습격 + 선회 3연속 베기).
 const PHASE_TWO_MELEE: Array[BossPatternData] = [RUSH, COMBO_SLASH, SHADOW_STEP, AFTERIMAGE_REND]
+# [기존 2페이즈 패턴 백업] — 이전 버전(도약 강타 십자 번개 포함)으로 되돌리려면 backup/pre-friend-merge 브랜치에서
+# resources/patterns/leap_slam.tres 와 phase2_melee.gd 를 복원한 뒤 아래 배열을 활성화하세요.
+# const LEAP_SLAM := preload("res://resources/patterns/leap_slam.tres")
+# const LEGACY_PHASE_TWO: Array[BossPatternData] = [CROSS, COMBO_SLASH, RUSH, DROP, SHADOW_STEP, LEAP_SLAM]
+# const LEGACY_PHASE_TWO_MELEE: Array[BossPatternData] = [RUSH, COMBO_SLASH, SHADOW_STEP, AFTERIMAGE_REND, LEAP_SLAM]
 var melee_only := false
 signal last_stand_started
 ## The student has held out.
@@ -66,6 +71,7 @@ var exam: LastExam
 var exam_left := 0.0
 ## A golden blow already touching the student: a parry this late still turns it back.
 const LATE_PARRY := 0.09
+const FESTIVAL_LATE_PARRY := 0.14
 var golden_hit := {}
 var phase := 1
 var transition_from_fix := false
@@ -104,6 +110,11 @@ const STUN_DURATION: float = 1.3
 const BEAM_SPAN_RAD: float = deg_to_rad(110.0)
 const BEAM_LENGTH: float = 1500.0
 const BEAM_HALF_WIDTH: float = 28.0
+const WILD_BEAM_SHOTS: int = 3
+const WILD_BEAM_AIM: float = 0.44
+const WILD_BEAM_LOCK: float = 0.14
+const WILD_BEAM_FIRE: float = 0.16
+const WILD_BEAM_HALF_W: float = 36.0
 
 # Pattern 2: Code Transmission (fast 7-projectile fan spread)
 const CODE_COUNT: int = 7
@@ -114,6 +125,8 @@ const CODE_RADIUS: float = 28.0
 const REFLECT_DAMAGE := 140
 ## Attacks a right click can turn back; the gold sign over the teacher marks them.
 const PARRYABLE: Array[StringName] = [&"code_transmission", &"red_shift", &"mic_shockwave", &"red_compile", &"combo_slash", &"afterimage_rend"]
+## Wild mode: mic_shockwave is strictly unparryable (must dash/move out).
+const WILD_PARRYABLE: Array[StringName] = [&"code_transmission", &"red_shift", &"red_compile", &"combo_slash", &"afterimage_rend"]
 const HEAVY_PARRY_DAMAGE := 80
 const REFLECT_DAMAGE_NIGHT := 120
 ## The first gold volleys of a round fly slower until one is returned (booth modes only).
@@ -203,8 +216,16 @@ const PATTERN_PATHS: Array[String] = [
 	"res://resources/patterns/red_compile.tres",
 	"res://resources/patterns/error_zone.tres",
 ]
+const WILD_PATTERN_PATHS: Array[String] = [
+	"res://resources/patterns/glasses_beam.tres",
+	"res://resources/patterns/code_transmission.tres",
+	"res://resources/patterns/red_compile.tres",
+	"res://resources/patterns/data_drop.tres",
+	"res://resources/patterns/error_zone.tres",
+]
 
 var patterns: Array[BossPatternData] = []
+var wild_patterns: Array[BossPatternData] = []
 var mic_pattern: BossPatternData = null
 var rng: RandomNumberGenerator = RandomNumberGenerator.new()
 var state: int = State.IDLE
@@ -252,6 +273,9 @@ var beam_current_angle: float = PI * 0.5
 ## False only while the AI room beam recharges between its two sweeps.
 var beam_lit := true
 var beam_returned := false
+var beam_locked := false
+var beam_shots_left := 0
+var beam_shot_timer := 0.0
 var drop_waves_left := 0
 var blink_enabled := true
 
@@ -274,10 +298,15 @@ func _ready() -> void:
 
 func _load_patterns() -> void:
 	patterns.clear()
+	wild_patterns.clear()
 	for path in PATTERN_PATHS:
 		var res := load(path) as BossPatternData
 		if res != null:
 			patterns.append(res)
+	for path in WILD_PATTERN_PATHS:
+		var res := load(path) as BossPatternData
+		if res != null:
+			wild_patterns.append(res)
 	if patterns.is_empty():
 		var p1 := BossPatternData.new()
 		p1.pattern_id = &"glasses_beam"
@@ -426,6 +455,9 @@ func _clear_hazards() -> void:
 	drop_points.clear()
 	drop_waves_left = 0
 	beam_lit = true
+	beam_locked = false
+	beam_shots_left = 0
+	beam_shot_timer = 0.0
 	volley_parried = false
 	code_projectiles.clear()
 	error_zones.clear()
@@ -520,7 +552,7 @@ func _physics_process(delta: float) -> void:
 			if state_timer <= 0.0:
 				_begin_next_pattern()
 		State.TELEGRAPH:
-			_update_telegraph()
+			_update_telegraph(delta)
 			if state_timer <= 0.0:
 				_activate_current_pattern()
 		State.ACTIVE:
@@ -570,10 +602,13 @@ func _begin_next_pattern() -> void:
 			return
 
 	last_was_mic_wave = false
-	var sequence: Array = second_phase() if phase == 2 else patterns
-	var chosen: BossPatternData = sequence[pattern_index]
+	var sequence: Array = second_phase() if phase == 2 else first_phase()
+	var chosen: BossPatternData = sequence[pattern_index % sequence.size()]
 	pattern_index = (pattern_index + 1) % sequence.size()
 	_start_pattern(chosen)
+
+func first_phase() -> Array[BossPatternData]:
+	return wild_patterns if melee_only and not wild_patterns.is_empty() else patterns
 
 func second_phase() -> Array[BossPatternData]:
 	return PHASE_TWO_MELEE if melee_only else PHASE_TWO
@@ -639,16 +674,22 @@ func _look() -> void:
 	seen_patterns[id] = true
 
 func telegraph_time() -> float:
+	if melee_only and current_pattern.pattern_id == &"glasses_beam":
+		return WILD_BEAM_AIM
 	var tempo := night_ease
 	if phase == 2:
 		tempo = AI_TELL_BY_PATTERN.get(current_pattern.pattern_id, AI_TELL) * ai_ease
 	return current_pattern.telegraph_duration * look_scale * tempo
 
 func beam_half_width() -> float:
+	if melee_only:
+		return WILD_BEAM_HALF_W
 	return AI_BEAM_HALF_WIDTH if phase == 2 else BEAM_HALF_WIDTH
 
-## 0 to 1 while the beam recharges for its way back.
+## 0 to 1 while the beam recharges for its next shot/sweep.
 func beam_recharge() -> float:
+	if melee_only:
+		return clampf(1.0 - beam_shot_timer / WILD_BEAM_AIM, 0.0, 1.0)
 	return clampf((state_duration - state_timer - AI_BEAM_SWEEP) / AI_BEAM_GAP, 0.0, 1.0)
 
 func compile_speed() -> float:
@@ -670,6 +711,8 @@ func mic_radius() -> float:
 	return AI_MIC_RADIUS if phase == 2 else MIC_AOE_RADIUS
 
 func active_time() -> float:
+	if melee_only and current_pattern.pattern_id == &"glasses_beam":
+		return WILD_BEAM_FIRE + float(WILD_BEAM_SHOTS - 1) * (WILD_BEAM_AIM + WILD_BEAM_FIRE) + 0.08
 	if phase == 2:
 		match current_pattern.pattern_id:
 			&"glasses_beam": return AI_BEAM_SWEEP * 2.0 + AI_BEAM_GAP
@@ -705,9 +748,21 @@ func _start_mic_shockwave() -> void:
 func _setup_glasses_beam_telegraph() -> void:
 	var aim_pos := target_player.get_body_center() if target_player != null else Vector2(960.0, 780.0)
 	var center_angle := (aim_pos - get_glasses_pos()).angle()
+	if melee_only:
+		beam_start_angle = center_angle
+		beam_end_angle = center_angle
+		beam_current_angle = center_angle
+		beam_lit = false
+		beam_returned = false
+		beam_locked = false
+		beam_shots_left = WILD_BEAM_SHOTS - 1
+		beam_shot_timer = WILD_BEAM_AIM
+		return
 	var half_span := (AI_BEAM_SPAN if phase == 2 else BEAM_SPAN_RAD) * 0.5
 	beam_lit = true
 	beam_returned = false
+	beam_locked = false
+	beam_shots_left = 0
 	if beam_sweep_dir >= 0:
 		beam_start_angle = center_angle - half_span
 		beam_end_angle = center_angle + half_span
@@ -768,8 +823,8 @@ func _spawn_one_error_zone_at_player() -> void:
 				GRID_TILE_SIZE
 			))
 
-	# In the night lab the three zones are one attack: standing still costs one hit, not three.
-	if phase == 2 or error_zones_spawned_this_pattern == 1:
+	# In wild mode each error zone is a separate threat; in festival night lab they share one hit.
+	if phase == 2 or melee_only or error_zones_spawned_this_pattern == 1:
 		current_action_id += 1
 	var tele := telegraph_time() if current_pattern != null else 0.62
 	var act := current_pattern.active_duration if current_pattern != null else 0.35
@@ -783,7 +838,7 @@ func _spawn_one_error_zone_at_player() -> void:
 	})
 	attack_sound.emit(&"boss_error_arm")
 
-func _update_telegraph() -> void:
+func _update_telegraph(delta: float = 0.0) -> void:
 	if current_pattern == null:
 		return
 	if melee != null and target_player != null:
@@ -791,6 +846,14 @@ func _update_telegraph() -> void:
 		melee.step_telegraph(get_state_progress(), global_position, target_player.global_position, target_player.facing)
 		if melee.kind == &"combo_slash":
 			global_position = melee.origin
+		return
+	if melee_only and current_pattern.pattern_id == &"glasses_beam" and target_player != null:
+		if state_timer > WILD_BEAM_LOCK:
+			var want := (target_player.get_body_center() - get_glasses_pos()).angle()
+			beam_current_angle = lerp_angle(beam_current_angle, want, clampf(delta * 11.0, 0.0, 1.0))
+			beam_locked = false
+		else:
+			beam_locked = true
 		return
 	if current_pattern.pattern_id == &"code_transmission" and state_timer > 0.16 and target_player != null:
 		var delta_vec := target_player.get_body_center() - get_glasses_pos()
@@ -809,37 +872,66 @@ func _get_code_fan_directions() -> Array[Vector2]:
 	return dirs
 
 func parryable() -> bool:
-	return current_pattern != null and state in [State.TELEGRAPH, State.ACTIVE] and PARRYABLE.has(current_pattern.pattern_id)
+	if current_pattern == null or state not in [State.TELEGRAPH, State.ACTIVE]:
+		return false
+	return (WILD_PARRYABLE if melee_only else PARRYABLE).has(current_pattern.pattern_id)
 
 ## A golden blow reaches the student. It lands LATE_PARRY later, unless it is turned back.
 ## Even someone still safe after the last hit can turn it back.
 func _golden(action: int) -> void:
 	if golden_hit.is_empty() and not target_player.hit_action_ids.has(action) and not target_player.is_parry_protected():
-		golden_hit = {"left": LATE_PARRY, "action": action, "damage": current_pattern.damage, "id": current_pattern.pattern_id}
+		var grace := FESTIVAL_LATE_PARRY if target_player.festival_parry else LATE_PARRY
+		golden_hit = {"left": grace, "action": action, "damage": current_pattern.damage, "id": current_pattern.pattern_id}
 
 func _step_golden(delta: float) -> void:
 	if golden_hit.is_empty():
 		return
-	if _countered(target_player.get_body_center().move_toward(get_body_center(), 46.0)):
+	if golden_hit.get("id", &"") == &"code_transmission":
+		if target_player != null and target_player.can_block_heavy() and not target_player.was_hit_by(int(golden_hit.action)):
+			var at: Vector2 = golden_hit.get("at", target_player.get_body_center())
+			golden_hit = {}
+			var to_boss := (get_body_center() - at).normalized()
+			if to_boss.is_zero_approx():
+				to_boss = Vector2.UP
+			var reflected_pkt := {"pos": at, "_prev": at, "vel": to_boss * CODE_REFLECT_SPEED, "reflected": true}
+			code_projectiles.assign([reflected_pkt])
+			state_timer = maxf(state_timer, 1.8)
+			volley_parried = true
+			lesson_done = true
+			target_player.on_parry_success()
+			code_parried.emit(at)
+			return
+	elif _countered(target_player.get_body_center().move_toward(get_body_center(), 46.0)):
 		golden_hit = {}
 		return
 	golden_hit.left -= delta
 	if golden_hit.left <= 0.0:
 		var hit := golden_hit
 		golden_hit = {}
+		if target_player != null and target_player.is_parry_protected():
+			return
+		if hit.id == &"mic_shockwave" and target_player != null and not mic_knockback_applied and not target_player.is_invulnerable():
+			mic_knockback_applied = true
+			var away := target_player.global_position - global_position
+			var dir := away.normalized() if away.length_squared() > 1.0 else Vector2.DOWN
+			target_player.apply_knockback(dir * MIC_KNOCKBACK_SPEED)
 		damage_player_requested.emit(hit.damage, hit.action, hit.id)
+		if hit.id == &"code_transmission" and target_player != null and target_player.was_hit_by(hit.action):
+			code_projectiles.clear()
 
 ## The student meets a big attack with the blade up: it breaks, the teacher reels.
 func _countered(at: Vector2) -> bool:
 	if target_player == null or not target_player.can_block_heavy():
 		return false
-	counter_damage = HEAVY_PARRY_DAMAGE
+	golden_hit = {}
+	var dmg := REFLECT_DAMAGE if melee_only else HEAVY_PARRY_DAMAGE
+	counter_damage = dmg
 	lesson_done = true
 	var opens_fix := current_pattern.pattern_id == &"red_compile"
 	target_player.on_parry_success()
 	code_parried.emit(at)
 	attack_sound.emit(&"boss_reflect_arrival")
-	apply_damage(HEAVY_PARRY_DAMAGE, -1)
+	apply_damage(dmg, -1)
 	if state in [State.DEFEATED, State.TRANSITION]:
 		return true
 	if opens_fix:
@@ -894,9 +986,11 @@ func _heavy_contact_time() -> float:
 			return best
 	return INF
 
-## A press now would turn the coming blow back: the one thing gold on the floor means.
+## A press now would turn the coming blow back: the one thing gold on the floor means (festival mode).
 func press_now() -> bool:
-	return target_player != null and parry_contact_time() <= target_player.HEAVY_PARRY_EARLY and (target_player.can_start_parry() or target_player.can_block_heavy())
+	if melee_only:
+		return false
+	return target_player != null and parry_contact_time() <= target_player.get_heavy_parry_early() and (target_player.can_start_parry() or target_player.can_block_heavy())
 
 func parry_contact_time() -> float:
 	if not parryable():
@@ -947,7 +1041,12 @@ func _activate_current_pattern() -> void:
 		return
 	match current_pattern.pattern_id:
 		&"glasses_beam":
-			beam_current_angle = beam_start_angle
+			if melee_only:
+				beam_lit = true
+				beam_locked = true
+				beam_shot_timer = WILD_BEAM_FIRE
+			else:
+				beam_current_angle = beam_start_angle
 		&"code_transmission":
 			code_projectiles.clear()
 			var origin := get_glasses_pos()
@@ -1033,7 +1132,26 @@ func _update_active_pattern(delta: float) -> void:
 				attack_sound.emit(&"boss_rush_plant")
 			if old < RedShift.CUT and rush.age >= RedShift.CUT:
 				cut_started.emit()
-			if rush.touches(target_player.global_position, previous):
+			if melee_only:
+				var rush_touches := rush.touches(target_player.global_position, previous)
+				if target_player != null and target_player.is_parrying() and not target_player.was_hit_by(current_action_id):
+					var in_dash := rush.age < RedShift.CUT and (rush.age < RedShift.RUN or not previous.is_equal_approx(rush.finish)) and rush.in_dash_corridor(target_player.global_position, previous, 14.0, 14.0)
+					var in_cut := rush.age >= RedShift.CUT and target_player.global_position.distance_to(rush.finish) <= rush.radius + 14.0
+					if rush_touches or in_dash or in_cut:
+						golden_hit = {}
+						counter_damage = REFLECT_DAMAGE
+						target_player.on_parry_success()
+						code_parried.emit(target_player.get_body_center().move_toward(get_body_center(), 46.0))
+						attack_sound.emit(&"boss_reflect_arrival")
+						melee_impact.emit(get_body_center(), &"melee_parry")
+						reflected_hit.emit()
+						apply_damage(REFLECT_DAMAGE, -1)
+						if state != State.DEFEATED:
+							_enter_stunned()
+						return
+				if rush_touches:
+					damage_player_requested.emit(current_pattern.damage, current_action_id, &"red_shift")
+			elif rush.touches(target_player.global_position, previous):
 				_golden(current_action_id)
 		&"last_exam":
 			_step_exam(delta)
@@ -1053,15 +1171,76 @@ func _update_active_pattern(delta: float) -> void:
 			if impact_kind != &"":
 				melee_impact.emit(res["impact_pos"], impact_kind)
 			var melee_action_id := current_action_id + int(res["action_offset"])
-			if bool(res["parryable"]) and bool(res["hit"]):
+			if melee_only:
+				var hit_is_parryable := bool(res["parryable"]) and bool(res["hit"])
+				var combo_parried := (
+					melee.kind == &"combo_slash"
+					and target_player != null
+					and target_player.is_parrying()
+					and not target_player.was_hit_by(melee_action_id)
+					and (hit_is_parryable or melee.can_parry_combo(target_player.global_position, 16.0))
+				)
+				var rend_parried := (
+					melee.kind == &"afterimage_rend"
+					and melee.stage == 1
+					and target_player != null
+					and target_player.is_parrying()
+					and not target_player.was_hit_by(current_action_id)
+					and (hit_is_parryable or _point_to_segment_distance(target_player.global_position, previous_melee_pos, global_position) <= Phase2Melee.REND_DIRECT_HALF_W + 16.0)
+				)
+				if combo_parried or rend_parried:
+					golden_hit = {}
+					counter_damage = REFLECT_DAMAGE
+					target_player.on_parry_success()
+					code_parried.emit(target_player.get_body_center().move_toward(get_body_center(), 46.0))
+					attack_sound.emit(&"boss_reflect_arrival")
+					melee_impact.emit(get_body_center(), &"melee_parry")
+					reflected_hit.emit()
+					apply_damage(REFLECT_DAMAGE, -1)
+					if state != State.DEFEATED:
+						_enter_stunned()
+					return
+				if bool(res["hit"]):
+					damage_player_requested.emit(roundi(current_pattern.damage * float(res["power"])), melee_action_id, current_pattern.pattern_id)
+			elif bool(res["parryable"]) and bool(res["hit"]):
 				_golden(melee_action_id)
 			elif bool(res["hit"]):
 				damage_player_requested.emit(roundi(current_pattern.damage * float(res["power"])), melee_action_id, current_pattern.pattern_id)
 		&"red_compile":
-			_update_compile()
+			_update_compile(delta)
 		&"matrix_cross", &"data_drop":
 			_check_lab_hit()
 		&"glasses_beam":
+			if melee_only:
+				beam_shot_timer -= delta
+				if beam_lit:
+					_check_beam_hit()
+					if beam_shot_timer <= 0.0:
+						if beam_shots_left > 0:
+							beam_shots_left -= 1
+							beam_lit = false
+							beam_locked = false
+							beam_shot_timer = WILD_BEAM_AIM
+							current_action_id += 1
+							attack_sound.emit(&"boss_lens_reprime")
+						else:
+							beam_lit = false
+							_enter_recover()
+							return
+				else:
+					if beam_shot_timer > WILD_BEAM_LOCK and target_player != null:
+						var want := (target_player.get_body_center() - get_glasses_pos()).angle()
+						beam_current_angle = lerp_angle(beam_current_angle, want, clampf(delta * 11.0, 0.0, 1.0))
+						beam_locked = false
+					else:
+						beam_locked = true
+					if beam_shot_timer <= 0.0:
+						beam_lit = true
+						beam_locked = true
+						beam_shot_timer = WILD_BEAM_FIRE
+						attack_sound.emit(&"boss_lens_launch")
+						_check_beam_hit()
+				return
 			var sweep := state_duration
 			var elapsed := state_duration - state_timer
 			if phase == 2:
@@ -1091,7 +1270,7 @@ func _update_active_pattern(delta: float) -> void:
 			_check_beam_hit()
 		&"code_transmission":
 			_update_code_projectiles(delta)
-			if state == State.ACTIVE and (code_projectiles.is_empty() or state_timer <= 0.0):
+			if state == State.ACTIVE and golden_hit.is_empty() and (code_projectiles.is_empty() or state_timer <= 0.0):
 				code_projectiles.clear()
 				_enter_recover()
 		&"error_zone":
@@ -1099,7 +1278,8 @@ func _update_active_pattern(delta: float) -> void:
 			if state == State.ACTIVE and error_zones_remaining <= 0 and error_zones.is_empty():
 				_enter_recover()
 		&"mic_shockwave":
-			if state_duration - state_timer <= MIC_HIT_WINDOW:
+			var mic_win := 0.05 if melee_only else MIC_HIT_WINDOW
+			if state_duration - state_timer <= mic_win:
 				_check_mic_shockwave_hit()
 
 func compile_clear_distance() -> float:
@@ -1122,10 +1302,13 @@ func compile_cleared_screen() -> bool:
 			return false
 	return true
 
-func _update_compile() -> void:
+func _update_compile(delta: float = 0.0) -> void:
 	red_packets.clear()
 	var elapsed := state_duration - state_timer
 	var victim := target_player.get_body_center()
+	var hurt_reach := current_pattern.radius + target_player.get_hurtbox_radius()
+	var parry_reach := (hurt_reach + 22.0) if melee_only else (current_pattern.radius + target_player.get_parry_radius())
+	var speed := compile_speed()
 	for wave in compile_waves():
 		var age := elapsed - wave * compile_delay()
 		if age < 0.0:
@@ -1133,16 +1316,33 @@ func _update_compile() -> void:
 		if wave >= compile_announced:
 			compile_announced = wave+1
 			attack_sound.emit(&"boss_compile_shot")
+		var prev_age := maxf(0.0, age - delta)
 		for lane in compile_starts.size():
-			var pos := compile_starts[lane] + compile_dir * compile_speed() * age
-			red_packets.append({"pos": pos, "label": (wave + lane) % 3})
-			if pos.distance_to(victim) <= current_pattern.radius + target_player.get_parry_radius() and _countered(pos):
+			var pos := compile_starts[lane] + compile_dir * speed * age
+			var prev_pos := compile_starts[lane] + compile_dir * speed * prev_age
+			red_packets.append({"pos": pos, "prev": prev_pos, "label": (wave + lane) % 3})
+	if not target_player.was_hit_by(current_action_id):
+		for pkt in red_packets:
+			var pos: Vector2 = pkt["pos"]
+			var prev_pos: Vector2 = pkt["prev"]
+			var dist := _point_to_segment_distance(victim, prev_pos, pos) if melee_only else pos.distance_to(victim)
+			if dist <= parry_reach and _countered(pos):
 				return
-			if pos.distance_to(victim) <= current_pattern.radius + target_player.get_hurtbox_radius():
+	if not target_player.is_parry_protected():
+		for pkt in red_packets:
+			var pos: Vector2 = pkt["pos"]
+			var prev_pos: Vector2 = pkt["prev"]
+			var dist := _point_to_segment_distance(victim, prev_pos, pos) if melee_only else pos.distance_to(victim)
+			if dist <= hurt_reach:
+				if melee_only or target_player.festival_parry:
+					if golden_hit.is_empty() and not target_player.was_hit_by(current_action_id):
+						var grace := 0.035 if melee_only else FESTIVAL_LATE_PARRY
+						golden_hit = {"left": grace, "action": current_action_id, "damage": current_pattern.damage, "id": &"red_compile"}
+					return
 				damage_player_requested.emit(current_pattern.damage, current_action_id, &"red_compile")
 				if not active_enabled:
 					return
-	if state_timer > 0.0:
+	if state_timer > 0.0 or not golden_hit.is_empty():
 		return
 	open_fix()
 
@@ -1188,6 +1388,8 @@ func dealt(amount: int) -> int:
 	return roundi(amount * damage_scale * (EXAM_HIT if exam != null else 1.0))
 
 func reflect_damage() -> int:
+	if melee_only:
+		return REFLECT_DAMAGE
 	return REFLECT_DAMAGE if phase == 2 else REFLECT_DAMAGE_NIGHT
 
 ## A knocked-down student gets DOWN_BREATHER after control returns before any attack lands.
@@ -1260,33 +1462,51 @@ func _update_code_projectiles(delta: float) -> void:
 		var previous := pos
 		pos += vel * delta
 		proj["pos"] = pos
-
-		if target_player != null:
-			var p_center := target_player.get_body_center()
-			var distance := _point_to_segment_distance(p_center, previous, pos)
-			if target_player.is_parrying() and distance <= target_player.get_parry_radius() + CODE_RADIUS:
-				proj["reflected"] = true
-				var to_boss := (get_body_center() - pos).normalized()
-				proj["vel"] = to_boss * CODE_REFLECT_SPEED
-				state_timer = maxf(state_timer, 1.8)
-				if not volley_parried:
-					volley_parried = true
-					lesson_done = true
-					target_player.on_parry_success()
-					code_parried.emit(pos)
-				# One volley has one outcome. Only the returning packet remains dangerous to the boss.
-				code_projectiles.assign([proj])
-				return
-			if not volley_parried and distance <= target_player.get_hurtbox_radius() + CODE_RADIUS:
-				code_projectiles.remove_at(i)
-				damage_player_requested.emit(current_pattern.damage, current_action_id, &"code_transmission")
-				if target_player.was_hit_by(current_action_id):
-					code_projectiles.clear()
-					return
-				continue
+		proj["_prev"] = previous
 
 		if not arena_bounds.has_point(pos):
 			code_projectiles.remove_at(i)
+
+	if target_player != null and not volley_parried:
+		var p_center := target_player.get_body_center()
+		var hurt_r := target_player.get_hurtbox_radius() + CODE_RADIUS
+		var parry_r := (hurt_r + 22.0) if melee_only else (target_player.get_parry_radius() + CODE_RADIUS)
+		if target_player.is_parrying() and not target_player.was_hit_by(current_action_id):
+			for proj in code_projectiles:
+				if bool(proj["reflected"]):
+					continue
+				var prev_p: Vector2 = proj.get("_prev", proj["pos"])
+				var cur_p: Vector2 = proj["pos"]
+				if _point_to_segment_distance(p_center, prev_p, cur_p) <= parry_r:
+					golden_hit = {}
+					proj["reflected"] = true
+					var to_boss := (get_body_center() - cur_p).normalized()
+					proj["vel"] = to_boss * CODE_REFLECT_SPEED
+					state_timer = maxf(state_timer, 1.8)
+					volley_parried = true
+					lesson_done = true
+					target_player.on_parry_success()
+					code_parried.emit(cur_p)
+					code_projectiles.assign([proj])
+					return
+		if not target_player.is_parry_protected():
+			for i in range(code_projectiles.size() - 1, -1, -1):
+				var proj: Dictionary = code_projectiles[i]
+				if bool(proj["reflected"]):
+					continue
+				var prev_p: Vector2 = proj.get("_prev", proj["pos"])
+				var cur_p: Vector2 = proj["pos"]
+				if _point_to_segment_distance(p_center, prev_p, cur_p) <= hurt_r:
+					if melee_only or target_player.festival_parry:
+						if golden_hit.is_empty() and not target_player.was_hit_by(current_action_id):
+							var grace := 0.035 if melee_only else FESTIVAL_LATE_PARRY
+							golden_hit = {"left": grace, "action": current_action_id, "damage": current_pattern.damage, "id": &"code_transmission", "at": cur_p}
+						return
+					code_projectiles.remove_at(i)
+					damage_player_requested.emit(current_pattern.damage, current_action_id, &"code_transmission")
+					if target_player.was_hit_by(current_action_id):
+						code_projectiles.clear()
+						return
 
 func _update_error_zones(delta: float) -> void:
 	if error_zones_remaining > 0:
@@ -1329,9 +1549,14 @@ func _check_single_error_zone_hit(zone: Dictionary) -> void:
 func _check_mic_shockwave_hit() -> void:
 	if target_player == null or current_pattern == null:
 		return
+	if target_player.was_hit_by(current_action_id) or target_player.is_parry_protected():
+		return
 	var boss_center := get_body_center()
 	if target_player.global_position.distance_to(boss_center) <= mic_radius():
-		if _countered(target_player.get_body_center().move_toward(boss_center, 46.0)):
+		if not melee_only and _countered(target_player.get_body_center().move_toward(boss_center, 46.0)):
+			return
+		if not melee_only and target_player.festival_parry:
+			_golden(current_action_id)
 			return
 		# Push first: the hit itself starts the invulnerable grace.
 		if not mic_knockback_applied and not target_player.is_invulnerable():
@@ -1423,7 +1648,7 @@ func force_pattern_for_test(pattern_id: StringName) -> void:
 	if pattern_id == &"mic_shockwave":
 		_start_mic_shockwave()
 		return
-	var sequence: Array = second_phase() if phase == 2 else patterns
+	var sequence: Array = second_phase() if phase == 2 else first_phase()
 	for i in range(sequence.size()):
 		if sequence[i].pattern_id == pattern_id:
 			last_was_mic_wave = true # prevent random mic override when forcing a main pattern
@@ -1559,7 +1784,7 @@ func _draw() -> void:
 		var side := 1.0 if rush.direction.x >= 0 else -1.0
 		if state == State.ACTIVE and rush.age < RedShift.RUN + 0.12:
 			var distance := rush.at(rush.age-0.20).distance_to(global_position)
-			BladeFX.jet(self,Vector2(0,-67),rush.direction,distance,true,true)
+			BladeFX.jet(self,Vector2(0,-67),rush.direction,distance,true,not melee_only,false,melee_only)
 		if state == State.ACTIVE and rush.age >= RedShift.RUN:
 			side = -1.0 if rush.facing.x < 0.0 else 1.0
 		var lean := -0.16 * get_state_progress() if state == State.TELEGRAPH else (0.31 if rush.age < RedShift.RUN else -0.15)
@@ -1596,7 +1821,7 @@ func _draw() -> void:
 		draw_texture_rect_region(SHEET, Rect2(-96+rattle,-180,192,192), Rect2(frame*64,0,64,64), tint)
 	elif melee != null and melee.kind == &"afterimage_rend" and state == State.ACTIVE and melee.stage == 1:
 		# The whole teacher becomes the projectile.
-		BladeFX.jet(self, Vector2(0.0, -76.0), melee.facing, 220.0, true, true)
+		BladeFX.jet(self, Vector2(0.0, -76.0), melee.facing, 220.0, true, not melee_only, false, melee_only)
 		draw_set_transform(Vector2(0.0, -76.0), melee.facing.angle(), Vector2(1.28, 0.78))
 		draw_texture_rect_region(SHEET, Rect2(-96,-96,192,192), Rect2(frame*64,0,64,64), Color("fff2b8"))
 		BladeFX.glint(self, Vector2(72, 0), Vector2.RIGHT, 38.0, SignalFX.GOLD, 0.98)

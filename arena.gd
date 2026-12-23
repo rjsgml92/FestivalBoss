@@ -135,12 +135,18 @@ const LOSS_STAMP := 0.8
 const LOSS_ENDING := 2.0
 ## Booth difficulty (F2 outside a fight): damage taken, teacher health, and help for newcomers
 ## (first warnings 1.4 times longer, a slow first gold volley).
+# [기존 설정 백업 — 아드레날린 축제 모드 포함 & 보스 HP 6400 기준]
+# const LEGACY_MODES := [
+# 	{"name": "연습", "taken": 0.6, "health": 0.8, "help": true, "ease": 1.25},
+# 	{"name": "축제", "taken": 0.85, "health": 1.0, "help": true, "ease": 1.1},
+# 	{"name": "폭주", "taken": 1.0, "health": 1.0, "help": false, "ease": 1.0, "night": 1.0, "rest": 1.0, "wild": true},
+# ]
 const MODES := [
 	{"name": "연습", "taken": 0.5, "health": 0.65, "help": true, "ease": 1.25},
 	# Meant for one or two winners in ten first visits.
 	{"name": "축제", "taken": 0.75, "health": 0.78, "help": true, "ease": 1.1},
-	# The melee AI room on its own, drenched in effects (scripts/gameplay/rage_fx.gd).
-	{"name": "폭주", "taken": 1.0, "health": 0.5, "help": false, "ease": 1.0, "night": 0.85, "rest": 0.75, "wild": true},
+	# Wild mode: original hardcore pace (effective HP 6400 via health=0.5 of 12800), R heavy slam, Black Flame parries, last stand!
+	{"name": "폭주", "taken": 1.0, "health": 0.5, "help": false, "ease": 1.0, "night": 1.0, "rest": 1.0, "wild": true},
 ]
 const FESTIVAL := 1
 const FIRST_LOOK := 1.4
@@ -153,6 +159,9 @@ const FROZEN_DB := -1.0
 const FROZEN_HZ := 1500.0
 const HALL_DB := -3.0
 const PLAY_LOG := "user://plays3.csv"
+const RANK_LOG := "user://rankings3.csv"
+const GRADE_ORDER := {"S": 5, "A": 4, "B": 3, "C": 2, "D": 1, "F": 0}
+const GRADE_COLORS := {"S": Color("ffdb67"), "A": Color("49f6d1"), "B": Color("62c8ff"), "C": Color("ffad55"), "D": Color("ff7661"), "F": Color("ff445a")}
 const FIX_HEAL := 25
 const DODGE_CONFIRM := 0.3
 ## Falling in the AI room retries from there, with at least this much time, and each try in a
@@ -188,6 +197,7 @@ var music_duck_remaining := 0.0
 var parries := 0
 var hits := 0
 var fixes := 0
+var r_interrupts := 0
 var adrenaline_count := 0
 var adrenaline_shout := 0.0
 ## The one-line lesson is given until the gauge has filled once.
@@ -230,6 +240,10 @@ var reminded := false
 var ending_music: AudioStreamPlayer
 ## Today's winning times, read once when a round ends.
 var ranking: Array[float] = []
+var festival_ranking: Array[float] = []
+var wild_ranking: Array[float] = []
+var festival_rank_entries: Array[Dictionary] = []
+var wild_rank_entries: Array[Dictionary] = []
 ## Attacks dashed through. One counts only once it is over without a hit.
 var dodges := 0
 ## The self-playing demo: starts on an idle title screen, any key or click ends it.
@@ -354,6 +368,7 @@ func reset_round(ready_only: bool = false) -> void:
 	parries = 0
 	hits = 0
 	fixes = 0
+	r_interrupts = 0
 	adrenaline_count = 0
 	adrenaline_shout = 0.0
 	if ready_only:
@@ -374,7 +389,7 @@ func reset_round(ready_only: bool = false) -> void:
 	dev_used = dev_safe
 	dodge_action = -1
 	if ready_only:
-		ranking = todays_times()
+		refresh_rankings()
 	ending_music.stop()
 	pattern_hits.clear()
 	burst_from = Vector2.ZERO
@@ -504,7 +519,7 @@ func _unhandled_input(event: InputEvent) -> void:
 		toggle_mute()
 	elif event.is_action_pressed("cycle_mode"):
 		# Never inside a round, not even a paused one: each logged round has one mode.
-		if not session.is_playing() and ending_left <= 0.0 and not start_requested:
+		if not session.is_playing() and ending_left <= 0.0 and not start_requested and hud.menu.page != BoothMenu.Page.RESET_CONFIRM:
 			cycle_mode()
 	elif not session.is_playing() or paused:
 		hud.menu.handle(event)
@@ -584,7 +599,7 @@ func wild() -> bool:
 func set_mode(value: int) -> void:
 	mode = value
 	_apply_mode()
-	ranking = todays_times()
+	refresh_rankings()
 	hud.menu.save()
 	hud.queue_redraw()
 
@@ -596,9 +611,13 @@ func _apply_mode() -> void:
 	boss.night_ease = rules.get("night", 1.0)
 	boss.rest_ease = rules.get("rest", 1.0)
 	boss.melee_only = wild()
+	boss.blink_enabled = not wild()
+	# [기존 설정 백업] 축제·연습 모드에도 아드레날린을 켜려면 아래 줄을 player.has_adrenaline = true 로 변경
 	player.has_adrenaline = wild()
+	player.wild_mode = wild()
+	player.festival_parry = bool(rules.help)
 	if stage:
-		stage.set_wild(wild())
+		stage.set_wild(false)
 
 ## "섬광 줄이기": weaker flashes and shake, no white frames, no blinking.
 func refresh_comfort() -> void:
@@ -1052,7 +1071,8 @@ func _on_player_attack_swing(action_id: int, origin: Vector2, direction: Vector2
 		aim_hint_time = 0.0
 		strikes += 1
 		_play_cue(STRIKES[variant])
-		_spawn_ring(boss.get_body_center(), SignalFX.GOLD if heavy else SignalFX.MINT, 95, ("-%d!" if heavy else "-%d") % boss.dealt(damage))
+		var ring_col := Color("e62244") if wild() else (SignalFX.GOLD if heavy else SignalFX.MINT)
+		_spawn_ring(boss.get_body_center(), ring_col, 95, ("-%d!" if heavy else "-%d") % boss.dealt(damage))
 		impact_rings.back()["normal"] = direction
 		impact_rings.back()["contact"] = boss.get_body_center().move_toward(origin,48.0)
 		if heavy:
@@ -1094,14 +1114,16 @@ func _on_player_heavy_skill_impact(action_id: int, impact_pos: Vector2, radius: 
 	if hit:
 		_play_cue(&"boss_mic_impact")
 		_play_cue(&"strike_3")
+		var slam_col := Color("e61c3d") if wild() else (SignalFX.GOLD if interrupted else SignalFX.MINT)
 		if interrupted:
+			r_interrupts += 1
 			_play_cue(&"boss_reflect_arrival")
-			_spawn_ring(boss.get_body_center(), SignalFX.GOLD, 220, "강타! -%d  기절!" % boss.dealt(damage))
+			_spawn_ring(boss.get_body_center(), slam_col, 220, "강타! -%d  기절!" % boss.dealt(damage))
 		else:
-			_spawn_ring(boss.get_body_center(), SignalFX.MINT, 200, "강타! -%d" % boss.dealt(damage))
+			_spawn_ring(boss.get_body_center(), slam_col, 200, "강타! -%d" % boss.dealt(damage))
 		impact_rings.back()["accent"] = true
 	else:
-		_spawn_ring(impact_pos, SignalFX.MINT, 150)
+		_spawn_ring(impact_pos, Color("b8102c") if wild() else SignalFX.MINT, 150)
 
 func _on_boss_damage_player_requested(amount: int, action_id: int, source_pattern: StringName) -> void:
 	if not session.is_playing() or paused or dev_safe or player.is_parry_protected():
@@ -1122,7 +1144,7 @@ func _on_player_parry_succeeded(world_pos: Vector2) -> void:
 	parries += 1
 	player.restore(PARRY_HEAL)
 	_play_cue(&"parry")
-	_spawn_ring(world_pos, SignalFX.GOLD, 137, "반사!")
+	_spawn_ring(world_pos, Color("ffffff") if wild() else SignalFX.GOLD, 137, "반사!")
 	impact_rings.back()["contact"] = world_pos + player.facing*player.PARRY_RADIUS
 	impact_rings.back()["normal"] = player.facing
 	impact_rings.back()["guard"] = true
@@ -1279,8 +1301,9 @@ func _on_boss_state_changed(new_state: int, _pattern_name: String, _hint_text: S
 	elif new_state == BossController.State.RECOVER and id == &"glasses_beam":
 		_play_cue(&"boss_lens_release")
 	elif new_state == BossController.State.STUNNED and boss.last_stand < 0:
-		var counter := boss.PARRYABLE.has(id) and id != &"red_compile"
-		_spawn_ring(boss.get_body_center(), SignalFX.GOLD, 145, "반사 -%d" % boss.dealt(boss.counter_damage) if counter else "반격!")
+		var parry_list := boss.WILD_PARRYABLE if wild() else boss.PARRYABLE
+		var counter := parry_list.has(id) and id != &"red_compile"
+		_spawn_ring(boss.get_body_center(), Color("ffffff") if wild() else SignalFX.GOLD, 145, "반사 -%d" % boss.dealt(boss.counter_damage) if counter else "반격!")
 
 func _on_session_state_changed(new_state: int, _reason: String) -> void:
 	if new_state == GameSession.State.PLAYING:
@@ -1302,8 +1325,10 @@ func _on_session_state_changed(new_state: int, _reason: String) -> void:
 			player.hold(1)
 			stage.fx.final_blow()
 			_play_cue(&"last_breath")
+		if won and continues == 0 and not dev_used:
+			_log_rank_entry()
 		_log_round()
-		ranking = todays_times()
+		refresh_rankings()
 	_redraw()
 
 ## One line per finished round, for tuning the difficulty from real plays. No personal data.
@@ -1325,8 +1350,22 @@ func log_header() -> PackedStringArray:
 		row.append("피격: " + hud.pattern_name(id))
 	return row
 
-## Letter for a win, from time and hits taken: the same rule in every mode.
+## Letter for a win, from time and hits taken (Wild mode keeps RankEvaluator S=0 hits <=49s).
 func grade() -> String:
+	if wild() and continues == 0:
+		return _melee_rank().grade
+	return _festival_grade()
+
+func _melee_rank() -> Dictionary:
+	return RankEvaluator.evaluate(true, session.get_elapsed_time(), hits, parries, fixes, boss.hp, boss.MAX_HP, r_interrupts, adrenaline_count)
+
+## Letter, colour, how far through the grade, and what the next one takes.
+func rank() -> Dictionary:
+	if wild() and continues == 0:
+		return _melee_rank()
+	return _festival_rank_from_stats(session.get_elapsed_time(), hits, parries, continues)
+
+func _festival_grade() -> String:
 	var time := session.get_elapsed_time()
 	if continues > 0:
 		return "B" if hits <= 6 else "C"
@@ -1336,17 +1375,133 @@ func grade() -> String:
 		return "A"
 	return "B" if hits <= 6 else "C"
 
-## Letter, colour, how far through the grade, and what the next one takes.
-func rank() -> Dictionary:
-	var letter := grade()
+func _festival_rank_from_stats(elapsed_sec: float, hit_count: int, parry_count: int, cont_count: int) -> Dictionary:
+	var letter := "C"
+	if cont_count > 0:
+		letter = "B" if hit_count <= 6 else "C"
+	elif hit_count <= 1 and elapsed_sec <= 130.0:
+		letter = "S"
+	elif hit_count <= 3 and elapsed_sec <= 155.0:
+		letter = "A"
+	else:
+		letter = "B" if hit_count <= 6 else "C"
+	var prog := 0.5
+	match letter:
+		"S":
+			var time_p := clampf((130.0 - elapsed_sec) / 70.0, 0.0, 1.0)
+			var hit_p := 1.0 if hit_count == 0 else 0.55
+			var style_p := clampf(float(parry_count) / 6.0, 0.0, 1.0)
+			prog = clampf(0.35 + 0.65 * (0.55 * time_p + 0.30 * hit_p + 0.15 * style_p), 0.35, 1.0)
+		"A":
+			var time_p := clampf((155.0 - elapsed_sec) / 65.0, 0.0, 1.0)
+			var hit_p := clampf((4.0 - float(hit_count)) / 4.0, 0.0, 1.0)
+			prog = clampf(0.20 + 0.78 * (0.60 * time_p + 0.40 * hit_p), 0.20, 0.98)
+		"B":
+			var time_p := clampf((175.0 - elapsed_sec) / 80.0, 0.0, 1.0)
+			var hit_p := clampf((7.0 - float(hit_count)) / 7.0, 0.0, 1.0)
+			prog = clampf(0.15 + 0.80 * (0.55 * time_p + 0.45 * hit_p), 0.15, 0.95)
+		_:
+			var time_p := clampf((180.0 - elapsed_sec) / 90.0, 0.0, 1.0)
+			prog = clampf(0.10 + 0.80 * time_p, 0.10, 0.90)
 	var next := {"S": "최고 등급!", "A": "피격 1회 이하 + 2분 10초 안이면 S", "B": "피격 3회 이하 + 2분 35초 안이면 A", "C": "피격 6회 이하면 B"}
-	if continues > 0:
+	if cont_count > 0:
 		next = {"B": "처음부터 한 번에 이기면 A부터", "C": "피격 6회 이하면 B"}
-	var tone := {"S": Color("ffdb67"), "A": Color("49f6d1"), "B": Color("62c8ff"), "C": Color("ffad55")}
-	return {"grade": letter, "progress": {"S": 1.0, "A": 0.8, "B": 0.55, "C": 0.3}[letter], "color": tone[letter], "note": next[letter]}
+	return {"grade": letter, "progress": prog, "color": GRADE_COLORS[letter], "note": next[letter]}
+
+func _rank_log_path() -> String:
+	if log_path == "":
+		return ""
+	if log_path == PLAY_LOG:
+		return RANK_LOG
+	return log_path.get_basename() + "_ranks.csv"
+
+func _log_rank_entry() -> void:
+	var path := _rank_log_path()
+	if path == "":
+		return
+	var r := rank()
+	var pct := roundi(clampf(float(r.get("progress", 0.0)), 0.0, 1.0) * 100.0)
+	var fresh := not FileAccess.file_exists(path)
+	var file := FileAccess.open(path, FileAccess.WRITE if fresh else FileAccess.READ_WRITE)
+	if file == null:
+		return
+	if fresh:
+		file.store_buffer(PackedByteArray([0xEF, 0xBB, 0xBF]))
+		file.store_csv_line(PackedStringArray(["시각", "난이도", "경과(초)", "등급", "퍼센트"]))
+		if log_path != "" and FileAccess.file_exists(log_path):
+			var today := Time.get_date_string_from_system()
+			var src := FileAccess.open(log_path, FileAccess.READ)
+			if src != null:
+				while not src.eof_reached():
+					var row := src.get_csv_line()
+					if row.size() > 9 and row[0].begins_with(today) and row[2] == "승리":
+						var mname := row[1]
+						var t := row[3].to_float()
+						var br: Dictionary = RankEvaluator.evaluate(true, t, row[9].to_int(), row[7].to_int(), row[8].to_int(), 0, boss.MAX_HP, 0, 0) if mname == "폭주" else _festival_rank_from_stats(t, row[9].to_int(), row[7].to_int(), 0)
+						file.store_csv_line(PackedStringArray([row[0], mname, "%.1f" % t, String(br["grade"]), str(roundi(clampf(float(br["progress"]), 0.0, 1.0) * 100.0))]))
+				src.close()
+	file.seek_end()
+	file.store_csv_line(PackedStringArray([
+		Time.get_datetime_string_from_system(false, true),
+		MODES[mode].name,
+		"%.1f" % session.get_elapsed_time(),
+		String(r.get("grade", "C")),
+		str(pct),
+	]))
+	file.close()
+
+func todays_rank_entries_for(mode_name: String) -> Array[Dictionary]:
+	var entries: Array[Dictionary] = []
+	var today := Time.get_date_string_from_system()
+	var rpath := _rank_log_path()
+	if rpath != "" and FileAccess.file_exists(rpath):
+		var file := FileAccess.open(rpath, FileAccess.READ)
+		if file != null:
+			while not file.eof_reached():
+				var row := file.get_csv_line()
+				if row.size() >= 5 and row[0].begins_with(today) and row[1] == mode_name:
+					entries.append({
+						"time": row[2].to_float(),
+						"grade": row[3],
+						"percent": clampi(row[4].to_int(), 0, 100),
+					})
+			file.close()
+	elif log_path != "" and FileAccess.file_exists(log_path):
+		var file := FileAccess.open(log_path, FileAccess.READ)
+		if file != null:
+			while not file.eof_reached():
+				var row := file.get_csv_line()
+				if row.size() > 9 and row[0].begins_with(today) and row[1] == mode_name and row[2] == "승리":
+					var t := row[3].to_float()
+					var p_cnt := row[7].to_int()
+					var f_cnt := row[8].to_int()
+					var h_cnt := row[9].to_int()
+					var r: Dictionary = RankEvaluator.evaluate(true, t, h_cnt, p_cnt, f_cnt, 0, boss.MAX_HP, 0, 0) if mode_name == "폭주" else _festival_rank_from_stats(t, h_cnt, p_cnt, 0)
+					entries.append({
+						"time": t,
+						"grade": String(r["grade"]),
+						"percent": roundi(clampf(float(r["progress"]), 0.0, 1.0) * 100.0),
+					})
+			file.close()
+	entries.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
+		var ga: int = GRADE_ORDER.get(a["grade"], 0)
+		var gb: int = GRADE_ORDER.get(b["grade"], 0)
+		if ga != gb:
+			return ga > gb
+		var pa: int = int(a["percent"])
+		var pb: int = int(b["percent"])
+		if pa != pb:
+			return pa > pb
+		return float(a["time"]) < float(b["time"])
+	)
+	return entries
 
 ## Today's winning times in this mode, fastest first, from the booth's own record.
 func todays_times() -> Array[float]:
+	return todays_times_for(MODES[mode].name)
+
+## Today's winning times for a specific mode name (e.g. "축제", "폭주"), fastest first.
+func todays_times_for(mode_name: String) -> Array[float]:
 	var times: Array[float] = []
 	if log_path == "" or not FileAccess.file_exists(log_path):
 		return times
@@ -1356,10 +1511,82 @@ func todays_times() -> Array[float]:
 	var today := Time.get_date_string_from_system()
 	while not file.eof_reached():
 		var row := file.get_csv_line()
-		if row.size() > 3 and row[0].begins_with(today) and row[1] == MODES[mode].name and row[2] == "승리":
+		if row.size() > 3 and row[0].begins_with(today) and row[1] == mode_name and row[2] == "승리":
 			times.append(row[3].to_float())
 	times.sort()
 	return times
+
+func refresh_rankings() -> void:
+	ranking = todays_times()
+	festival_ranking = todays_times_for("축제")
+	wild_ranking = todays_times_for("폭주")
+	festival_rank_entries = todays_rank_entries_for("축제")
+	wild_rank_entries = todays_rank_entries_for("폭주")
+
+## Clear today's winning records across all modes (resets 1~10 rankings, today's clears, and best time).
+func clear_todays_rankings() -> void:
+	var today := Time.get_date_string_from_system()
+	if log_path != "" and FileAccess.file_exists(log_path):
+		var kept: Array[PackedStringArray] = []
+		var rfile := FileAccess.open(log_path, FileAccess.READ)
+		if rfile != null:
+			var first := true
+			while not rfile.eof_reached():
+				var row := rfile.get_csv_line()
+				if row.is_empty() or (row.size() == 1 and row[0] == ""):
+					continue
+				if first:
+					first = false
+					if row[0].begins_with("\ufeff"):
+						row[0] = row[0].substr(1)
+					kept.append(row)
+					continue
+				if row.size() > 2 and row[0].begins_with(today) and row[2] == "승리":
+					continue
+				kept.append(row)
+			rfile.close()
+		var wfile := FileAccess.open(log_path, FileAccess.WRITE)
+		if wfile != null:
+			wfile.store_buffer(PackedByteArray([0xEF, 0xBB, 0xBF]))
+			if kept.is_empty():
+				wfile.store_csv_line(log_header())
+			else:
+				for row in kept:
+					wfile.store_csv_line(row)
+			wfile.close()
+		else:
+			push_warning("Could not reset %s (is it open in Excel?)" % log_path)
+	var rpath := _rank_log_path()
+	if rpath != "" and FileAccess.file_exists(rpath):
+		var rkept: Array[PackedStringArray] = []
+		var rr := FileAccess.open(rpath, FileAccess.READ)
+		if rr != null:
+			var first := true
+			while not rr.eof_reached():
+				var row := rr.get_csv_line()
+				if row.is_empty() or (row.size() == 1 and row[0] == ""):
+					continue
+				if first:
+					first = false
+					if row[0].begins_with("\ufeff"):
+						row[0] = row[0].substr(1)
+					rkept.append(row)
+					continue
+				if row[0].begins_with(today):
+					continue
+				rkept.append(row)
+			rr.close()
+		var rw := FileAccess.open(rpath, FileAccess.WRITE)
+		if rw != null:
+			rw.store_buffer(PackedByteArray([0xEF, 0xBB, 0xBF]))
+			if rkept.is_empty():
+				rw.store_csv_line(PackedStringArray(["시각", "난이도", "경과(초)", "등급", "퍼센트"]))
+			else:
+				for row in rkept:
+					rw.store_csv_line(row)
+			rw.close()
+	refresh_rankings()
+	hud.queue_redraw()
 
 func _log_round() -> void:
 	if log_path == "" or dev_used:
@@ -1561,7 +1788,7 @@ func _draw_rings(canvas: CanvasItem) -> void:
 		var col := Color(ring.color, 1.0-t)
 		var radius: float = lerpf(25, ring.max_r, t)
 		if ring.has("contact"):
-			BladeFX.contact(canvas,ring.contact,ring.normal,t,ring.has("accent"),ring.has("guard"))
+			BladeFX.contact(canvas,ring.contact,ring.normal,t,ring.has("accent"),ring.has("guard"),wild())
 		else:
 			for i in 10:
 				var dir := Vector2.from_angle(i*TAU/10.0 + t*0.34)

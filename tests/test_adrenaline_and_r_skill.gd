@@ -31,7 +31,7 @@ func run() -> void:
 	game.set_mode(2)
 
 	# 1. Verify InputMap R binding & constants
-	verify(not InputMap.has_action("heavy_skill"), "the slam has no button of its own")
+	verify(InputMap.has_action("heavy_skill"), "R key heavy_skill action is bound")
 	verify(PlayerController.SKILL_DAMAGE == 100, "R skill base damage is 100")
 	verify(is_equal_approx(PlayerController.ADRENALINE_BUFF_DURATION, 10.0), "Adrenaline buff lasts 10s")
 
@@ -51,7 +51,7 @@ func run() -> void:
 	# 3. Filling Adrenaline activates 10s buff: 1.5x attack damage (20 -> 30) and 2x attack speed (0.20 -> 0.10)
 	step(200) # finish filling near boss
 	verify(player.is_adrenaline_active(), "Adrenaline activates when full")
-	verify(player.slam_ready and player.can_start_heavy_skill(), "the next attack is the slam")
+	verify(player.can_start_heavy_skill() and not player.slam_ready, "Wild mode uses R key heavy slam separately from basic attack")
 	verify(player.adrenaline_buff_timer > 8.5 and player.adrenaline_buff_timer <= 10.0, "Adrenaline buff starts at 10s")
 	verify(player.get_attack_damage() == 30, "Adrenaline gives 1.5x basic attack damage (20 -> 30)")
 	verify(is_equal_approx(player.get_attack_cooldown(), 0.10), "Adrenaline doubles attack speed (0.20s -> 0.10s)")

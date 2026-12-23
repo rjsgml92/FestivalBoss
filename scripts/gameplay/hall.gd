@@ -66,6 +66,7 @@ const ROUTE := 4400.0
 const PAINTED := {"shade": Color("05070f"), "moon": Color("7f9be0"), "gloss": Color("9db8ff"), "frost": Color("c4f0e2"), "spill": Color("ffc4b4")}
 ## The two signs worth remembering: the button, then what it does.
 const GOLD_SIGN := ["우클릭", "금색을 받아치기"]
+const WILD_PARRY_SIGN := ["우클릭", "검은 빛을 받아치기"]
 const RED_SIGN := ["SPACE", "빨간 길 밖으로"]
 const RED := Color("ff2a50")
 const GOLD := Color("ffd35a")
@@ -763,11 +764,21 @@ func upper_layer(c: CanvasItem) -> void:
 	if flying:
 		var p := packet.snapped(Vector2(2, 2))
 		var back: Vector2 = (packet - game.player.get_body_center()).normalized() * (1.0 if not returning else -1.0)
+		var bf: bool = game.wild() and not returning
 		for i in 5:
 			var size := Vector2(18, 18) * (1.0 - i * 0.17)
-			c.draw_rect(Rect2((p + back * (20.0 + i * 18.0)).round() - size * 0.5, size), Color(GOLD, 0.65 - i * 0.12))
-		SignalFX.diamond(c, p, 27.0, INK, GOLD if not returning else MINT)
-		SignalFX.diamond(c, p, 12.0, INK, PALE)
+			if bf:
+				c.draw_rect(Rect2((p + back * (20.0 + i * 18.0)).round() - (size + Vector2(6, 6)) * 0.5, size + Vector2(6, 6)), Color(SignalFX.BF_INK, 0.80 - i * 0.14))
+				c.draw_rect(Rect2((p + back * (20.0 + i * 18.0)).round() - size * 0.4, size * 0.8), Color(SignalFX.BF_CORE, 0.78 - i * 0.14))
+			else:
+				c.draw_rect(Rect2((p + back * (20.0 + i * 18.0)).round() - size * 0.5, size), Color(GOLD, 0.65 - i * 0.12))
+		if bf:
+			SignalFX.diamond(c, p, 31.0, SignalFX.BF_INK, SignalFX.BF_INK)
+			SignalFX.diamond(c, p, 24.0, SignalFX.BF_DEEP, SignalFX.BF_EDGE)
+			SignalFX.diamond(c, p, 12.0, SignalFX.BF_DEEP, SignalFX.BF_CORE)
+		else:
+			SignalFX.diamond(c, p, 27.0, INK, GOLD if not returning else MINT)
+			SignalFX.diamond(c, p, 12.0, INK, PALE)
 
 func _draw_bug(c: CanvasItem) -> void:
 	var sheet: Texture2D = BUG_BIG if bug_big else BUG
@@ -823,7 +834,7 @@ func _hint() -> Array:
 	match mood:
 		Mood.GOLD, Mood.FLYING:
 			if not returning and eta() >= 1.2:
-				return GOLD_SIGN
+				return WILD_PARRY_SIGN if game.wild() else GOLD_SIGN
 		Mood.RED: return RED_SIGN
 		Mood.CHARGE: return RED_SIGN if not dashed and not red_done else []
 		Mood.STUCK: return [_keys("공격", "좌클릭"), "지금!"]
@@ -866,7 +877,8 @@ func screen(h: Node2D) -> void:
 		BladeFX.shard(h, p, Vector2.UP, 13, 7, PALE)
 	var hint := _hint()
 	if not hint.is_empty():
-		_chip(h, body + Vector2(0.0, -176.0), hint[0], hint[1], RED.lightened(0.35) if shocked > 0.0 or hint == RED_SIGN else GOLD if hint == GOLD_SIGN else MINT, 1.0)
+		var hint_col := RED.lightened(0.35) if shocked > 0.0 or hint == RED_SIGN else (PALE if hint == WILD_PARRY_SIGN else (GOLD if hint == GOLD_SIGN else MINT))
+		_chip(h, body + Vector2(0.0, -176.0), hint[0], hint[1], hint_col, 1.0)
 	var left := eta()
 	if left < 1.2:
 		# The same closing ring as in the fight: white, then gold means press.

@@ -1,9 +1,14 @@
 class_name Phase2Melee
 extends RefCounted
-## Geometry and timing model for the three Phase 2 melee patterns:
-## 1) combo_slash      (#5: parryable golden 3-hit combo with crisp gaps between slashes)
+## Geometry and timing model for the three Phase 2 melee patterns (친구 개편판 적용 중):
+## 1) combo_slash      (#5: circling 3-hit combo with crisp gaps between slashes)
 ## 2) shadow_step      (#6: gone, "!", out and a cut, three times over; the last one is huge)
-## 3) afterimage_rend  (#7: 2s player-tracking floor trajectory -> boss rockets like a projectile -> huge scar detonation)
+## 3) afterimage_rend  (#7: 2s player-tracking floor trajectory -> boss rockets like a projectile -> wide scar detonation)
+##
+## [기존 2페이즈 패턴 백업]
+## 이전 버전의 도약 강타(leap_slam, 십자 붉은 번개 3연파 + 착지 후 1.5초 경직),
+## 단발 랜덤 은신 배후 습격(shadow_step), 기존 3연속 베기(combo_slash) 전체 코드는
+## 로컬 백업 브랜치 `backup/pre-friend-merge` 에 원본 그대로 보존되어 있습니다.
 
 const LOW := RedShift.LOW
 const HIGH := RedShift.HIGH
@@ -431,6 +436,17 @@ func blade_tip(grip: Vector2) -> Vector2:
 ## The student can wait for the mark: nothing in the ambush moves after it.
 func marked() -> bool:
 	return kind == &"shadow_step" and stage == 0 and events_fired.has(StringName("mark%d" % cut))
+
+## Exact active-slash contact check for Wild Mode direct combo parrying.
+func can_parry_combo(player_pos: Vector2, margin: float = 16.0) -> bool:
+	if kind != &"combo_slash":
+		return false
+	if stage in [1, 3]:
+		return _in_arc(player_pos, origin, facing, radius + margin, COMBO_SLASH_HALF_ARC + 0.14)
+	if stage == 5 and age <= COMBO_BEAT_3_END:
+		var tip := origin + facing * COMBO_THRUST_LEN
+		return _point_seg_dist(player_pos, start, tip) <= COMBO_THRUST_HALF_W + margin
+	return false
 
 ## Seconds until the next golden blow reaches someone standing at foot. wait is what is left of
 ## the warning, now the seconds since it ended.

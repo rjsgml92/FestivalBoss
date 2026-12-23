@@ -7,8 +7,8 @@ const CUT := 0.33
 const WIDTH := 138.0
 const NOSE := 24.0
 const HALF_ARC := PI
-const LOW := Vector2(334, 340)
-const HIGH := Vector2(1586, 814)
+const LOW := Vector2(240, 300)
+const HIGH := Vector2(1680, 860)
 var start: Vector2
 var finish: Vector2
 var direction: Vector2
@@ -27,17 +27,34 @@ func _init(origin: Vector2, target: Vector2, reach: float) -> void:
 	var distance := clampf(start.distance_to(target) - 70.0, 390.0, 1100.0)
 	# Lock strictly onto the player's initial direction with ray-box clamping (no homing, no angle warp).
 	finish = _ray_to_box(origin, aim, distance, LOW, HIGH)
-	# Only if pinned flush against a wall facing outward, slide cleanly along the arena edge.
-	if finish.distance_to(start) < 250.0:
-		var clamped := (origin + aim * distance).clamp(LOW, HIGH)
-		if clamped.distance_to(start) >= 250.0:
-			finish = clamped
+	# Only redirect if pinned flush against a wall/corner facing outward (unable to advance toward the player).
+	# If the straight ray advances at least 90px toward the player, keep aiming directly at the player!
+	if finish.distance_to(start) < 90.0:
+		var best := finish
+		var best_score := -INF
+		for deg in [18.0, -18.0, 36.0, -36.0, 54.0, -54.0, 72.0, -72.0, 90.0, -90.0, 115.0, -115.0, 145.0, -145.0, 180.0]:
+			var cand_dir := aim.rotated(deg_to_rad(deg))
+			var cand := _ray_to_box(origin, cand_dir, maxf(distance, 390.0), LOW, HIGH)
+			var len := cand.distance_to(start)
+			if len >= 250.0:
+				var score := cand_dir.dot(aim)
+				if score > best_score:
+					best_score = score
+					best = cand
+		if best_score > -INF:
+			finish = best
 		else:
-			var side := aim.orthogonal()
-			var left := (origin + side * 390.0).clamp(LOW, HIGH)
-			var right := (origin - side * 390.0).clamp(LOW, HIGH)
-			finish = left if left.distance_to(start) > right.distance_to(start) else right
+			var clamped := (origin + aim * distance).clamp(LOW, HIGH)
+			if clamped.distance_to(start) >= 250.0:
+				finish = clamped
+			else:
+				var side := aim.orthogonal()
+				var left := (origin + side * 390.0).clamp(LOW, HIGH)
+				var right := (origin - side * 390.0).clamp(LOW, HIGH)
+				finish = left if left.distance_to(start) > right.distance_to(start) else right
 	direction = start.direction_to(finish)
+	if direction.is_zero_approx():
+		direction = aim
 	facing = finish.direction_to(target)
 	if facing.is_zero_approx():
 		facing = direction

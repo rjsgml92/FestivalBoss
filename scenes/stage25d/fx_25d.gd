@@ -414,8 +414,9 @@ func _on_attack_cue(cue: StringName) -> void:
 		&"boss_mic_impact":
 			kick(0.7)
 			screen_flash(0.12)
-			light(stage.to_3d(foot, 0.4), Color(1, 0.3, 0.5), 8.0, 7.0, 0.4)
-			burst(stage.to_3d(foot, 0.1), Color(1, 0.5, 0.7), true, Vector3.UP, 85.0)
+			var mc := Color(0.86, 0.08, 0.22) if boss.melee_only else GOLD
+			light(stage.to_3d(foot, 0.4), mc, 8.0, 7.0, 0.4)
+			burst(stage.to_3d(foot, 0.1), mc, true, Vector3.UP, 85.0)
 			for i in 4:
 				puff(stage.to_3d(foot + Vector2.from_angle(i * TAU / 4.0) * 90.0, 0.1), 0.5)
 		&"boss_data_land":
@@ -449,16 +450,18 @@ func _on_attack_cue(cue: StringName) -> void:
 					light(stage.to_3d(r.get_center(), 0.5), RED, 3.0, 2.4, 0.3)
 					break
 		&"boss_gold_launch":
-			light(at(boss.get_body_center(), foot.y), GOLD, 5.0, 4.0, 0.3)
-			burst(at(boss.get_body_center(), foot.y), GOLD, false)
+			var lc := WHITE if boss.melee_only else GOLD
+			light(at(boss.get_body_center(), foot.y), lc, 5.0, 4.0, 0.3)
+			burst(at(boss.get_body_center(), foot.y), lc, false)
 		&"boss_compile_shot":
 			kick(0.2)
-			light(at(boss.get_body_center(), foot.y), RED, 4.0, 3.5, 0.2)
+			light(at(boss.get_body_center(), foot.y), WHITE if boss.melee_only else GOLD, 4.0, 3.5, 0.2)
 		&"boss_reflect_arrival":
 			kick(0.8)
 			screen_flash(0.2)
-			burst(at(boss.get_body_center(), foot.y), GOLD, true)
-			light(at(boss.get_body_center(), foot.y), GOLD, 9.0, 5.0, 0.5)
+			var rc := WHITE if boss.melee_only else GOLD
+			burst(at(boss.get_body_center(), foot.y), rc, true)
+			light(at(boss.get_body_center(), foot.y), rc, 9.0, 5.0, 0.5)
 			boss_white = 1.0
 
 ## 교차 삭제: a star at the crossing, then lights and sparks strung along all four arms.
@@ -496,8 +499,9 @@ func _on_melee_impact(world_pos: Vector2, kind: StringName) -> void:
 		&"melee_parry":
 			kick(1.3)
 			screen_flash(0.28)
-			light(stage.to_3d(world_pos, 0.6), GOLD, 10.5, 6.5, 0.48)
-			burst(stage.to_3d(world_pos, 0.45), GOLD, true)
+			var pc := WHITE if boss.melee_only else GOLD
+			light(stage.to_3d(world_pos, 0.6), pc, 10.5, 6.5, 0.48)
+			burst(stage.to_3d(world_pos, 0.45), pc, true)
 			boss_white = 1.0
 		&"combo_slash", &"combo_thrust":
 			kick(0.75 if kind == &"combo_thrust" else 0.55)
@@ -595,8 +599,9 @@ func _on_parry(world_pos: Vector2) -> void:
 	var pos := at(world_pos, player.position.y)
 	screen_flash(0.22)
 	kick(0.45)
-	burst(pos, GOLD, true)
-	light(pos, GOLD, 9.0, 4.5, 0.4)
+	var pc := WHITE if boss.melee_only else GOLD
+	burst(pos, pc, true)
+	light(pos, pc, 9.0, 4.5, 0.4)
 	player_white = 1.0
 
 func _on_adrenaline_activated() -> void:
@@ -609,12 +614,13 @@ func _on_adrenaline_activated() -> void:
 
 func _on_heavy_slam_resolved(world_pos: Vector2, hit: bool, interrupted: bool) -> void:
 	var pos3: Vector3 = stage.to_3d(world_pos, 0.35)
+	var wild_crimson := Color(0.86, 0.08, 0.22)
 	if hit:
 		# Massive "쿠궁!!" earthquake screen shake & impact explosion!
 		kick(2.5 if interrupted else 2.25)
 		screen_flash(0.24 if interrupted else 0.18)
 		boss_white = 1.0
-		var col := GOLD if interrupted else MINT
+		var col := wild_crimson if boss.melee_only else (GOLD if interrupted else MINT)
 		light(pos3, col, 13.0, 9.0, 0.65)
 		burst(pos3, col, true, Vector3.UP, 160.0)
 		burst(pos3, WHITE, true, Vector3.UP, 120.0)
@@ -623,8 +629,9 @@ func _on_heavy_slam_resolved(world_pos: Vector2, hit: bool, interrupted: bool) -
 	else:
 		kick(1.35)
 		screen_flash(0.14)
-		light(pos3, CYAN, 7.5, 5.5, 0.35)
-		burst(pos3, CYAN, false, Vector3.UP, 120.0)
+		var miss_col := wild_crimson if boss.melee_only else CYAN
+		light(pos3, miss_col, 7.5, 5.5, 0.35)
+		burst(pos3, miss_col, false, Vector3.UP, 120.0)
 		for i in 4:
 			puff(stage.to_3d(world_pos + Vector2.from_angle(i * TAU / 4.0) * 105.0, 0.1), 0.7)
 

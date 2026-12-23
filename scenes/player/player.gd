@@ -47,12 +47,17 @@ const PARRY_COOLDOWN: float = 0.46
 ## The big swings (blade, roar, red packets) also accept a press this early.
 const HEAVY_PARRY_EARLY := 0.26
 const PARRY_RADIUS: float = 56.0
+## Generous parry tuning for Festival & Practice modes (Wild stays strict).
+const FESTIVAL_PARRY_WINDOW: float = 0.24
+const FESTIVAL_PARRY_COOLDOWN: float = 0.34
+const FESTIVAL_HEAVY_EARLY: float = 0.36
+const FESTIVAL_PARRY_RADIUS: float = 74.0
 const PARRY_GRACE_DURATION: float = 0.05
 const PARRY_INVULN_DURATION: float = 0.35
 const PARRY_MOVE_SPEED := MOVE_SPEED * 0.45
 
 # Adrenaline (the wild mode only): fills beside the teacher, and goes off by itself when full.
-# The first attack after that is the heavy slam. A hit costs all of it.
+# In wild mode R heavy slam has a 20s cooldown; adrenaline gives 1.5x damage + 2x speed for 10s.
 const CLOSE_ZONE := 330.0
 const ADRENALINE_MAX: float = 100.0
 const ADRENALINE_BUFF_DURATION: float = 10.0
@@ -62,7 +67,8 @@ const ADRENALINE_NEAR_DIST: float = 160.0
 const ADRENALINE_FAR_DIST: float = 680.0
 const ADRENALINE_MAX_RATE: float = 26.0
 
-# Heavy slam, once per adrenaline: 100 base damage, interrupts active boss trajectory for 1.3s stun!
+# Heavy slam (R key in wild mode, 20s cooldown): 100 base damage, interrupts active boss trajectory for 1.3s stun!
+const SKILL_COOLDOWN: float = 20.0
 const SKILL_DAMAGE: int = 100
 const SKILL_WINDUP: float = 0.16
 const SKILL_RECOVERY: float = 0.24
@@ -151,11 +157,14 @@ var steady_grace := false
 var slash_timer: float = 0.0
 var slash_dir: Vector2 = Vector2.UP
 var has_adrenaline := false
+var wild_mode := false
+var festival_parry := false
 var adrenaline: float = 0.0
 var adrenaline_filling := false
 var adrenaline_buff_timer: float = 0.0
-## The next attack is the slam.
+## The next attack is the slam (non-wild); wild mode uses R key with SKILL_COOLDOWN.
 var slam_ready := false
+var skill_cooldown_timer: float = 0.0
 var skill_elapsed: float = 0.0
 var skill_impacted: bool = false
 var skill_dir: Vector2 = Vector2.UP
@@ -206,6 +215,7 @@ func reset_for_round(spawn_pos: Vector2) -> void:
 	adrenaline = 0.0
 	adrenaline_buff_timer = 0.0
 	slam_ready = false
+	skill_cooldown_timer = 0.0
 	skill_elapsed = 0.0
 	skill_impacted = false
 	skill_impact_fx_timer = 0.0
@@ -234,7 +244,7 @@ func _physics_process(delta: float) -> void:
 		return
 	if hold_ticks > 0:
 		hold_ticks -= 1
-		for action: StringName in [&"dodge", &"parry", &"attack"]:
+		for action: StringName in [&"dodge", &"parry", &"attack", &"heavy_skill"]:
 			if Input.is_action_just_pressed(action):
 				held_presses[action] = true
 		queue_redraw()
@@ -252,6 +262,7 @@ func _step(delta: float) -> void:
 	parry_grace_timer = maxf(0.0, parry_grace_timer - delta)
 	since_parry += delta
 	parry_invuln_timer = maxf(0.0, parry_invuln_timer - delta)
+	skill_cooldown_timer = maxf(0.0, skill_cooldown_timer - delta)
 	skill_impact_fx_timer = maxf(0.0, skill_impact_fx_timer - delta)
 	hurt_flash_timer = maxf(0.0, hurt_flash_timer - delta)
 	parry_flash_timer = maxf(0.0, parry_flash_timer - delta)
@@ -386,7 +397,8 @@ func _update_control(delta: float) -> void:
 	# Defensive input takes precedence while holding the attack button.
 	if state == State.ATTACK and (
 			(_pressed(&"dodge") and dash_cooldown_timer <= 0.0)
-			or (_pressed(&"parry") and can_start_parry())):
+			or (_pressed(&"parry") and can_start_parry())
+			or (wild_mode and _pressed(&"heavy_skill") and can_start_heavy_skill())):
 		slash_timer = 0.0
 		state = State.MOVE
 	if move_input != Vector2.ZERO and state == State.MOVE:
@@ -402,9 +414,11 @@ func _update_control(delta: float) -> void:
 				_start_dash(move_input)
 			elif _pressed(&"parry") and can_start_parry():
 				_start_parry()
+			elif wild_mode and _pressed(&"heavy_skill") and can_start_heavy_skill():
+				_start_heavy_skill()
 			elif not wait_for_release and attack_cooldown_timer <= 0.0 and (
 					_pressed(&"attack") or Input.is_action_pressed("attack")):
-				if can_start_heavy_skill():
+				if not wild_mode and can_start_heavy_skill():
 					_start_heavy_skill()
 				else:
 					_start_attack()
@@ -428,7 +442,7 @@ func _update_control(delta: float) -> void:
 			velocity = Vector2.ZERO
 			if not skill_impacted and skill_elapsed >= SKILL_WINDUP:
 				skill_impacted = true
-				skill_impact_pos = (global_position + skill_dir * SKILL_OFFSET).clamp(ARENA_MIN, ARENA_MAX)
+				skill_impact_pos = (global_position + skill_dir * SKILL_OFFSET).clamp(area_min, area_max)
 				skill_impact_fx_timer = 0.36
 				var action_id := next_attack_action_id
 				next_attack_action_id += 1
@@ -487,7 +501,10 @@ func _start_heavy_skill() -> void:
 	velocity = Vector2.ZERO
 	skill_elapsed = 0.0
 	skill_impacted = false
-	slam_ready = false
+	if wild_mode:
+		skill_cooldown_timer = SKILL_COOLDOWN
+	else:
+		slam_ready = false
 	var to_mouse: Vector2 = read_cursor.call() - get_body_center()
 	skill_dir = to_mouse.normalized() if to_mouse.length_squared() > 16.0 else facing
 	facing = skill_dir
@@ -497,9 +514,9 @@ func _start_parry() -> void:
 	slash_timer = 0.0
 	state = State.PARRY
 	velocity = Vector2.ZERO
-	state_timer = PARRY_WINDOW_DURATION
+	state_timer = get_parry_window()
 	since_parry = 0.0
-	parry_cooldown_timer = PARRY_COOLDOWN
+	parry_cooldown_timer = get_parry_cooldown()
 	var to_mouse: Vector2 = read_cursor.call() - get_body_center()
 	if to_mouse.length_squared() > 16.0:
 		facing = to_mouse.normalized()
@@ -523,7 +540,10 @@ func trigger_test_heavy_skill(aim_direction: Vector2) -> void:
 	velocity = Vector2.ZERO
 	skill_elapsed = 0.0
 	skill_impacted = false
-	slam_ready = false
+	if wild_mode:
+		skill_cooldown_timer = SKILL_COOLDOWN
+	else:
+		slam_ready = false
 	skill_dir = dir
 	facing = dir
 	heavy_skill_started.emit()
@@ -548,7 +568,14 @@ func can_start_parry() -> bool:
 	return controls_enabled and state in [State.MOVE, State.ATTACK] and parry_cooldown_timer <= 0.0
 
 func can_start_heavy_skill() -> bool:
+	if wild_mode:
+		return controls_enabled and state in [State.MOVE, State.ATTACK] and skill_cooldown_timer <= 0.0
 	return controls_enabled and state in [State.MOVE, State.ATTACK] and slam_ready
+
+func get_skill_ready_ratio() -> float:
+	if wild_mode:
+		return clampf(1.0 - (skill_cooldown_timer / SKILL_COOLDOWN), 0.0, 1.0)
+	return 1.0 if slam_ready else 0.0
 
 func is_adrenaline_active() -> bool:
 	return adrenaline_buff_timer > 0.0
@@ -590,7 +617,7 @@ func _update_adrenaline(delta: float) -> void:
 	adrenaline = minf(ADRENALINE_MAX, adrenaline + rate * delta)
 	if adrenaline >= ADRENALINE_MAX:
 		adrenaline_buff_timer = ADRENALINE_BUFF_DURATION
-		slam_ready = true
+		slam_ready = not wild_mode
 		adrenaline_activated.emit()
 
 func attack_pace() -> float:
@@ -606,11 +633,22 @@ func _lose_adrenaline() -> void:
 	slam_ready = false
 	adrenaline_reset.emit()
 
+func get_parry_window() -> float:
+	return FESTIVAL_PARRY_WINDOW if festival_parry else PARRY_WINDOW_DURATION
+
+func get_parry_cooldown() -> float:
+	return FESTIVAL_PARRY_COOLDOWN if festival_parry else PARRY_COOLDOWN
+
+func get_heavy_parry_early() -> float:
+	return FESTIVAL_HEAVY_EARLY if festival_parry else HEAVY_PARRY_EARLY
+
 func is_parrying() -> bool:
 	return (state == State.PARRY and state_timer > 0.0) or parry_grace_timer > 0.0
 
 func can_block_heavy() -> bool:
-	return is_parrying() or (since_parry <= HEAVY_PARRY_EARLY and state in [State.MOVE, State.ATTACK])
+	if wild_mode:
+		return is_parrying()
+	return is_parrying() or (since_parry <= get_heavy_parry_early() and state in [State.MOVE, State.ATTACK])
 
 func on_parry_success() -> void:
 	since_parry = 99.0
@@ -630,13 +668,13 @@ func get_hurtbox_radius() -> float:
 	return HURTBOX_RADIUS
 
 func get_parry_radius() -> float:
-	return PARRY_RADIUS
+	return FESTIVAL_PARRY_RADIUS if festival_parry else PARRY_RADIUS
 
 func get_dash_ready_ratio() -> float:
 	return clampf(1.0 - (dash_cooldown_timer / DASH_COOLDOWN), 0.0, 1.0)
 
 func get_parry_ready_ratio() -> float:
-	return clampf(1.0 - (parry_cooldown_timer / PARRY_COOLDOWN), 0.0, 1.0)
+	return clampf(1.0 - (parry_cooldown_timer / get_parry_cooldown()), 0.0, 1.0)
 
 func apply_knockback(impulse: Vector2) -> void:
 	if state == State.DEFEATED or is_invulnerable() or is_parry_protected():
@@ -806,14 +844,16 @@ func _draw() -> void:
 	var source := Rect2(frame*48, row*48, 48,48)
 	if not afterimages.is_empty():
 		var tail: Vector2 = afterimages[0].pos - global_position
-		BladeFX.jet(self,Vector2(0,-44),dash_dir,tail.length(),false)
+		BladeFX.jet(self,Vector2(0,-44),dash_dir,tail.length(),false,false,wild_mode)
 	draw_set_transform(Vector2.ZERO, 0, Vector2(1.5 if flat else 1.0,0.44))
-	draw_circle(Vector2.ZERO, 46, Color("0c1539a8"))
+	draw_circle(Vector2.ZERO, 46, Color("14040a" if wild_mode else "0c1539", 0.66))
 	draw_set_transform(Vector2.ZERO, 0, Vector2(1,0.44))
-	draw_arc(Vector2.ZERO, 42, 0, TAU, 28, Color("ff8f3a" if is_adrenaline_active() else "48fce4", 0.45 if beat >= 0 else 1.0), 6 if is_adrenaline_active() else 5)
+	var foot_col := Color("d91a3c" if not is_adrenaline_active() else "ff2e4d") if wild_mode else Color("ff8f3a" if is_adrenaline_active() else "48fce4")
+	draw_arc(Vector2.ZERO, 42, 0, TAU, 28, Color(foot_col, 0.45 if beat >= 0 else 1.0), 6 if is_adrenaline_active() else 5)
 	if is_adrenaline_active():
 		var pulse := 0.5 + 0.5 * sin(anim_time * 18.0)
-		draw_arc(Vector2.ZERO, 54.0 + pulse * 10.0, 0, TAU, 28, Color(1.0, 0.58, 0.16, 0.72), 4)
+		var adr_ring := Color(0.88, 0.08, 0.22, 0.82) if wild_mode else Color(1.0, 0.58, 0.16, 0.72)
+		draw_arc(Vector2.ZERO, 54.0 + pulse * 10.0, 0, TAU, 28, adr_ring, 4)
 	draw_set_transform(Vector2.ZERO)
 	if state == State.SKILL and skill_elapsed < SKILL_WINDUP:
 		lift = maxf(lift, 48.0 * sin(PI * clampf(skill_elapsed / SKILL_WINDUP, 0.0, 1.0)))
@@ -829,18 +869,33 @@ func _draw() -> void:
 		var u := 1.0 - (skill_impact_fx_timer / 0.36)
 		var power := 1.0 - u
 		var rel := skill_impact_pos - global_position
-		draw_circle(rel, SKILL_RADIUS * (0.35 + 0.65 * u), Color(0.35, 0.96, 1.0, 0.24 * power))
-		draw_arc(rel, SKILL_RADIUS * (0.25 + 0.85 * u), 0, TAU, 40, Color(1.0, 0.96, 0.82, power), 14.0 * power)
-		draw_arc(rel, SKILL_RADIUS * (0.15 + 0.70 * u), 0, TAU, 36, Color(1.0, 0.72, 0.24, power), 8.0 * power)
-		for k in 10:
-			var ang := k * TAU / 10.0 + 0.15
-			var ray := Vector2.from_angle(ang)
-			BladeFX.shard(self, rel + ray * SKILL_RADIUS * (0.3 + 0.6 * u), ray, 68.0 * power, 10.0 * power, Color(1.0, 0.95, 0.75, power))
-		# Vertical slam blade pillar crashing down from overhead
-		if u < 0.55:
-			var bp := 1.0 - u / 0.55
-			BladeFX.shard(self, rel + Vector2(0, -110.0 * bp), Vector2.UP, 145.0 * bp, 24.0 * bp, Color(0.45, 0.98, 1.0, bp))
-			BladeFX.shard(self, rel + Vector2(0, -110.0 * bp), Vector2.UP, 130.0 * bp, 11.0 * bp, Color(1.0, 1.0, 1.0, bp))
+		if wild_mode:
+			draw_circle(rel, SKILL_RADIUS * (0.35 + 0.65 * u), Color(0.32, 0.02, 0.08, 0.42 * power))
+			draw_arc(rel, SKILL_RADIUS * (0.25 + 0.85 * u), 0, TAU, 36, Color(0.14, 0.01, 0.04, power), 18.0 * power)
+			draw_arc(rel, SKILL_RADIUS * (0.25 + 0.85 * u), 0, TAU, 36, Color(0.92, 0.12, 0.28, power), 10.0 * power)
+			draw_arc(rel, SKILL_RADIUS * (0.15 + 0.70 * u), 0, TAU, 32, Color(1.0, 0.82, 0.86, power), 5.0 * power)
+			for k in 10:
+				var ang := k * TAU / 10.0 + 0.15
+				var ray := Vector2.from_angle(ang)
+				BladeFX.shard(self, rel + ray * SKILL_RADIUS * (0.3 + 0.6 * u), ray, 72.0 * power, 11.0 * power, Color(0.18, 0.01, 0.05, power))
+				BladeFX.shard(self, rel + ray * SKILL_RADIUS * (0.3 + 0.6 * u), ray, 58.0 * power, 6.0 * power, Color(0.95, 0.16, 0.32, power))
+			if u < 0.55:
+				var bp := 1.0 - u / 0.55
+				BladeFX.shard(self, rel + Vector2(0, -110.0 * bp), Vector2.UP, 155.0 * bp, 28.0 * bp, Color(0.18, 0.01, 0.05, bp))
+				BladeFX.shard(self, rel + Vector2(0, -110.0 * bp), Vector2.UP, 145.0 * bp, 18.0 * bp, Color(0.86, 0.09, 0.24, bp))
+				BladeFX.shard(self, rel + Vector2(0, -110.0 * bp), Vector2.UP, 128.0 * bp, 7.0 * bp, Color(1.0, 0.85, 0.88, bp))
+		else:
+			draw_circle(rel, SKILL_RADIUS * (0.35 + 0.65 * u), Color(0.35, 0.96, 1.0, 0.24 * power))
+			draw_arc(rel, SKILL_RADIUS * (0.25 + 0.85 * u), 0, TAU, 40, Color(1.0, 0.96, 0.82, power), 14.0 * power)
+			draw_arc(rel, SKILL_RADIUS * (0.15 + 0.70 * u), 0, TAU, 36, Color(1.0, 0.72, 0.24, power), 8.0 * power)
+			for k in 10:
+				var ang := k * TAU / 10.0 + 0.15
+				var ray := Vector2.from_angle(ang)
+				BladeFX.shard(self, rel + ray * SKILL_RADIUS * (0.3 + 0.6 * u), ray, 68.0 * power, 10.0 * power, Color(1.0, 0.95, 0.75, power))
+			if u < 0.55:
+				var bp := 1.0 - u / 0.55
+				BladeFX.shard(self, rel + Vector2(0, -110.0 * bp), Vector2.UP, 145.0 * bp, 24.0 * bp, Color(0.45, 0.98, 1.0, bp))
+				BladeFX.shard(self, rel + Vector2(0, -110.0 * bp), Vector2.UP, 130.0 * bp, 11.0 * bp, Color(1.0, 1.0, 1.0, bp))
 	var overhead := slash_timer>0 and slash_dir.y < -0.62
 	if overhead:
 		BladeFX.draw_student(self,flip)

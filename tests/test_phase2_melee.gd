@@ -55,7 +55,7 @@ func run() -> void:
 	step(2)
 	verify(player.hp == 100, "golden combo parry prevents player damage")
 	verify(boss.state == BossController.State.STUNNED, "golden combo parry stuns boss")
-	verify(boss.hp == hp_before_parry - boss.dealt(boss.HEAVY_PARRY_DAMAGE), "golden combo parry deals counter damage")
+	verify(boss.hp == hp_before_parry - boss.dealt(boss.REFLECT_DAMAGE), "wild combo parry deals reflect counter damage")
 
 	# Edge & point-blank combo_slash parry checks (uses full player.get_parry_radius() + no blind spot behind lunge!)
 	enter_p2()
@@ -110,6 +110,8 @@ func run() -> void:
 	step(56) # Beat 3 thrust strikes at 1.60s -> hits at long range (-25)
 	verify(player.hp == 50, "combo beat 3 long thrust hits (-25)")
 
+	# Festival mode: late parry, golden floor timing sign, and attack held after early parry.
+	game.set_mode(1)
 	# A press just after the blow has landed still turns it back.
 	enter_p2()
 	boss.global_position = Vector2(960, 420)
@@ -148,7 +150,6 @@ func run() -> void:
 	verify(absf(angle_difference(boss.melee.blade_angle(), PI * 0.5)) < 0.5 and boss.global_position.distance_to(boss.melee.finish) < 1.0, "blade, step and blow meet")
 
 	# The festival: five attacks, none of them from the night lab; an early mark.
-	game.set_mode(1)
 	enter_p2()
 	var seen: Array[StringName] = []
 	for _k in 6:
@@ -282,7 +283,7 @@ func run() -> void:
 	boss._activate_current_pattern()
 	player.trigger_test_parry()
 	step(8)
-	verify(player.hp == 100 and game.hits == hits_before_rush_parry and boss.state == BossController.State.STUNNED and boss.hp == hp_before_rush_parry - boss.dealt(boss.HEAVY_PARRY_DAMAGE), "red_shift golden dash can be parried with zero damage/hits")
+	verify(player.hp == 100 and game.hits == hits_before_rush_parry and boss.state == BossController.State.STUNNED and boss.hp == hp_before_rush_parry - boss.dealt(boss.REFLECT_DAMAGE), "red_shift dash can be parried with zero damage/hits")
 	boss.damage_player_requested.emit(30, 99111, &"red_shift")
 	verify(player.is_parry_protected() and player.hp == 100 and game.hits == hits_before_rush_parry, "successful parry grants full post-parry invulnerability against boss damage")
 
@@ -314,7 +315,7 @@ func run() -> void:
 	boss._activate_current_pattern()
 	player.trigger_test_parry()
 	step(8)
-	verify(player.hp == 100 and boss.state == BossController.State.STUNNED and boss.hp == hp_before_rend_parry - boss.dealt(boss.HEAVY_PARRY_DAMAGE), "afterimage_rend golden rocket dash can be parried to cancel blast & stun boss")
+	verify(player.hp == 100 and boss.state == BossController.State.STUNNED and boss.hp == hp_before_rend_parry - boss.dealt(boss.REFLECT_DAMAGE), "afterimage_rend rocket dash can be parried to cancel blast & stun boss")
 
 	# 7. Reset clears melee state cleanly
 	game.reset_round()

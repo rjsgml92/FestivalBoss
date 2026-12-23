@@ -222,11 +222,7 @@ static func _environment(root: Node3D, refs: Dictionary) -> void:
 	env.set_glow_level(2, 1.0)
 	env.set_glow_level(3, 0.6)
 	env.set_glow_level(4, 0.3)
-	env.volumetric_fog_enabled = true
-	env.volumetric_fog_density = 0.006
-	env.volumetric_fog_albedo = Color("5d6a96")
-	env.volumetric_fog_anisotropy = 0.5
-	env.volumetric_fog_length = 40.0
+	env.volumetric_fog_enabled = false
 	env.adjustment_enabled = true
 	env.adjustment_contrast = 1.1
 	env.adjustment_saturation = 1.15
@@ -239,7 +235,8 @@ static func _environment(root: Node3D, refs: Dictionary) -> void:
 	moon.light_color = MOON
 	moon.light_energy = 2.4
 	moon.shadow_enabled = true
-	moon.light_volumetric_fog_energy = MOON_HAZE
+	moon.directional_shadow_mode = DirectionalLight3D.SHADOW_ORTHOGONAL
+	moon.directional_shadow_fade_start = 1.0
 	moon.directional_shadow_max_distance = 40.0
 	root.add_child(moon)
 	moon.look_at_from_position(Vector3.ZERO, SHEAR * Vector3(0.22, -0.62, 0.75), Vector3.UP)
@@ -432,7 +429,7 @@ static func _door(root: Node3D, wall_x: float) -> void:
 
 static func _dust(root: Node3D) -> void:
 	var p := GPUParticles3D.new()
-	p.amount = 220
+	p.amount = 80
 	p.lifetime = 9.0
 	p.preprocess = 9.0
 	p.visibility_aabb = AABB(Vector3(-15, -6, -12), Vector3(30, 14, 24))

@@ -147,7 +147,7 @@ func step(delta: float, boss: BossController) -> void:
 				al = 1.0
 			&"code_transmission":
 				r = 2 if not live or age < 0.35 else 0
-				tone = GOLD if boss.exam == null else RED
+				tone = (Color("f0f4ff") if boss.melee_only else GOLD) if boss.exam == null else RED
 				magic = 1.0 if r == 2 else 0.0
 				seal_spot = spot(hand(2, 1.0)) + aim * 12.0
 			&"mic_shockwave":
