@@ -24,6 +24,10 @@ const PATTERNS := {
 	&"mic_shockwave": ["마이크 음파", "멀어지거나 우클릭 패링"],
 	&"matrix_cross": ["교차 삭제", "대각선으로 탈출"],
 	&"data_drop": ["데이터 낙하", "원 밖으로 이동"],
+	&"exam_bolt": ExamFX.NAMES[&"bolt"],
+	&"exam_lanes": ExamFX.NAMES[&"lanes"],
+	&"exam_beam": ExamFX.NAMES[&"beam"],
+	&"exam_chain": ExamFX.NAMES[&"chain"],
 }
 var menu: BoothMenu
 var game: Node
@@ -121,8 +125,10 @@ func _draw_screen() -> void:
 	else:
 		if game.intro_left <= 0.0 and boss.state != BossController.State.TRANSITION:
 			game.rage.screen(self)
+		if boss.exam != null:
+			ExamFX.bolts(self,boss.exam,_screen)
 		if game.storm_age >= 0.0:
-			Storm.screen(self,game.storm_age)
+			Storm.screen(self,game.storm_age,boss.position,_screen)
 			game.Cinematic.say(self,game.storm_age,Storm.LINE[0],Storm.LINE[1],Story.BARKS[&"last_stand"],800.0)
 		_combat()
 		if game.burst_left > 0:
@@ -211,7 +217,7 @@ func _combat() -> void:
 	_txt(137,50,boss.BOSS_DISPLAY_NAME,36,PALE)
 	var awake := boss.phase == 2 and _refill() > 0.0
 	_box(426,16,126,46,RUBY if awake else Color("52213c"))
-	_txt(489,46,(("최종 %d/%d" % [clampi(boss.last_stand,1,boss.LAST_STAND.size()),boss.LAST_STAND.size()] if boss.armored else "최종 문제") if boss.last_stand >= 0 else "OVERRIDE") if awake else "실기 시험",24,PALE,true)
+	_txt(489,46,("최종 문제" if boss.last_stand >= 0 else "OVERRIDE") if awake else "실기 시험",24,PALE,true)
 	var bar := boss_bar()
 	_box(574,19,808,40,Color("a4a9bd"))
 	_box(579,24,798,30,Color("242439"))
@@ -221,8 +227,8 @@ func _combat() -> void:
 	if boss.phase == 2 and _refill() < 1.0 and _refill() > 0.0:
 		# The new bar charging up: a white edge running ahead of the fill.
 		_box(579+roundf(bar*798)-10,24,10,30,PALE)
-	if boss.armored:
-		# Held: a gold frame says the bar will not empty yet.
+	if boss.armored and boss.last_stand != boss.ASKING:
+		# Held: a gold frame says hits no longer count, only the key does.
 		draw_rect(Rect2(574,19,808,40),GOLD,false,6)
 	for i in range(1,10):
 		_box(579+roundf(i*79.8),24,4,30,NIGHT)
@@ -367,7 +373,7 @@ func _instruction() -> void:
 		hint = "마지막 오류 해결!"
 	elif boss.state == BossController.State.FIX:
 		title = "수정 키"
-		hint = "FIX든 공격이든 마지막 한 방!" if boss.last_stand >= 0 and boss.hp <= boss.LAST_STAND_HP else "FIX를 밟아 최대 %d 피해!" % boss.dealt(boss.FIX_DAMAGE)
+		hint = "하얀 FIX를 밟아 끝내라!" if boss.final_fix() else "FIX를 밟아 최대 %d 피해!" % boss.dealt(boss.FIX_DAMAGE)
 	elif boss.state == BossController.State.TRANSITION:
 		# No spoiler while the teacher lies there: it looks like the end until the light gathers.
 		var rising := boss.domain_beat() >= 2.76
@@ -375,16 +381,21 @@ func _instruction() -> void:
 		hint = "잠시 후 공격 재개" if rising else ""
 	elif boss.armored and boss.current_pattern == null:
 		title = "최종 문제"
-		hint = "다섯 번 버티면 끝낼 기회"
+		hint = "피하면서 체력을 전부 깎아라!"
 		color = GOLD
 	elif boss.state in [BossController.State.RECOVER,BossController.State.STUNNED]:
 		title = "반격 기회"
 		hint = "가까이서 좌클릭 유지"
 	elif boss.current_pattern != null:
 		var id := boss.current_pattern.pattern_id
-		title = pattern_name(id)
+		if boss.exam != null:
+			var now := boss.exam.acting()
+			id = LastExam.SOURCES[now.kind] if not now.is_empty() else &""
+		title = pattern_name(id) if id != &"" else "지금이다!"
 		hint = PATTERNS.get(id, ["",boss.current_pattern.counterplay_hint])[1]
-		color = GOLD if boss.PARRYABLE.has(id) else ROSE
+		if id == &"":
+			hint = "붙어서 계속 때리기"
+		color = MINT if id == &"" else (GOLD if boss.PARRYABLE.has(id) else ROSE)
 		if id == &"red_shift" and boss.rush:
 			hint = "옆으로 대시 또는 우클릭" if boss.rush.age < RedShift.RUN else "부채꼴 밖 또는 우클릭"
 		elif boss.phase == 2 and id == &"glasses_beam":
@@ -465,7 +476,9 @@ func _ending() -> void:
 	var pop := 1.0 + 0.7*(1.0-smoothstep(0.0,0.10,age))
 	var tone := RUBY if win else Color("6f86c9")
 	var msg := "합격!" if win else "재시험"
-	draw_set_transform(Vector2(960,500),-0.12,Vector2(pop,pop))
+	# Below the two of them, never over their faces.
+	var y := clampf(maxf(_screen(player.position).y,_screen(boss.position).y)+215.0,500.0,800.0) if win else 500.0
+	draw_set_transform(Vector2(960,y),-0.12,Vector2(pop,pop))
 	_box(-300,-140,600,280,Color(PALE,0.95))
 	draw_rect(Rect2(-284,-124,568,248),tone,false,12)
 	draw_rect(Rect2(-262,-102,524,204),tone,false,4)

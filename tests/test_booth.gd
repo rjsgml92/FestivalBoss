@@ -250,7 +250,7 @@ func test_reflection() -> void:
 			game._physics_process(DT)
 		boss.force_pattern_for_test(&"code_transmission")
 		if mode == 3:
-			boss.last_stand = boss.LAST_STAND.size() # the last question is already answered
+			boss.last_stand = boss.ANSWERED # the last question is already answered
 			check(boss.apply_damage(boss.hp - 40, 33) and boss.hp == 40, "set up last hit after transition")
 		var before := boss.hp
 		boss._activate_current_pattern()

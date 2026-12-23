@@ -14,6 +14,10 @@ const RED := Color("ff2146")
 const HOT := Color("ff9a5c")
 const GOLD := Color("ffd84f")
 const EDGE := Color("731c4d")
+## Which gesture goes with each strike of the last question.
+const EXAM_ACTS := {&"bolt": &"data_drop", &"lanes": &"matrix_cross", &"beam": &"glasses_beam", &"chain": &"code_transmission"}
+## The two pupils in the sheet.
+const PUPILS: Array[Vector2] = [Vector2(25, 24.5), Vector2(37, 24.5)]
 ## Where the hand is in each arm cel; the right hand mirrors it.
 const HAND: Array[Vector2] = [Vector2(15, 43), Vector2(8, 43), Vector2(8, 33), Vector2(7, 18)]
 
@@ -74,11 +78,21 @@ func step(delta: float, boss: BossController) -> void:
 		var t := boss.get_state_progress()
 		var age := boss.state_duration - boss.state_timer
 		tone = RED
-		match boss.current_pattern.pattern_id:
+		var id := boss.current_pattern.pattern_id
+		var aim := boss.code_aim_dir
+		if boss.exam != null:
+			var now := boss.exam.acting()
+			id = &"" if now.is_empty() else EXAM_ACTS[now.kind]
+			live = not now.is_empty() and now.struck
+			t = 0.0 if now.is_empty() else boss.exam.ready(now)
+			age = 0.0
+			if id == &"code_transmission":
+				aim = now.ways[0]
+		match id:
 			&"glasses_beam":
-				# The arm of the original drawing, and lenses heating up until they fire.
+				# The arm of the original drawing, and the eyes heating up until they fire.
 				r = 2
-				eyes = 3
+				eyes = 1
 				hot = 2.0 if live else t * 2.7
 			&"data_drop":
 				l = 3
@@ -95,9 +109,9 @@ func step(delta: float, boss: BossController) -> void:
 				al = 1.0
 			&"code_transmission":
 				r = 2 if not live or age < 0.35 else 0
-				tone = GOLD
+				tone = GOLD if boss.exam == null else RED
 				magic = 1.0 if r == 2 else 0.0
-				seal_spot = spot(hand(2, 1.0)) + boss.code_aim_dir * 12.0
+				seal_spot = spot(hand(2, 1.0)) + aim * 12.0
 			&"mic_shockwave":
 				mic = true
 				r = 2
@@ -172,6 +186,14 @@ func draw(c: CanvasItem, tint: Color, rattle: float) -> void:
 
 func _part(c: CanvasItem, cel: int, row: int, rows: int, shift: Vector2, tint: Color) -> void:
 	c.draw_texture_rect_region(SHEET, Rect2(shift + Vector2(-96, (row - 60) * PX), Vector2(192, rows * PX)), Rect2(cel * 64, row, 64, rows), tint)
+
+## Two small burning points where the pupils are, over the beam: the glasses stay glasses.
+static func eyes_burning(c: CanvasItem, foot: Vector2, power: float) -> void:
+	for p in PUPILS:
+		var at := foot + spot(p)
+		c.draw_circle(at, 4.0 + 9.0 * power, Color(RED, 0.30 * power))
+		c.draw_rect(Rect2(at - Vector2(3, 4.5), Vector2(6, 9)), Color(RED, power))
+		c.draw_rect(Rect2(at - Vector2(1.5, 1.5), Vector2(3, 3)), Color(1, 0.95, 0.85, power))
 
 ## A little red energy licking up around a hand, eight drawings a second like the sprites.
 static func aura(c: CanvasItem, at: Vector2, power: float, color: Color, time: float) -> void:

@@ -3,13 +3,13 @@ extends RefCounted
 ## The last blow, on the arena's ending clock: everything stops, the student lands the final
 ## cut by hand, the AI room shatters back into the quiet lab, the teacher speaks, the stamp.
 const ASK := 0.5          # the clock waits here for the final press
-const ASK_LIMIT := 3.0    # and goes on alone after this long
+const ASK_LIMIT := 1.2    # and goes on alone after this long
 const DASH := 0.10
 const SHATTER := 1.55
 const HOME := 3.3         # the night lab is back
 const RISE := 3.9         # the teacher gets up
 const STAMP := 9.4
-const END := 10.3
+const END := 11.4         # the stamp is looked at before the results come
 const PAST := 175.0       # how far beyond the teacher the cut ends
 const INK := Color("100d21")
 const CREAM := Color("fff2dc")
@@ -96,9 +96,9 @@ const Cine := preload("res://scenes/arena/cinematic.gd")
 
 static func _prompt(c: CanvasItem, wait: float, at: Vector2) -> void:
 	var pop := 1.0 + 0.5 * (1.0 - smoothstep(0.0, 0.12, wait))
-	var y := 918.0
-	c.draw_rect(Rect2(560, y - 74, 800, 128), Color(INK, 0.94))
-	c.draw_rect(Rect2(560, y - 74, 800, 5), MINT)
+	var y := 1018.0 # in the lower bar, clear of the student
+	c.draw_rect(Rect2(480, y - 74, 960, 128), Color(INK, 0.94))
+	c.draw_rect(Rect2(480, y - 74, 960, 5), MINT)
 	c.draw_set_transform(Vector2(960, y), 0.0, Vector2(pop, pop))
 	var font := Cine.FONT
 	var words := "좌클릭  ·  마지막 오류를 베어라"

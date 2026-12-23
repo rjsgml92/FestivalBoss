@@ -23,7 +23,7 @@ func run() -> void:
 			boss.resume_ai_room()
 			await frames(5)
 			boss.hp = 1
-			boss.last_stand = boss.LAST_STAND.size()
+			boss.last_stand = boss.ANSWERED
 			boss.armored = true
 		game.player.position = Vector2(760, 700)
 		game._unlock_player()
@@ -54,7 +54,7 @@ func run() -> void:
 	print("ending age before the press %.2f" % game.ending_age)
 	game.finish_pressed = true
 	for mark: float in [0.56, 0.75, 1.62, 2.2, 9.5]:
-		while game.ending_age < mark:
+		while game.ending_age < mark and game.ending_left > 0.0:
 			await physics_frame
 		await snap("fix-%d" % n)
 		n += 1

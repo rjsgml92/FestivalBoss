@@ -113,7 +113,8 @@ func run() -> void:
 	game.boss.hp = 420
 	game.boss.apply_damage(60, 90003)
 	await watch("last question, the call", 3.0)
-	await watch("last question, the storm", 5.0)
+	# One whole round of the 32 beats (12.8 s).
+	await watch("last question, the round", 13.5)
 	game.dev_finish()
 	await watch("kill and ending", 15.0)
 	quit(0)

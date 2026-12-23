@@ -235,7 +235,7 @@ func endings() -> void:
 	while game.ending_left > 0.0 and ticks < 1200:
 		step(1)
 		ticks += 1
-	check(ticks > 760 and ticks < 860, "nobody pressing: the ending still finishes")
+	check(ticks > 740 and ticks < 860, "nobody pressing: the ending still finishes")
 
 func resume() -> void:
 	game.reset_round()
@@ -348,28 +348,43 @@ func last_question() -> void:
 	boss.apply_damage(9999, 31)
 	while boss.state == BossController.State.TRANSITION:
 		step(1)
-	boss.hp = 430
+	boss.hp = boss.LAST_STAND_HP + 30
 	boss.apply_damage(100, 32)
 	check(boss.hp == boss.LAST_STAND_HP and boss.armored, "the bar holds at the last question")
 	step(12)
 	var clock: float = game.session.remaining_time
 	check(boss.last_stand == 0 and game.bark == Story.BARKS[&"last_stand"], "it is announced")
-	var order: Array[StringName] = []
-	var ticks := 0
-	while boss.state != BossController.State.FIX and ticks < 1500:
-		player.hp = 100
-		boss.apply_damage(60, 1000 + ticks)
+	boss.apply_damage(60, 33)
+	check(boss.hp == boss.LAST_STAND_HP, "the call cannot be cut short")
+	while boss.exam == null:
 		step(1)
-		ticks += 1
-		if boss.state == BossController.State.TELEGRAPH and (order.is_empty() or order[-1] != boss.current_pattern.pattern_id):
-			order.append(boss.current_pattern.pattern_id)
-	check(order == boss.LAST_STAND, "five attacks back to back")
-	check(boss.hp == 1 and not boss.armored and game.session.is_playing(), "it cannot fall before the opening")
+	# Two whole rounds of the chart: every kind lands, on its beat, and can be stood out of.
+	var landed := {}
+	var seen := {}
+	var tight := 0
+	while boss.exam.beat < LastExam.LOOP * 2.0 - 1.0:
+		player.hp = 100
+		step(1)
+		for m in boss.exam.marks:
+			if m.fresh and not seen.has(m.id):
+				seen[m.id] = true
+				landed[m.kind] = int(landed.get(m.kind, 0)) + 1
+				tight += int(absf(boss.exam.beat - m.land) > 0.06)
+		if boss.exam.threatened(boss.exam.refuge(player.position, boss.position), 1.1, 0.0):
+			tight += 1000
+	check(landed.size() == 5 and tight == 0, "every strike on its beat, always somewhere to stand")
+	check(landed[&"bolt"] == 10, "more lightning the second time round")
+	check(not boss.parryable() and boss.parry_contact_time() == INF, "nothing here asks for a parry")
 	check(game.session.remaining_time >= clock - 0.05, "the clock waits")
-	boss.hp = 400
+	boss.apply_damage(2400, 34)
+	check(boss.hp == 1 and boss.exam == null and boss.final_fix() and boss.state == BossController.State.FIX and game.session.is_playing(), "an empty bar opens the white key")
+	boss.apply_damage(60, 35)
+	step(600)
+	check(boss.hp == 1 and boss.state == BossController.State.FIX, "hits no longer count and the key waits")
 	player.position = boss.fix_position
 	step(2)
 	check(game.session.state == GameSession.State.VICTORY, "the FIX ends it")
+	check(game.ending_age < Finale.ASK, "time stops there")
 	check(game.grade() in ["S", "A", "B", "C"], "graded")
 
 func wild() -> void:
@@ -518,7 +533,7 @@ func play_log() -> void:
 	var head := file.get_csv_line()
 	var row := file.get_csv_line()
 	var second := file.get_csv_line()
-	check(head.size() == 19 and row.size() == 19 and second.size() == 19, "one header, one line per round")
+	check(head.size() == 23 and row.size() == 23 and second.size() == 23, "one header, one line per round")
 	check(row[1] == "축제" and row[2] == "패배" and row[9] == "2" and row[10] == "안경 빔", "mode, result, hits and cause of the last hit")
 	check(row[head.find("피격: 마이크 음파")] == "1" and row[head.find("피격: 안경 빔")] == "1", "hits per pattern")
 	file.close()

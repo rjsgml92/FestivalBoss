@@ -44,6 +44,8 @@ signal cut_started
 signal blinked(from: Vector2)
 ## The bar is almost empty: the teacher throws the last question.
 signal last_stand_started
+## The bar is empty: the teacher is on the floor and the white key is open.
+signal last_stand_broken
 signal attack_sound(cue: StringName)
 const PHASE_TWO := [
 	preload("res://resources/patterns/matrix_cross.tres"),
@@ -141,18 +143,23 @@ const AI_RUSH_LOCK := 0.5
 const DROP_WAVES := 2
 const DROP_AGAIN := 0.62
 
-# The last question: once, near the end of the second bar, three attacks back to back while
-# the teacher cannot fall, then a long opening where any hit or the FIX ends the fight.
-const LAST_STAND_HP := 400
+# The last question: the final stretch of the second bar is fought on the beat of the song's
+# climax (last_exam.gd). At the end of the bar the teacher breaks and only the white FIX is left.
+const LAST_STAND_HP := 1600
+## last_stand: -1 before it, then
+const CALLED := 0
+const ASKING := 1
+const ANSWERED := 2
+const EXAM := preload("res://resources/patterns/last_exam.tres")
 ## Before each new round of the four night lab attacks the teacher shows up elsewhere.
 const BLINK_SPOTS: Array[Vector2] = [Vector2(560, 344), Vector2(960, 344), Vector2(1360, 344)]
 const BLINK_CLEAR := 230.0
-const LAST_STAND: Array[StringName] = [&"matrix_cross", &"red_shift", &"data_drop", &"glasses_beam", &"red_compile"]
-## Each of them is called sooner than the one before.
-const LAST_STAND_TELL: Array[float] = [1.0, 0.94, 0.88, 0.95, 0.70]
+const KEY_LANDS := 0.5
+## From the third time round every hit counts for more, so nobody is stuck in it.
+const TIRED_BEAT := 64.0
+const TIRED := 1.5
+const EXAM_SPOT := Vector2(960, 400)
 const LAST_STAND_CALL := 2.6
-const LAST_STAND_REST := 0.12
-const LAST_STAND_OPENING := 5.0
 
 # Pattern 3: Error Zone (1920x1080 grid = 19x10 tiles of 96px, 3 predictive 5x5 squares)
 const GRID_ORIGIN := Vector2(48.0, 48.0)
@@ -233,10 +240,10 @@ var beam_current_angle: float = PI * 0.5
 var beam_lit := true
 var beam_returned := false
 var drop_waves_left := 0
-## Attacks of the last question already thrown, or -1 before it.
 var last_stand := -1
+var exam: LastExam
 var last_stand_due := false
-## Cannot drop below 1 health until the last question is answered.
+## Cannot drop below 1 health until the white key is taken.
 var armored := false
 var blink_enabled := true
 
@@ -351,6 +358,7 @@ func resume_ai_room() -> void:
 
 func _clear_hazards() -> void:
 	rush = null
+	exam = null
 	compile_starts.clear()
 	red_packets.clear()
 	compile_announced = 0
@@ -449,7 +457,9 @@ func _physics_process(delta: float) -> void:
 	if last_stand_due:
 		_call_last_stand()
 		return
-	state_timer -= delta
+	# The white key waits for the student.
+	if state != State.FIX or not final_fix() or get_state_progress() < 0.3:
+		state_timer -= delta
 
 	match state:
 		State.IDLE:
@@ -462,7 +472,9 @@ func _physics_process(delta: float) -> void:
 		State.ACTIVE:
 			_update_active_pattern(delta)
 		State.FIX:
-			if target_player.global_position.distance_to(fix_position) <= FIX_RADIUS:
+			# The last key has to be seen before it can be taken.
+			var landed := not final_fix() or state_duration - state_timer >= KEY_LANDS
+			if landed and target_player.global_position.distance_to(fix_position) <= FIX_RADIUS:
 				_collect_fix()
 			elif state_timer <= 0.0:
 				_blink()
@@ -495,11 +507,11 @@ func _begin_next_pattern() -> void:
 	if patterns.is_empty():
 		return
 
-	var asking := last_stand >= 0 and last_stand < LAST_STAND.size()
-	if armored and not asking:
-		armored = false
+	if armored and last_stand == CALLED:
+		_start_exam()
+		return
 	# Proximity-weighted reactive anti-melee check (within 3 tiles)
-	if not asking and not last_was_mic_wave and mic_pattern != null and is_player_within_mic_range():
+	if not last_was_mic_wave and mic_pattern != null and is_player_within_mic_range():
 		if rng.randf() < get_mic_shockwave_chance():
 			_start_mic_shockwave()
 			return
@@ -507,13 +519,7 @@ func _begin_next_pattern() -> void:
 	last_was_mic_wave = false
 	var sequence: Array = PHASE_TWO if phase == 2 else patterns
 	current_pattern = sequence[pattern_index]
-	if asking:
-		for pattern: Resource in PHASE_TWO:
-			if pattern.pattern_id == LAST_STAND[last_stand]:
-				current_pattern = pattern
-		last_stand += 1
-	else:
-		pattern_index = (pattern_index + 1) % sequence.size()
+	pattern_index = (pattern_index + 1) % sequence.size()
 	current_action_id += 1
 	_look()
 
@@ -558,15 +564,41 @@ func _begin_next_pattern() -> void:
 
 ## Seconds into the call of the last question, or -1.
 func calling() -> float:
-	return LAST_STAND_CALL - state_timer if armored and last_stand == 0 and state == State.IDLE else -1.0
+	return LAST_STAND_CALL - state_timer if armored and last_stand == CALLED and state == State.IDLE else -1.0
 
 func _call_last_stand() -> void:
 	last_stand_due = false
-	last_stand = 0
+	last_stand = CALLED
+	armored = true
 	_clear_hazards()
 	current_pattern = null
-	_enter_state(State.IDLE, LAST_STAND_CALL, "마지막 문제", "다섯 번 버티고 끝내라")
+	# Center stage, in front of the board.
+	if global_position.distance_to(EXAM_SPOT) > 40.0:
+		var from := global_position
+		global_position = EXAM_SPOT
+		blinked.emit(from)
+	_enter_state(State.IDLE, LAST_STAND_CALL, "최종 문제", "피하면서 체력을 전부 깎아라")
 	last_stand_started.emit()
+
+func _start_exam() -> void:
+	last_stand = ASKING
+	current_pattern = EXAM
+	# The song's climax began on the bolt of the call; the first strike lands a bar after it.
+	exam = LastExam.new((LAST_STAND_CALL - Storm.SLAM) / LastExam.BEAT - 4.0, ai_ease)
+	_enter_state(State.ACTIVE, 9999.0, EXAM.display_name, EXAM.counterplay_hint)
+
+## The last hit on the bar: every attack stops at once and the white key opens.
+func _break() -> void:
+	last_stand = ANSWERED
+	open_fix()
+	last_stand_broken.emit()
+
+## Straight to the last question, for a retry after falling there.
+func resume_last_stand() -> void:
+	resume_ai_room()
+	hp = LAST_STAND_HP
+	last_stand_due = true
+	hp_changed.emit(hp, MAX_HP)
 
 ## The first warning of each pattern in a round is stretched so newcomers can read it.
 func _look() -> void:
@@ -580,8 +612,6 @@ func telegraph_time() -> float:
 	var tempo := night_ease
 	if phase == 2:
 		tempo = AI_TELL_BY_PATTERN.get(current_pattern.pattern_id, AI_TELL) * ai_ease
-	if armored and last_stand > 0:
-		tempo *= LAST_STAND_TELL[last_stand - 1]
 	return current_pattern.telegraph_duration * look_scale * tempo
 
 func beam_half_width() -> float:
@@ -935,6 +965,8 @@ func _update_active_pattern(delta: float) -> void:
 		_enter_recover()
 		return
 	match current_pattern.pattern_id:
+		&"last_exam":
+			exam.step(delta, self)
 		&"red_shift":
 			if state_timer <= 0.000001:
 				rush = null
@@ -1041,7 +1073,7 @@ func _update_compile() -> void:
 		return
 	open_fix()
 
-## The opening after the compile attack, longer once the last question is survived.
+## The opening after the compile attack, and the key that ends the exam.
 func open_fix() -> void:
 	_clear_hazards()
 	# Keep the key within reach, clear of the boss, and away from the player's current feet.
@@ -1057,20 +1089,19 @@ func open_fix() -> void:
 			# This point is 449 px from the previous candidate and stays inside the arena.
 			if fix_position.distance_to(global_position) < 158:
 				fix_position = feet + Vector2(offset,0)
-	var survived := armored
-	var opening := LAST_STAND_OPENING if survived else current_pattern.recover_duration
-	armored = false
-	_enter_state(State.FIX, opening, "수정 키", "민트색 FIX를 밟으세요")
+	_enter_state(State.FIX, current_pattern.recover_duration * (2.0 if final_fix() else 1.0), "수정 키", "FIX를 밟으세요")
 
 ## The key that ends the exam, the one burning white.
 func final_fix() -> bool:
-	return last_stand == LAST_STAND.size() and hp <= LAST_STAND_HP
+	return last_stand == ANSWERED
 
 func _collect_fix() -> void:
 	var start := fix_position
 	var before := hp
 	# The key of the last question always finishes it.
 	var finishing := final_fix()
+	if finishing:
+		armored = false
 	if not apply_damage(maxi(FIX_DAMAGE, ceili(hp / damage_scale)) if finishing else FIX_DAMAGE, -1, true):
 		return
 	if state == State.FIX:
@@ -1112,8 +1143,6 @@ func _enter_recover() -> void:
 	if phase == 2:
 		rec *= AI_RECOVER
 	rec *= rest_ease
-	if armored:
-		rec = LAST_STAND_REST
 	var title := current_pattern.display_name if current_pattern != null else "회복"
 	_enter_state(State.RECOVER, rec, title + " 종료", "공격 틈!")
 
@@ -1280,8 +1309,10 @@ func apply_damage(amount: int, action_id: int, key_hit: bool = false) -> bool:
 			armored = true
 			last_stand_due = true
 	elif armored:
-		floor_hp = 1
+		floor_hp = LAST_STAND_HP if last_stand <= CALLED else 1
 	amount = dealt(amount)
+	if exam != null and exam.beat >= TIRED_BEAT:
+		amount = roundi(amount * TIRED)
 	hp = clampi(hp - amount, floor_hp, MAX_HP)
 	hurt_flash_timer = 0.14
 	hp_changed.emit(hp, MAX_HP)
@@ -1292,6 +1323,8 @@ func apply_damage(amount: int, action_id: int, key_hit: bool = false) -> bool:
 		_clear_hazards()
 		_enter_state(State.DEFEATED, 0.0, "보스 격파!", "")
 		defeated.emit()
+	elif armored and last_stand == ASKING and hp <= 1:
+		_break()
 	queue_redraw()
 	return true
 
@@ -1423,7 +1456,10 @@ func _draw() -> void:
 		var sag := smoothstep(0.05, 0.6, defeat_age)
 		draw_set_transform(Vector2(rattle, snappedf(24.0 * sag, 3.0)), -0.20 * sag, Vector2(1.0, 1.0 - 0.12 * sag))
 		draw_texture_rect_region(SHEET, Rect2(-96,-180,192,192), Rect2(frame*64,0,64,64), tint)
-	elif cinematic_pose >= 0 or state == State.STUNNED or state == State.DEFEATED:
+	elif state == State.FIX and final_fix():
+		# On one knee, breathing hard.
+		rig.kneel(self, 9 if fmod(anim_time, 0.9) < 0.45 else 8, false)
+	elif cinematic_pose >= 0 or frame == 4:
 		draw_texture_rect_region(SHEET, Rect2(-96+rattle,-180,192,192), Rect2(frame*64,0,64,64), tint)
 	else:
 		rig.draw(self, tint, rattle)

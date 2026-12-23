@@ -2,7 +2,7 @@
 Output instructor_rig.png, 64x64 cels:
   0 body without arms | 1 eyes open, 2 blink, 3 lens glint, 4 eyes shut
   5-8 left arm down, half, out, up | 9-12 right arm the same | 13 right arm with the microphone
-  14 lenses warm | 15 lenses burning
+  14 pupils warm | 15 pupils burning
 The arms down, out and with the microphone are the original pixels; half and up are painted
 here with the same palette, thickness and hand. Run: python tools/make_teacher_rig.py
 """
@@ -101,14 +101,12 @@ def paint(points, hand, left, lit=1):
 
 
 def heated(face, core, rim_tone):
-    """The two lenses lit from inside; the skin stays as it is."""
+    """Only the pupils light up; glasses, lenses and skin stay as drawn."""
     f = face.copy()
-    lens = {(255, 240, 229), (255, 255, 255), (241, 251, 255)}
-    for cx in (25.5, 38.5):
-        for y in range(18, 31):
-            for x in range(int(cx) - 6, int(cx) + 8):
-                if tuple(int(v) for v in f[y, x, :3]) in lens:
-                    f[y, x, :3] = core if np.hypot(x - cx, y - 24) < 3 else rim_tone
+    for left in (24, 36):
+        for y in (23, 24, 25):
+            f[y, left:left + 2, :3] = rim_tone
+        f[24, left:left + 2, :3] = core
     return f
 
 
@@ -120,7 +118,7 @@ up_r = paint([((44, 40), (52, 34), 4.2, 3.4), ((52, 34), (55, 24), 3.4, 2.3)], (
 cels = [BODY, head(0), head(1), glint, head(4, 3),
         arm(0, True), half_l, arm(5, True), up_l,
         arm(0, False), half_r, arm(5, False), up_r, arm(3, False),
-        heated(glint, (255, 176, 150), (255, 104, 108)), heated(glint, (255, 232, 190), (255, 40, 72))]
+        heated(head(0), (190, 24, 58), (120, 16, 46)), heated(head(0), (255, 236, 200), (255, 32, 76))]
 Image.fromarray(np.concatenate(cels, axis=1)).save(HERE / 'instructor_rig.png')
 
 

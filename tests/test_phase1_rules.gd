@@ -73,7 +73,7 @@ func _run_tests(arena: Node) -> void:
 	for _k in range(boss.PHASE_THRESHOLD / player.ATTACK_DAMAGE):
 		player.trigger_test_attack(Vector2.UP)
 	_assert_eq(boss.hp, boss.LAST_STAND_HP, "the last question holds the bar")
-	boss.last_stand = boss.LAST_STAND.size()
+	boss.last_stand = boss.ANSWERED
 	boss.last_stand_due = false
 	boss.armored = false
 	for _k in range(boss.LAST_STAND_HP / player.ATTACK_DAMAGE):

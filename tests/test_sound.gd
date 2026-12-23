@@ -128,6 +128,12 @@ func run() -> void:
 		else:
 			game.session.finish_victory()
 		await create_timer(0.8).timeout
+		if state==GameSession.State.VICTORY:
+			# Far away while time stands still, then cut by the blade.
+			var bus := AudioServer.get_bus_index(&"Music")
+			verify(music.playing and AudioServer.is_bus_effect_enabled(bus,0), "the song goes on, muffled, before the last cut")
+			await create_timer(1.6).timeout
+			verify(not AudioServer.is_bus_effect_enabled(bus,0), "the muffle is lifted for the ending song")
 		verify(not music.playing and not harmony.playing and not finale.playing, "result fade and stop")
 		# Isolate restart from real mouse input in the test window.
 		game._play_cue(&"swing")

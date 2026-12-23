@@ -330,16 +330,38 @@ func heavy_strike(dir: Vector2) -> void:
 	for i in 3:
 		puff(stage.to_3d(boss.position + dir * (50.0 + i * 34.0), 0.1), 0.45 + 0.1 * i)
 
-## A bolt of the last question's storm: light where it lands, no full-screen flash.
+## Lightning: the room jumps out of the dark around the place it hits.
 func thunder(at_floor: Vector2) -> void:
-	light(stage.to_3d(at_floor, 0.6), VIOLET, 6.0, 5.0, 0.35)
-	burst(stage.to_3d(at_floor, 0.2), VIOLET, false)
-	kick(0.3)
+	screen_flash(0.34)
+	light(stage.to_3d(at_floor, 0.8), Color("a9dcff"), 7.0, 9.0, 0.4)
+	burst(stage.to_3d(at_floor, 0.2), WHITE, true, Vector3.UP, 80.0)
+	kick(0.7)
+
+## A strike of the last question landing.
+func _exam_strike(kind: StringName) -> void:
+	kick(0.45 if kind in [&"bolt", &"chain"] else 0.8)
+	if boss.exam == null:
+		return
+	for m in boss.exam.marks:
+		if not m.fresh or m.kind != kind:
+			continue
+		for p: Vector2 in m.points:
+			light(stage.to_3d(p, 0.7), Color("a9dcff"), 5.0, 5.0, 0.35)
+			burst(stage.to_3d(p, 0.05), WHITE, true, Vector3.UP, 70.0)
+			puff(stage.to_3d(p, 0.1), 0.6)
+		for lane: Rect2 in m.lanes:
+			var q := lane.get_center()
+			light(stage.to_3d(q, 0.5), RED, 2.5, 4.0, 0.35)
+			burst(stage.to_3d(q, 0.05), HOT, false, Vector3.UP, 60.0)
+		for way: Vector2 in m.ways:
+			var q: Vector2 = m.from + way * minf(_beam_end(m.from, way), 520.0)
+			light(stage.to_3d(q, 0.4), RED, 2.5, 3.5, 0.3)
+			burst(stage.to_3d(q, 0.1), HOT, false, Vector3.UP, 60.0)
 
 ## The storm's dusk stays for the white key and the last blow, and goes with the room.
 func _dusk() -> float:
 	if arena.storm_age >= 0.0:
-		return clampf(arena.storm_age / Storm.SLAM, 0.0, 1.0)
+		return smoothstep(0.0, 0.55, arena.storm_age)
 	if boss.phase != 2 or not boss.final_fix():
 		return 0.0
 	var won: bool = arena.session.state == GameSession.State.VICTORY
@@ -377,6 +399,16 @@ func _on_boss_state(new_state: int, _name: String, _hint: String) -> void:
 func _on_attack_cue(cue: StringName) -> void:
 	var foot := boss.position
 	match cue:
+		&"boss_exam_bolt": _exam_strike(&"bolt")
+		&"boss_exam_lanes": _exam_strike(&"lanes")
+		&"boss_exam_beam": _exam_strike(&"beam")
+		&"boss_exam_chain": _exam_strike(&"chain")
+		&"thunder":
+			if boss.exam != null:
+				for m in boss.exam.marks:
+					if m.fresh and m.kind == &"sky":
+						for p: Vector2 in m.points:
+							thunder(p)
 		&"boss_rush_plant":
 			puff(stage.to_3d(foot, 0.1), 0.8)
 			burst(stage.to_3d(foot, 0.05), Color(1, 0.4, 0.45), false, Vector3.UP, 70.0)
@@ -552,8 +584,9 @@ func _process(delta: float) -> void:
 		charge = 0.5 + 0.5 * boss.beam_recharge()
 	var eyes := at(boss.get_glasses_pos(), boss.position.y)
 	eye_light.visible = charge > 0.0
-	eye_light.position = eyes + SHEAR * Vector3(0, -0.1, 0.5)
-	eye_light.light_energy = (0.5 + charge * charge * 4.0) * (1.0 + ripple * sin(stage.time * 40.0)) if charging else 5.0
+	# On the floor in front: only the eyes themselves are red, never the face.
+	eye_light.position = stage.to_3d(boss.position + Vector2(0, 90), 0.3)
+	eye_light.light_energy = charge * charge * 1.6 if charging else 2.0
 	if domain_seen < 0.0:
 		motes.emitting = charging and charge < 0.92
 		motes.position = eyes
@@ -567,7 +600,7 @@ func _process(delta: float) -> void:
 	if finale_seen >= 0.0 and finale_seen < Finale.SHATTER:
 		target_dim = 0.8
 	dim = move_toward(dim, target_dim, delta * (3.0 if target_dim > dim else 1.2))
-	boss_red = move_toward(boss_red, charge, delta * 6.0)
+	boss_red = move_toward(boss_red, 0.0, delta * 6.0)
 	var origin := boss.get_glasses_pos()
 	var dir := Vector2.from_angle(boss.beam_current_angle)
 	var reach := _beam_end(origin, dir) if firing else 0.0
@@ -580,7 +613,7 @@ func _process(delta: float) -> void:
 			b.position = stage.to_3d(q + Vector2(0, 30), 0.5)
 			b.light_energy = 2.6 * (0.95 + ripple * sin(stage.time * 47.0 + i * 1.7))
 	# Dusk falls bolt by bolt during the call and lifts when the storm is over.
-	storm_tone = move_toward(storm_tone, _dusk(), delta * 2.0)
+	storm_tone = move_toward(storm_tone, _dusk(), delta * (3.0 if arena.in_call() else 2.0))
 	stage.grade.set_shader_parameter("storm", storm_tone)
 	# Close on the teacher while the last question is called.
 	if arena.in_call() and arena.storm_age > 0.15:
@@ -721,7 +754,11 @@ func _finale_beats() -> void:
 		# Wide while the room breaks, so the change is seen.
 		stage.cine = Vector3(boss.position.x, boss.position.y + 60.0, 4.0 / 3.0)
 	else:
-		stage.cine = Vector3(mid.x, mid.y - 60.0, 2.0 if gap < 260.0 else 4.0 / 3.0)
+		# Wide for a breath, then in on the two of them: the frozen moment never sits still.
+		var close: bool = gap < 260.0 and age > Finale.ASK or arena.finish_wait > 0.35 and gap < 420.0
+		if age <= Finale.ASK:
+			mid = mid.lerp(boss.position, smoothstep(0.0, Finale.ASK_LIMIT, arena.finish_wait) * 0.8)
+		stage.cine = Vector3(mid.x, mid.y - 60.0, 2.0 if close else 4.0 / 3.0)
 	if finale_seen <= Finale.ASK and age > Finale.ASK:
 		screen_flash(0.35)
 		kick(0.8)

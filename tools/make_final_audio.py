@@ -15,6 +15,8 @@ CH = {'Bb': (34, [58, 62, 65]), 'C': (36, [60, 64, 67]), 'F': (29, [57, 60, 65])
       'D': (38, [57, 62, 66]), 'G': (31, [59, 62, 67]), 'Bm': (35, [59, 62, 66]), 'Asus': (33, [57, 62, 64])}
 RUN = ['Bb', 'C', 'F', 'A']
 AFTER = ['D', 'G', 'Bm', 'A', 'D', 'G', 'Asus', 'A', 'D']
+# The band does not drop out at the stamp: it plays on under the results and thins bar by bar.
+PLAY = {5: 1.0, 6: 0.9, 7: 0.85, 8: 0.75, 9: 0.45}
 # The exam's own motif (A G F C) comes back on top in bar 3, and resolves to D major.
 LEAD = ['D5:6! F5:2 Bb5:8', 'A5:4 G5:4 E5:4 G5:4', 'A5:4! G5:4 F5:4 C5:4', 'E5:4 F5:4 G5:4 C#5:4', 'D5:12! A5:4']
 SOFT = ['F#5:8 E5:4 D5:4', 'B4:8 D5:8', 'F#5:4 E5:4 D5:4 B4:4', 'C#5:12 E5:4', 'F#5:8 A5:8', 'G5:8 D5:8', 'E5:12 D5:4', 'C#5:16', 'D5:16']
@@ -26,11 +28,12 @@ def ending():
     for b in range(1, 5 + TAIL):
         big = b <= 4
         root, tones = CH[RUN[b - 1] if big else AFTER[b - 5]]
-        if b <= 6:
+        play = PLAY.get(b, 0.0)
+        if b <= 9:
             for side, pan in ((0, -0.8), (1, 0.8)):
-                s.put('gtr', s.at(b) + side * 0.008, m.guitar(root, (15 if b < 5 else 30) * st if b != 6 else 0.1, False, side=side), 0.5 if b < 6 else 0.0, pan)
-        s.put('bass', s.at(b), m.bass_saw(root - (12 if root > 36 else 0), 15.5 * st), 0.85 if big else 0.5)
-        s.put('choir', s.at(b), m.pad(tones + [tones[0] - 12, tones[0] + 12], 16 * st, m.VOWEL_A, 7, 14, 0.03 if b in (1, 5) else 0.12, 0.8), 0.9 if big or b == 5 else 0.5)
+                s.put('gtr', s.at(b) + side * 0.008, m.guitar(root, 15 * st, False, side=side), 0.5 if big else 0.42 * play, pan)
+        s.put('bass', s.at(b), m.bass_saw(root - (12 if root > 36 else 0), 15.5 * st), 0.85 if big else max(0.5, 0.8 * play))
+        s.put('choir', s.at(b), m.pad(tones + [tones[0] - 12, tones[0] + 12], 16 * st, m.VOWEL_A, 7, 14, 0.03 if b in (1, 5) else 0.12, 0.8), 0.9 if big or b == 5 else max(0.5, 0.8 * play))
         if big:
             for i in (0, 6, 8) if b == 4 else (0, 6, 8, 14):
                 s.put('kick', s.at(b, i), m.kick(150, 42, 0.02, 0.16, 0.3), 1.0 if i % 8 == 0 else 0.7, human=False)
@@ -42,6 +45,14 @@ def ending():
             for i in range(16):
                 s.put('arp', s.at(b, i), m.chip(tones[(i * 2) % 3] + 12 + (12 if i % 4 == 3 else 0), st * 0.9, 0.25), 0.3, 0.4 if i % 2 else -0.4)
         else:
+            if play > 0.0:
+                # Half time: broad, proud, on the way home.
+                for i in (0, 10):
+                    s.put('kick', s.at(b, i), m.kick(150, 42, 0.02, 0.16, 0.3), 0.85 * play, human=False)
+                    s.kicks.append(s.at(b, i))
+                s.put('snare', s.at(b, 8), m.snare(190, 0.11), 0.8 * play)
+                for i in range(0, 16, 2):
+                    s.put('hat', s.at(b, i), m.hat(i % 4 == 2), 0.45 * play, 0.3)
             for i in (0, 4, 8, 12):
                 s.put('bell', s.at(b, i), m.bell(tones[(i // 4) % 3] + 12, 4 * st), 0.4, -0.3 if i % 8 else 0.3)
         if b in (1, 3, 5):
@@ -57,7 +68,9 @@ def ending():
             s.put('lead', s.at(b), m.lead_pulse(m.notes(LEAD[b - 1]), st), 0.6)
             s.put('lead', s.at(b), m.lead_fm(m.notes(LEAD[b - 1]), st, 1.0, 1.2), 0.35, -0.2)
         else:
-            s.put('soft', s.at(b), m.lead_fm(m.notes(SOFT[b - 5]), st, 1.0, 0.8), 0.4)
+            s.put('soft', s.at(b), m.lead_fm(m.notes(SOFT[b - 5]), st, 1.0, 0.8), 0.4 + 0.2 * play)
+            if play > 0.0:
+                s.put('lead', s.at(b), m.lead_pulse(m.notes(SOFT[b - 5]), st), 0.42 * play)
     for at in (0.0, STAMP):
         t = secs(1.3)
         boom = np.sin(2 * np.pi * np.cumsum(28 + 40 * np.exp(-t / 0.2)) / SR) * np.exp(-t / 0.5)
@@ -74,8 +87,10 @@ def ending():
         a, z = int((STAMP - st) * SR), int((STAMP - 0.012) * SR)
         buf[a:z] *= 0.06
     mix = m.master(s, levels, sends, 2.4, 6000, -14.0)
-    n = int(3.0 * SR)
-    mix[-n:] *= np.linspace(1, 0, n)[:, None] ** 1.5
+    # The last four bars loop under the results (arena.gd ENDING_LOOP): blend the seam.
+    begin, end, n = int(round(s.at(10) * SR)), int(round((STAMP / 4 * 13) * SR)), int(0.15 * SR)
+    ramp = np.linspace(0, 1, n)[:, None]
+    mix[end - n:end] = mix[end - n:end] * (1 - ramp) + mix[begin - n:begin] * ramp
     return s, mix
 
 
@@ -105,7 +120,7 @@ def final_slash():
     t = secs(n / SR)
     x = np.zeros(n)
     steel = sum(np.sin(2 * np.pi * f * t) * np.exp(-t / d) for f, d in ((2210, .5), (3170, .35), (4630, .25), (5870, .18)))
-    x += 0.16 * steel + 0.9 * m.hp(m.rng.standard_normal(n), 1800) * np.exp(-t / 0.035)
+    x += 0.06 * steel + 0.45 * m.hp(m.rng.standard_normal(n), 1800) * np.exp(-t / 0.03)
     boom = np.sin(2 * np.pi * np.cumsum(27 + 120 * np.exp(-t / 0.045)) / SR) * np.exp(-t / 0.6)
     x += 1.7 * boom
     body = m.bp(m.rng.standard_normal(n), 90, 700) * np.exp(-t / 0.16)
@@ -113,7 +128,7 @@ def final_slash():
     g = m.cab(m.guitar(26, 1.1, False), 5000)[:n]
     x[:len(g)] += 0.9 * g
     c = m.crash(1.8)[:n]
-    x[:len(c)] += 0.5 * c
+    x[:len(c)] += 0.25 * c
     x = np.tanh(1.7 * x)
     wet = m.convolve(np.stack([x, x], 1) * 0.35, m.reverb_ir(1.8, 1.8, 4500, 3))[:n]
     return m.edge(x + wet.mean(1), 0.0003, 0.4)

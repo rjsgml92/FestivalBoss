@@ -177,11 +177,7 @@ static func upper(c: CanvasItem,b: BossController) -> void:
 				var dir := Vector2.from_angle(b.beam_current_angle)
 				BladeFX.laser(c,origin,dir,b.BEAM_LENGTH,b.beam_half_width(),t)
 			var power := 1.0 if live else smoothstep(0.10,0.95,charge)
-			for i in 5:
-				c.draw_circle(origin+Vector2(0,8),64-i*8,Color(RED,power*0.043),22)
-			for side: int in [-1,1]:
-				var lens := origin+Vector2(side*16,0)
-				BladeFX.glint(c,lens,Vector2.RIGHT,12+8*power,RED,0.42+0.44*power)
+			TeacherRig.eyes_burning(c, b.global_position, power)
 		&"code_transmission":
 			for proj in b.code_projectiles:
 				var pos: Vector2 = proj.pos
