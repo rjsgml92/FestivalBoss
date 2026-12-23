@@ -2,16 +2,16 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://bgboaqslgu1wq"
-path="res://.godot/imported/night.png-524ee365bc10851d1248378d8bd66387.ctex"
+uid="uid://c8ir8kl7r0jx2"
+path="res://.godot/imported/sheet_b.png-3e4a8f6e84ddcdca147f1def03379540.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://assets/sprites/hall/night.png"
-dest_files=["res://.godot/imported/night.png-524ee365bc10851d1248378d8bd66387.ctex"]
+source_file="res://assets/sprites/hall/sheet_b.png"
+dest_files=["res://.godot/imported/sheet_b.png-3e4a8f6e84ddcdca147f1def03379540.ctex"]
 
 [params]
 

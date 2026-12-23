@@ -9,8 +9,18 @@
 Set BLENDER to the program's path if it is not in the usual place. Everything is original: the
 layout follows a walk through the school, the posters are made up, and no photo is used.
 
-Room space, in meters: x along the corridor, h up, z from the back wall toward the viewer.
-One picture pixel is 3 cm, the size of one pixel of the characters.
+The plan, in meters (X east, Z south; the game looks north, then turns to look east):
+
+        | lab ... print room ... council |   the second corridor, X -5.2..0, walked north
+        |                                |
+    ----+                                +---- glass ---- doors ---- teal wall ----
+      first corridor, Z 0..5.2, walked west
+    ------------------------- library ------------------+ stairs +-----------------
+                                                        | up     |
+
+Each wall is drawn in its own space: x along it, h up, z out of it toward the viewer. Parts are named
+by the wall they stand on (N_ faces south, E_ faces west), so the game can hide a wall seen edge-on;
+L_ parts are floors and low things that show from every side. One picture pixel is 3 cm.
 """
 import os
 import sys
@@ -20,7 +30,7 @@ ROOT = Path(__file__).resolve().parent.parent
 PICTURES = ROOT / 'assets' / 'sprites' / 'hall'
 MODELS = ROOT / 'assets' / 'models'
 WALL = 3.5
-LENGTH = 60.0
+DEEP = 5.2  # how wide both corridors are
 
 
 # ------------------------------------------------------------------ pictures
@@ -44,7 +54,7 @@ def paint():
             im = im.resize((im.width * big, im.height * big), Image.NEAREST)
         im.save(PICTURES / f'{name}.png')
 
-    words('sign_library', '도서관', '#20180f', '#c9a07c', 3)
+    words('sign_library', '도서관', '#20180f', '#e9d3a8', 3)
     words('sign_return', '도서반납', '#15151c', '#f4f1e6', 3)
     words('sign_print', '인쇄실', '#e9e6f4', '#5a5470', 3)
     words('sign_council', '학생회의실', '#30402c', '#e7f3dc', 4)
@@ -73,7 +83,7 @@ def paint():
 
     # Slogan strips on the stair risers.
     for i, (rim, dot) in enumerate((('#e2703a', '#d7322f'), ('#3b56c4', '#d7322f'), ('#8a4fc0', '#d7322f'),
-                                     ('#4cab45', '#e9e9e9'))):
+                                     ('#4cab45', '#e9e9e9'), ('#3fa5d8', '#e9e9e9'), ('#dd3b58', '#f3d9dd'))):
         im, d = new(66, 5, rim)
         d.rectangle([8, 1, 64, 3], fill='#eeeae0')
         d.rectangle([1, 1, 5, 3], fill=dot)
@@ -105,6 +115,13 @@ def paint():
     poster('poster_note', 16, 22, '#f2efe4', '#55607c', [('rectangle', [4, 9, 11, 9], '#d8596b')], 5)
     poster('poster_club', 18, 26, '#ff9fb8', '#5a2040', [('ellipse', [5, 9, 12, 16], '#fff3f6')], 6)
 
+    # Yellow dotted paving at the head of the stairs.
+    im, d = new(10, 10, '#d9a83c')
+    for y in (2, 7):
+        for x in (2, 7):
+            d.rectangle([x - 1, y - 1, x, y], fill='#f3cf6c')
+    im.save(PICTURES / 'dots.png')
+
     # Brick: rows of warm blocks with dark joints (tiles every 32 x 24 pixels).
     im, d = new(64, 48, '#4c352c')
     rng = random.Random(9)
@@ -113,13 +130,6 @@ def paint():
             x = col * 8 + (4 if row % 2 else 0)
             d.rectangle([x, row * 4, x + 6, row * 4 + 2], fill=rng.choice(['#b98364', '#c99a78', '#a66e52', '#d8b08c', '#8f5a45']))
     im.save(PICTURES / 'brick.png')
-
-    # Wood slats of the library wall.
-    im, d = new(32, 32, '#a9805f')
-    for x in range(0, 32, 4):
-        d.line([(x, 0), (x, 31)], fill='#6d4c37')
-        d.line([(x + 1, 0), (x + 1, 31)], fill='#c49a76')
-    im.save(PICTURES / 'slats.png')
 
     # Frosted glass with clear shapes cut out of it; every pane is different.
     frost, clear, edge = '#8fb3a9', '#3f5a55', '#a9c9c0'
@@ -143,35 +153,37 @@ def paint():
     glass('glass_b', 33, 58, [(12, 40, 8, 11, 3)], [(3, 6, 17, 25, 2)], [(12, 5, 2), (17, 11, 2), (22, 17, 2), (19, 5, 2), (24, 11, 2), (29, 17, 2), (27, 40, 1), (24, 45, 1), (29, 46, 1), (27, 51, 1)])
     glass('glass_c', 33, 58, [(20, 18, 11, 12, 3), (7, 46, 4, 4, 2)], [(12, 54, 30, 36, 3), (18, 57, 32, 43, 1)], [(5, 6, 2), (6, 31, 1), (28, 34, 1)])
     glass('glass_door', 37, 76, [(18, 26, 13, 14, 3), (18, 26, 6, 7, 2)], [(6, 70, 20, 46, 2), (14, 72, 30, 48, 3)], [(6, 50, 2), (31, 44, 1), (28, 68, 2), (6, 8, 1)])
+    glass('glass_d', 33, 58, [(24, 12, 6, 6, 2)], [(4, 30, 20, 6, 4), (6, 44, 28, 14, 4), (10, 54, 30, 28, 3)], [(6, 10, 2), (27, 46, 2), (22, 52, 1)])
+    glass('glass_e', 33, 58, [(11, 14, 8, 10, 3), (22, 42, 8, 8, 3), (22, 42, 3, 3, 1)], [(22, 6, 30, 20, 3), (3, 50, 12, 36, 3)], [(5, 32, 1), (9, 30, 1), (28, 27, 2)])
+    glass('glass_f', 33, 58, [(8, 48, 5, 6, 2)], [(3, 24, 14, 4, 4), (10, 34, 28, 6, 4), (17, 44, 31, 24, 4)], [(26, 50, 2), (20, 52, 1), (30, 44, 1), (4, 34, 1)])
     glass('glass_plain', 65, 58, [], [], [])
 
-    # The reflection of a tube on polished stone: one straight streak, ragged at the ends.
-    im, d = new(18, 88, '#00000000')
-    for y in range(88):
-        end = min(y, 87 - y)
-        for x in range(18):
-            if x in (0, 17) and (x + y) % 2 or end < 16 and (x * 5 + y * 3) % 8 >= end // 2:
-                continue
-            d.point((x, y), fill=(214, 226, 255, 42 if 5 <= x <= 12 else 25))
-    im.save(PICTURES / 'gleam.png')
-
-    # Night outside.
-    im, d = new(67, 45, '#101a44')
-    for y in range(45):
-        d.line([(0, y), (66, y)], fill=(16 + y, 26 + y, 68 + y * 2, 255))
-    rng = random.Random(12)
-    for _ in range(14):
-        d.point((rng.randint(0, 66), rng.randint(0, 20)), fill='#dfe8ff')
+    # Book spines, for the shelves seen inside the library.
+    im, d = new(64, 12, '#2c2430')
+    rng = random.Random(3)
     x = 0
-    while x < 67:
-        w, h = rng.randint(6, 11), rng.randint(6, 18)
-        d.rectangle([x, 45 - h, x + w, 44], fill='#0a0e22')
-        for yy in range(47 - h, 44, 3):
-            for xx in range(x + 1, x + w, 2):
-                if rng.random() < 0.25:
-                    d.point((xx, yy), fill='#ffd27a')
-        x += w + 1
-    im.save(PICTURES / 'night.png')
+    while x < 63:
+        w, h = rng.randint(2, 4), rng.randint(8, 11)
+        d.rectangle([x, 12 - h, x + w - 1, 11], fill=rng.choice(['#b0574f', '#5478ad', '#c2a04f', '#5c9468', '#d8d0c0', '#7c5a9c']))
+        d.point((x + w // 2, 12 - h + 2), fill='#f0e8d8')
+        x += w + (1 if rng.random() < 0.25 else 0)
+    im.save(PICTURES / 'books.png')
+
+    # A4 sheets: a notice, and one with a picture.
+    for name, band, seed in (('sheet_a', '#8b93a8', 21), ('sheet_b', '#c06a5a', 22)):
+        im, d = new(7, 10, '#eceff4')
+        d.line([(1, 1), (5, 1)], fill=band)
+        rng = random.Random(seed)
+        for y in range(3, 9, 2 if seed == 21 else 3):
+            d.line([(1, y), (rng.randint(3, 5), y)], fill='#a9b0c0')
+        im.save(PICTURES / f'{name}.png')
+
+    # The reflection of a tube on polished stone: one straight streak, fainter toward its ends.
+    im, d = new(18, 88, '#00000000')
+    for inset, alpha in ((0, 9), (6, 17), (14, 25)):
+        d.rectangle([0, inset, 17, 87 - inset], fill=(214, 226, 255, alpha))
+        d.rectangle([5, inset + 3, 12, 84 - inset], fill=(214, 226, 255, alpha + 15))
+    im.save(PICTURES / 'gleam.png')
 
     # Fire cabinet front.
     im, d = new(24, 42, '#8d8a86')
@@ -184,17 +196,6 @@ def paint():
     for y in (22, 26, 30):
         d.point((11, y), fill='#3a3a3a')
     im.save(PICTURES / 'cabinet.png')
-
-    # Books, spines out.
-    im, d = new(66, 14, '#2c2430')
-    rng = random.Random(3)
-    x = 1
-    while x < 62:
-        w, h = rng.randint(2, 4), rng.randint(9, 12)
-        tone = rng.choice(['#c8504a', '#4f7fc2', '#d9b24c', '#5aa06a', '#e8e0cf', '#8a5bb0'])
-        d.rectangle([x, 13 - h, x + w - 1, 13], fill=tone)
-        x += w + (1 if rng.random() < 0.3 else 0)
-    im.save(PICTURES / 'books.png')
 
     # Inside the lab, seen through the door windows: monitors in the dark.
     im, d = new(24, 28, '#0d2038')
@@ -223,7 +224,9 @@ def model():
         m.use_nodes = True
         shader = m.node_tree.nodes['Principled BSDF']
         kind, _, rest = name.partition(':')
-        if kind in ('shade', 'moon'):
+        if kind == 'floor':
+            shader.inputs['Base Color'].default_value = linear('#8d887c')
+        elif kind in ('shade', 'moon', 'gloss'):
             shader.inputs['Base Color'].default_value = linear('#05070f' if kind == 'shade' else '#9db8ff')
             shader.inputs['Alpha'].default_value = float(rest)
         elif kind in ('pic', 'lit', 'gleam'):
@@ -235,9 +238,22 @@ def model():
             shader.inputs['Base Color'].default_value = linear(rest)
         return m
 
+    here = {'east': False, 'shift': 0.0, 'mirror': None}
+
+    def stand(east=False, shift=0.0, mirror=None):
+        """What follows stands on the north wall (or the east one), moved along it by `shift`, or laid
+        out from right to left with x measured from `mirror` (pictures keep reading left to right)."""
+        here.update(east=east, shift=shift, mirror=mirror)
+
     def quad(part, name, corners, uv=((0, 0), (1, 0), (1, 1), (0, 1))):
         verts, faces, uvs = parts.setdefault((part, name), ([], [], []))
         n = len(verts)
+        if here['mirror'] is None:
+            corners = [(x + here['shift'], h, z) for x, h, z in corners]
+        else:
+            corners = [(here['mirror'] - corners[i][0], *corners[i][1:]) for i in (1, 0, 3, 2)]
+        if here['east']:
+            corners = [(-z, h, x) for x, h, z in corners]
         verts.extend((x, -z, h) for x, h, z in corners)
         faces.append((n, n + 1, n + 2, n + 3))
         uvs.extend(uv)
@@ -273,6 +289,15 @@ def model():
         """A soft dark patch on the floor: what stands here touches the ground."""
         quad(part, f'shade:{alpha}', [(x0, 0.006, z1), (x1, 0.006, z1), (x1, 0.006, z0), (x0, 0.006, z0)])
 
+    def open_spans(x0, x1, cuts):
+        at = x0
+        for a, b, *_ in sorted(cuts):
+            if a > at:
+                yield at, a
+            at = b
+        if x1 > at:
+            yield at, x1
+
     def wall(part, x0, x1, upper, lower=None, split=1.2, holes=()):
         """A wall with real openings (x0, x1, h0, h1), so doors and windows can sit inside it."""
         cuts = sorted(holes)
@@ -294,7 +319,13 @@ def model():
             if h0 == 0:
                 box(part, '#15131a', a, b, 0, 0.14, 0, 0.06)
                 box(part, '#4a506c', a, b, 0.14, 0.165, 0, 0.06)
-        shade(part, x0, x1, 0, 0.35, 0.35)
+        for h0, h1, alpha in ((LIP - 0.12, LIP, 0.3), (LIP - 0.3, LIP - 0.12, 0.14)):
+            for a, b in open_spans(x0, x1, [c for c in cuts if c[3] > h0]):
+                quad(part, f'shade:{alpha}', [(a, h0, 0.018), (b, h0, 0.018), (b, h1, 0.018), (a, h1, 0.018)])
+        for a, b in open_spans(x0, x1, [c for c in cuts if c[2] < 0.4]):
+            quad(part, 'shade:0.12', [(a, 0.165, 0.018), (b, 0.165, 0.018), (b, 0.42, 0.018), (a, 0.42, 0.018)])
+        shade(part, x0, x1, 0, 0.14, 0.35)
+        shade(part, x0, x1, 0.14, 0.42, 0.2)
 
     def lip(part, x0, x1):
         """The cut edge of the ceiling, one color all along."""
@@ -340,6 +371,37 @@ def model():
         box(part, '#15131a', x0 - 0.01, x1 + 0.01, 0, 0.14, out, out + 0.03)
         shade(part, x0 - 0.06, x1 + 0.12, out, out + 0.22, 0.45)
 
+    def switch(part, x, h=1.2, wide=0.12):
+        box(part, '#eef0f2', x, x + wide, h, h + 0.15, 0, 0.025)
+        box(part, '#b9bec8', x + 0.03, x + wide - 0.03, h + 0.03, h + 0.12, 0.025, 0.032)
+
+    def outlet(part, x):
+        box(part, '#e6e8ec', x, x + 0.18, 0.3, 0.42, 0, 0.025)
+        for k in (0.03, 0.12):
+            box(part, '#5a5f6c', x + k, x + k + 0.03, 0.345, 0.375, 0.025, 0.03)
+
+    def fittings(part, x0, x1, h1, z, hand, vent=True, closer=True):
+        """What makes a slab a door: kick plate, vent, closer arm, hinges and a lever on its plate."""
+        box(part, '#8a909c', x0 + 0.06, x1 - 0.06, 0.04, 0.2, z, z + 0.012)
+        if vent:
+            box(part, '#5f6470', x0 + 0.25, x1 - 0.25, 0.32, 0.6, z, z + 0.01)
+            for k in range(4):
+                box(part, '#a2a8b4', x0 + 0.27, x1 - 0.27, 0.345 + k * 0.065, 0.375 + k * 0.065, z + 0.01, z + 0.03)
+        if closer:
+            box(part, '#6c727e', x0 + 0.12, x0 + 0.42, h1 - 0.3, h1 - 0.21, z, z + 0.08)
+            box(part, '#8f96a2', x0 + 0.3, x0 + 0.62, h1 - 0.21, h1 - 0.18, z + 0.03, z + 0.1)
+        a, b = (x1 - 0.2, x1 - 0.12) if hand > 0 else (x0 + 0.12, x0 + 0.2)
+        box(part, '#c9ced8', a, b, 0.84, 1.08, z, z + 0.02)
+        box(part, '#eef2f8', min(a, b - 0.17) if hand > 0 else a, b if hand > 0 else a + 0.17, 0.96, 1.0, z + 0.05, z + 0.08)
+        for h in (0.35, h1 - 0.45):
+            box(part, '#7a808c', *((x0, x0 + 0.03) if hand > 0 else (x1 - 0.03, x1)), h, h + 0.12, z, z + 0.03)
+
+    def camera(part, x):
+        box(part, '#d8dce4', x, x + 0.1, 2.86, 2.96, 0, 0.12)
+        box(part, '#eef0f4', x - 0.12, x + 0.16, 2.72, 2.86, 0.1, 0.3)
+        box(part, '#10131c', x - 0.07, x + 0.03, 2.75, 2.83, 0.3, 0.31)
+        box(part, 'glow:#ff3a4a', x + 0.09, x + 0.12, 2.8, 2.83, 0.3, 0.31)
+
     def extinguisher(part, x, z):
         shade(part, x - 0.1, x + 0.28, z, z + 0.24, 0.45)
         box(part, '#c22a30', x, x + 0.18, 0.04, 0.46, z, z + 0.16)
@@ -351,32 +413,137 @@ def model():
 
     cream, olive, white, steel = '#e6dcb6', '#b9b083', '#d9d3c2', '#aeb6c4'
 
-    # 1. Up the stairs with the slogan strips; the landing window behind.
-    p = '1 stairs'
-    wall(p, 0, 1.0, cream, olive)
-    pillar(p, '#57a5dd', '#3b7db0', 1.0, 1.45)
-    pillar(p, '#57a5dd', '#3b7db0', 6.2, 6.8)
-    # Each step is a little narrower and darker than the one below, so the flight climbs away.
-    for i, tread in enumerate(('#bdb7a9', '#a19c90', '#858177', '#6a675f')):
-        h, z = i * 0.17, -i * 0.29
-        x0, x1 = 1.45 + 0.18 * i, 6.2 - 0.18 * i
-        box(p, '#4f4b45', x0, x1, h, h + 0.17, z - 0.29, z)
-        quad(p, 'flat:' + tread, [(x0, h + 0.171, z), (x1, h + 0.171, z), (x1, h + 0.171, z - 0.29), (x0, h + 0.171, z - 0.29)])
-        picture(p, f'strip_{i}', 2.85, h - 0.012, z + 0.02)
-        for a, b in ((x0, x0 + 0.18), (x1 - 0.18, x1)):
-            box(p, '#c9bf98', a, b, h + 0.17, LIP, z - 0.3, z - 0.29)
-            box(p, '#1d1b22', a, b, h + 0.17, h + 0.3, z - 0.29, z - 0.28)
-    box(p, '#5d5a53', 1.99, 5.66, 0.6, 0.68, -1.6, -1.16)
-    box(p, '#8d8770', 1.99, 5.66, 0.68, 2.2, -1.7, -1.6)
-    fill(p, 'night', 2.95, 4.7, 0.76, 1.24, -1.59, lit=True)
-    frame(p, '#c4cad6', 2.9, 4.75, 0.7, 1.3, -1.59, thick=0.06, deep=0.04, bars=5)
-    for side in (-1, 1):
-        a, b = 3.825 + side * 2.15, 3.825 + side * 1.68
-        quad(p, 'flat:#dfe6ee', [(a, 0.9, 0.02), (a + 0.07, 0.9, 0.02), (b + 0.06, 1.5, -1.1), (b, 1.5, -1.1)])
-        box(p, '#c4cad6', a, a + 0.07, 0, 0.93, 0, 0.05)
+    def floor(x0, x1, z0, z1, h=0.0):
+        quad('L_floor', 'floor:stone', [(x0, h, z1), (x1, h, z1), (x1, h, z0), (x0, h, z0)])
 
-    # 2. The teal wall at the top of the stairs.
-    p = '2 lobby'
+    def mass(x0, x1, z0, z1):
+        """What is cut away toward the viewer: a dark low block with a light edge."""
+        box('L_mass', '#10131f', x0, x1, 0, 0.3, z0, z1)
+        box('L_mass', '#39415c', x0, x1, 0.3, 0.33, z0, z0 + 0.06)
+        box('L_mass', '#39415c', x0, x0 + 0.06, 0.3, 0.33, z0, z1)
+        box('L_mass', '#39415c', x1 - 0.06, x1, 0.3, 0.33, z0, z1)
+
+    # 1. The floors, and what the viewer looks over.
+    stand()
+    STEP, RISE, DOWN = 0.3, 0.17, 8
+    up0, up1 = 17.0, 21.4            # the stairs
+    lib0, lib1 = 8.6, 10.7           # the library door
+    landing = DEEP + STEP * (DOWN - 1)
+    floor(-15.0, 25.5, -0.3, DEEP)
+    floor(-DEEP, 0.3, -20.0, -0.3)
+    floor(lib0, lib1, DEEP, 5.5)
+    floor(up0, up1, landing, 10.4, -RISE * DOWN)
+    mass(-15.0, -1.6, DEEP, 13)
+    mass(-1.6, lib0, DEEP, 5.5)
+    mass(lib1, 15.4, DEEP, 5.5)
+    mass(15.4, up0, DEEP, 13)
+    mass(up1, 27.0, DEEP, 13)
+    mass(up0, up1, 11.7, 13)
+    mass(-15.0, -9.6, -20.0, -0.02)
+    mass(-9.6, -DEEP, -1.4, -0.02)
+    for a, b in ((-20.0, -9.6), (-8.4, -1.4)):
+        mass(-DEEP - 0.22, -DEEP, a, b)
+        box('L_rooms', '#7a4b30', -DEEP - 0.16, -DEEP - 0.06, 0.33, 0.5, a, b)
+
+    # 2. The stairs up from the floor below, a slogan on every riser.
+    p = 'L_stairs'
+    for i in range(DOWN):
+        z, h = DEEP + i * STEP, -RISE * (i + 1)
+        dim = 1 - 0.075 * i
+        tone = lambda code: '#' + ''.join(f'{int(int(code[k:k + 2], 16) * dim):02x}' for k in (1, 3, 5))
+        quad(p, 'flat:' + tone('#6d675d'), [(up0, h, z), (up1, h, z), (up1, h + RISE, z), (up0, h + RISE, z)])
+        if i < DOWN - 1:
+            quad(p, 'flat:' + tone('#b8b1a2'), [(up0, h, z + STEP), (up1, h, z + STEP), (up1, h, z), (up0, h, z)])
+            quad(p, 'flat:' + tone('#8d8677'), [(up0, h + 0.002, z + STEP), (up1, h + 0.002, z + STEP), (up1, h + 0.002, z + STEP - 0.05), (up0, h + 0.002, z + STEP - 0.05)])
+        if i < 6:
+            picture(p, f'strip_{i}', 18.2, h + 0.01, z + 0.012)
+    for z, h in ((4.78, 0.004), (landing + 0.15, -RISE * DOWN + 0.004)):
+        for i in range(13):
+            x = up0 + 0.25 + i * 0.3
+            quad(p, 'pic:dots', [(x, h, z + 0.3), (x + 0.3, h, z + 0.3), (x + 0.3, h, z), (x, h, z)])
+    for x in (up0 + 0.05, up1 - 0.13):
+        top, low = 0.92, 0.92 - RISE * (DOWN - 1)
+        quad(p, 'flat:#dfe6ee', [(x, low, landing + 0.1), (x + 0.09, low, landing + 0.1), (x + 0.09, top, DEEP + 0.1), (x, top, DEEP + 0.1)])
+        for i in range(DOWN):
+            z = DEEP + 0.1 + i * STEP
+            box(p, '#8e97a6', x + 0.02, x + 0.06, -RISE * (i + 1), top - RISE * i - 0.02, z, z + 0.04)
+        for z, h in ((DEEP + 0.02, 0.0), (landing + 0.12, -RISE * DOWN)):
+            box(p, '#c4cad6', x - 0.02, x + 0.11, h, h + 1.0, z, z + 0.1)
+
+    # 3. Low things along the library side, seen from behind.
+    p = 'L_library'
+    for x in (lib0 - 0.12, lib1):
+        box(p, '#a87f5c', x, x + 0.12, 0, 0.5, DEEP - 0.04, 5.56)
+    box(p, '#5c5148', lib0 + 0.3, lib1 - 0.3, 0, 0.02, 4.5, 5.1)
+    for k in range(5):
+        box(p, '#6f6359', lib0 + 0.36, lib1 - 0.36, 0.02, 0.025, 4.56 + k * 0.1, 4.6 + k * 0.1)
+    shade(p, 10.95, 12.0, 4.85, 5.2, 0.45)
+    for x in (11.05, 11.85):
+        box(p, '#3a2c20', x, x + 0.06, 0, 1.12, 5.02, 5.08)
+    box(p, '#8a6648', 10.98, 11.98, 0.52, 1.14, 5.06, 5.1)
+    picture(p, 'sign_library', 11.0, 0.58, 5.105, size=(0.96, 0.5))
+    shade(p, 12.6, 14.7, 4.3, 5.2, 0.45)
+    for x in (12.7, 14.43):
+        box(p, '#3c4a52', x, x + 0.07, 0, 0.7, 4.5, 4.57)
+    box(p, '#6f9c98', 12.75, 14.45, 0.3, 0.69, 5.0, 5.04)
+    box(p, '#a9d6d0', 12.65, 14.55, 0.69, 0.74, 4.42, 5.1)
+    box(p, '#7a4a30', 12.65, 14.55, 0.69, 0.74, 5.1, 5.11)
+    picture(p, 'sign_return', 12.89, 0.76, 4.75)
+    shade(p, -0.4, 3.5, 4.4, 5.2, 0.5)
+    for i in range(4):
+        x = -0.35 + i * 0.94
+        box(p, '#7a6352', x, x + 0.9, 0.4, 0.5, 4.55, 5.1)
+        box(p, '#4c3b30', x, x + 0.9, 0.36, 0.48, 5.1, 5.11)
+        for xx in (x + 0.1, x + 0.75):
+            box(p, '#9aa2b0', xx, xx + 0.05, 0, 0.36, 5.03, 5.08)
+    # A school desk left in the corridor, its basket underneath.
+    shade(p, 15.5, 16.4, 4.3, 5.1, 0.45)
+    for x in (15.55, 16.27):
+        for z in (4.4, 4.95):
+            box(p, '#c4cad6', x, x + 0.05, 0, 0.68, z, z + 0.05)
+    box(p, '#2e3550', 15.6, 16.27, 0.42, 0.62, 4.45, 4.98)
+    box(p, '#7d93ab', 15.48, 16.4, 0.68, 0.73, 4.35, 5.02)
+    box(p, '#4b5a72', 15.48, 16.4, 0.68, 0.73, 5.02, 5.03)
+    quad(p, 'flat:#e9ebf0', [(15.7, 0.735, 4.85), (15.95, 0.735, 4.88), (15.98, 0.735, 4.55), (15.73, 0.735, 4.52)])
+    # Inside the library: carpet, shelves of books, reading tables.
+    p = 'L_rooms'
+    quad(p, 'flat:#4b4f63', [(-1.6, 0.0, 13), (15.4, 0.0, 13), (15.4, 0.0, 5.5), (-1.6, 0.0, 5.5)])
+    for x in (-0.9, 1.9, 4.7, 11.9):
+        for z in (7.5, 9.6, 11.7):
+            if x > 11 and z > 9:
+                continue
+            shade(p, x - 0.1, x + 2.35, z, z + 0.25, 0.4)
+            box(p, '#8a6a4c', x, x + 2.2, 0, 1.5, z - 0.42, z)
+            box(p, '#a98560', x - 0.03, x + 2.23, 1.5, 1.55, z - 0.45, z + 0.03)
+            for h in (0.12, 0.6, 1.08):
+                box(p, '#241c22', x + 0.06, x + 2.14, h, h + 0.4, z, z + 0.004)
+                picture(p, 'books', x + 0.08, h, z + 0.008, tile=True, size=(2.04, 0.36))
+    for x, z in ((8.3, 7.4), (8.3, 9.7), (12.2, 9.9)):
+        shade(p, x - 0.1, x + 2.5, z - 0.1, z + 1.2, 0.35)
+        box(p, '#b58f66', x, x + 2.3, 0.6, 0.66, z, z + 1.0)
+        box(p, '#8a6a4c', x, x + 2.3, 0.52, 0.6, z + 0.98, z + 1.0)
+        for a in (0.05, 2.17):
+            box(p, '#5a4534', x + a, x + a + 0.08, 0, 0.55, z + 0.9, z + 0.98)
+        for a in (0.25, 1.35):
+            for zz in (z - 0.35, z + 1.12):
+                box(p, '#5f7f74', x + a, x + a + 0.55, 0.38, 0.44, zz, zz + 0.4)
+                box(p, '#46615a', x + a, x + a + 0.55, 0.3, 0.38, zz + 0.38, zz + 0.4)
+        box(p, '#e6e2d4', x + 0.5, x + 0.85, 0.66, 0.68, z + 0.3, z + 0.55)
+        box(p, '#b0574f', x + 1.5, x + 1.75, 0.66, 0.72, z + 0.45, z + 0.8)
+    # Beside the second corridor, a class room somebody left the light on in.
+    quad(p, 'flat:#8b7a66', [(-9.6, 0.0, -1.4), (-DEEP, 0.0, -1.4), (-DEEP, 0.0, -20.0), (-9.6, 0.0, -20.0)])
+    for z in (-3.4, -5.4, -7.4, -11.4, -13.4, -15.4):
+        box(p, '#c9a272', -6.9, -5.95, 0.66, 0.71, z, z + 0.7)
+        box(p, '#7d8596', -6.85, -6.0, 0.0, 0.06, z + 0.1, z + 0.6)
+        box(p, '#5478ad', -7.6, -7.1, 0.4, 0.45, z + 0.1, z + 0.6)
+    p = 'L_library'
+    # Moonlight from the windows over the bench.
+    for x in (-0.6, 1.5, 7.0):
+        quad(p, 'moon:0.13', [(x, 0.005, 4.4), (x + 1.7, 0.005, 4.4), (x + 1.35, 0.005, 2.5), (x - 0.35, 0.005, 2.5)])
+
+    # 4. The teal wall facing the stairs.
+    p = 'N_lobby'
+    stand(shift=7.8)
     teal, mint = '#2fb79e', '#b5e2da'
     wall(p, 6.8, 12.5, teal, holes=[(7.5, 8.22, 0.55, 1.81), (8.8, 9.52, 0.55, 1.81), (10.95, 12.35, 0, 2.2)])
     for x in (7.5, 8.8):
@@ -393,128 +560,193 @@ def model():
     box(p, '#0c0e18', 11.4, 11.9, 1.2, 1.7, z, z + 0.012)
     frame(p, '#7d7f88', 11.36, 11.94, 1.16, 1.74, z, thick=0.04, deep=0.02)
     box(p, '#e6e9f0', 11.08, 11.17, 0.86, 0.98, z, z + 0.07)
-    wall(p, 12.5, 14.5, mint)
-    picture(p, 'poster_note', 13.2, 1.35, 0.02)
-    # First corner: a blue frame to walk through.
-    pillar(p, '#57a5dd', '#3b7db0', 14.5, 15.3)
-    box(p, '#3b7db0', 14.5, 15.3, 2.7, 2.76, 0.45, 0.47)
-    box(p, '#4a4740', 14.84, 14.96, 0, 0.008, 0.47, 5.2)
-    box(p, '#2c3040', 14.6, 15.2, 2.2, 2.66, 0.45, 0.55)
-    picture(p, 'exit', 14.63, 2.22, 0.56, lit=True)
+    wall(p, 12.5, 16.6, mint)
+    picture(p, 'poster_note', 12.85, 1.35, 0.02)
+    box(p, '#58b83a', 13.75, 16.15, 0.95, 2.3, 0, 0.03)
+    for x, name in ((13.95, 'poster_stars'), (14.75, 'poster_book'), (15.5, 'poster_club')):
+        picture(p, name, x, 1.13, 0.04)
+    fittings(p, 10.95, 12.35, 2.2, z, -1, vent=True)
+    box(p, '#eef0f2', 11.3, 12.0, 2.42, 2.62, 0, 0.03)
+    box(p, '#5a6a86', 11.38, 11.92, 2.49, 2.55, 0.03, 0.034)
+    switch(p, 12.7)
+    switch(p, 13.45, 1.25)
+    outlet(p, 7.0)
+    outlet(p, 16.3)
+    box(p, '#249a85', 6.8, 12.5, 2.72, 2.78, 0, 0.02)
+    box(p, '#8cc9bf', 12.5, 16.6, 2.72, 2.78, 0, 0.02)
+    for x in (13.72, 16.12):
+        box(p, '#3f8f28', x, x + 0.06, 0.92, 2.33, 0, 0.045)
+    for h in (0.92, 2.27):
+        box(p, '#3f8f28', 13.72, 16.18, h, h + 0.06, 0, 0.045)
+    camera(p, 10.45)
+    pillar(p, '#57a5dd', '#3b7db0', 16.6, 17.4)
+    box(p, '#2c3040', 16.7, 17.3, 2.2, 2.66, 0.45, 0.55)
+    picture(p, 'exit', 16.73, 2.22, 0.56, lit=True)
+    wall(p, 17.4, 17.7, cream, olive)
 
-    # 3. The library side of the first corridor.
-    p = '3 library'
-    tan = '#b98f6c'
-    wall(p, 15.3, 20.2, cream, olive, holes=[(15.7, 17.4, 0, 2.4), (18.6, 19.6, 0, 2.1)])
+    # 5. Walking west: the fire door and the counselling-side door, from right to left.
+    p = 'N_doors'
+    stand(mirror=29.9)
+    wall(p, 15.3, 19.9, cream, olive, holes=[(15.7, 17.4, 0, 2.4), (18.6, 19.6, 0, 2.1)])
     z = sunk(p, 15.7, 17.4, 2.4, '#d8cc9f', '#c6ba8c', deep=0.12)
-    box(p, '#a59a6f', 16.54, 16.56, 0, 2.4, z, z + 0.01)
-    box(p, '#4a4636', 16.62, 16.7, 0.95, 1.05, z, z + 0.06)
-    picture(p, 'poster_note', 15.92, 1.25, z + 0.02)
-    picture(p, 'poster_club', 16.82, 1.2, z + 0.02)
+    box(p, '#6b6450', 17.14, 17.3, 0.88, 1.14, z, z + 0.02)
+    box(p, '#d8dce4', 17.18, 17.26, 0.95, 1.05, z, z + 0.07)
+    picture(p, 'poster_note', 16.0, 1.25, z + 0.02)
+    picture(p, 'poster_club', 16.65, 1.2, z + 0.02)
+    box(p, '#a59a6f', 15.78, 17.32, 0.08, 0.1, z, z + 0.01)
+    box(p, '#c9bd90', 15.86, 17.24, 0.24, 1.05, z, z + 0.008)
+    box(p, '#6c727e', 15.8, 16.2, 2.12, 2.24, z, z + 0.1)
+    box(p, '#8f96a2', 16.05, 16.5, 2.24, 2.27, z + 0.04, z + 0.12)
+    for x, h, name in ((17.75, 1.62, 'sheet_a'), (18.02, 1.5, 'sheet_b'), (17.78, 1.25, 'sheet_a')):
+        picture(p, name, x, h, 0.02)
+    switch(p, 18.3, 1.05)
+    outlet(p, 17.8)
     z = sunk(p, 18.6, 19.6, 2.1, '#8f9098', '#b9bcc4')
+    fittings(p, 18.6, 19.6, 2.1, z, 1)
     box(p, '#161a28', 18.95, 19.3, 1.2, 1.65, z, z + 0.012)
-    box(p, '#e6e9f0', 18.7, 18.78, 0.86, 0.98, z, z + 0.07)
-    wall(p, 20.2, 28.0, tan, holes=[(25.6, 27.7, 0, 2.2)])
-    picture(p, 'slats', 20.2, 0.165, 0.012, tile=True, size=(5.28, 2.98))
-    box(p, '#14151b', 20.72, 24.68, 1.27, 2.73, 0, 0.09)
-    box(p, '#8fd0ae', 20.8, 24.6, 1.35, 2.65, 0.09, 0.095)
-    box(p, '#6fae8d', 20.8, 24.6, 2.55, 2.65, 0.095, 0.097)
-    for x, name in ((21.05, 'poster_book'), (22.0, 'poster_stars'), (22.95, 'poster_club'), (23.8, 'poster_note')):
-        picture(p, name, x, 1.55, 0.1)
-    box(p, '#1a1614', 23.5, 24.3, 1.0, 1.1, 0.012, 0.02)
-    shade(p, 22.85, 24.95, 0.1, 0.95, 0.45)
-    for x in (22.95, 24.68):
-        for zz in (0.12, 0.66):
-            box(p, '#3c4a52', x, x + 0.07, 0, 0.7, zz, zz + 0.07)
-    box(p, '#6f9c98', 23.0, 24.7, 0.35, 0.69, 0.64, 0.68)
-    box(p, '#a9d6d0', 22.9, 24.8, 0.69, 0.74, 0.08, 0.76)
-    box(p, '#7a4a30', 22.9, 24.8, 0.69, 0.74, 0.76, 0.77)
-    picture(p, 'sign_return', 23.14, 0.74, 0.4)
-    z = sunk(p, 25.6, 27.7, 2.2, '#23604f', '#8a6648')
-    for x in (25.7, 26.7):
-        box(p, '#17463a', x, x + 0.9, 0.12, 1.85, z, z + 0.01)
-        quad(p, 'flat:#2c6b5b', [(x + 0.12, 0.5, z + 0.012), (x + 0.2, 0.5, z + 0.012), (x + 0.62, 1.7, z + 0.012), (x + 0.54, 1.7, z + 0.012)])
-    box(p, '#071512', 26.64, 26.66, 0, 2.2, z, z + 0.015)
-    for x in (26.5, 26.72):
-        box(p, '#d99b52', x, x + 0.08, 0.7, 1.3, z, z + 0.09)
-    picture(p, 'sign_library', 26.65 - 0.63, 2.38, 0.05)
-    # Leaflet rack, bookcase with real shelves, then the dark windows over one long bench.
-    wall(p, 28.0, 37.7, white, holes=[(x, x + 2.0, 1.25, 2.6) for x in (30.9, 33.2, 35.5)])
-    shade(p, 28.05, 28.95, 0.4, 0.7, 0.45)
-    box(p, '#8a5a30', 28.1, 28.9, 0, 0.5, 0.05, 0.48)
-    box(p, '#b9803f', 28.1, 28.9, 0.5, 0.9, 0.05, 0.36)
-    box(p, '#d39a55', 28.1, 28.9, 0.9, 1.25, 0.05, 0.22)
-    for x, h, zz, tone in ((28.18, 0.55, 0.365, '#e8efe4'), (28.45, 0.55, 0.365, '#7fc0d8'), (28.66, 0.56, 0.365, '#f2d6a0'), (28.2, 0.93, 0.225, '#f0b7b0'), (28.52, 0.94, 0.225, '#eef2f6')):
-        box(p, tone, x, x + 0.17, h, h + 0.24, zz, zz + 0.01)
-    for x in (28.14, 28.42, 28.66):
-        box(p, '#5a3819', x, x + 0.2, 0.1, 0.4, 0.48, 0.485)
-    shade(p, 28.95, 30.5, 0.45, 0.72, 0.45)
-    box(p, '#17141c', 29.0, 30.4, 0, 1.5, 0.02, 0.2)
-    for x in (29.0, 29.68, 30.34):
-        box(p, '#4a4352', x, x + 0.06, 0, 1.5, 0.2, 0.45)
-    for h in (0.02, 0.5, 0.98, 1.46):
-        box(p, '#5a5264', 29.0, 30.4, h, h + 0.05, 0.2, 0.46)
-    for h in (0.07, 0.55, 1.03):
-        picture(p, 'books', 29.06, h, 0.3, tile=True, size=(1.28, 0.36))
-    for x, tone in ((29.15, '#e8efe4'), (29.5, '#7fc0d8'), (30.0, '#f2d6a0')):
-        box(p, tone, x, x + 0.22, 1.51, 1.78, 0.25, 0.28)
-    for x in (30.9, 33.2, 35.5):
-        z = pane(p, x, x + 2.0, 1.25, 2.6, '#26262e', bars=1)
-        fill(p, 'night', x, x + 2.0, 1.25, 2.6, z, lit=True)
-        # Moonlight lies on the floor in front of each window.
-        quad(p, 'moon:0.13', [(x + 0.35, 0.005, 3.0), (x + 2.35, 0.005, 3.0), (x + 2.0, 0.005, 1.1), (x, 0.005, 1.1)])
-    shade(p, 30.8, 37.6, 0.15, 0.95, 0.5)
-    for i in range(7):
-        x = 30.85 + i * 0.94
-        box(p, '#7a6352', x, x + 0.9, 0.4, 0.5, 0.2, 0.75)
-        box(p, '#4c3b30', x, x + 0.9, 0.36, 0.48, 0.75, 0.76)
-        if i % 2 == 0 or i == 6:
-            box(p, '#9aa2b0', x + 0.1, x + 0.15, 0, 0.36, 0.68, 0.73)
-            box(p, '#9aa2b0', x + 0.7, x + 0.75, 0, 0.36, 0.68, 0.73)
-    pillar(p, '#b07a4e', '#7d5433', 37.7, 38.5)
+    box(p, '#b98a20', 18.57, 19.63, 2.27, 2.78, 0, 0.025)
+    box(p, '#e3b23c', 18.6, 19.6, 2.3, 2.75, 0, 0.03)
+    for k in range(4):
+        box(p, '#7a5510', 18.76 + k * 0.18, 18.88 + k * 0.18, 2.46, 2.6, 0.03, 0.034)
+    pillar(p, cream, '#c9bf98', 19.9, 20.5, out=0.35)
 
-    # 4. Second corner: the corridor ahead is a dark dead end; the way turns to the lab.
-    p = '4 corner'
-    box(p, '#6b675c', 38.5, 42.0, 0, 2.4, -1.5, -1.4)
-    box(p, '#15131a', 38.5, 42.0, 0, 0.12, -1.4, -1.36)
-    fill(p, 'night', 38.95, 40.85, 0.62, 1.5, -1.39, lit=True)
-    frame(p, '#7a5433', 38.85, 40.95, 0.55, 1.58, -1.39, thick=0.08, deep=0.05, bars=2)
-    box(p, '#5f4335', 41.36, 42.0, 0, LIP, -1.4, 0)
-    picture(p, 'brick', 41.36, 0.14, 0.01, tile=True, size=(0.64, 3.0))
-    box(p, '#15131a', 41.36, 42.0, 0, 0.14, 0, 0.06)
-    shade(p, 38.5, 42.0, -1.4, -0.7, 0.5)
-    shade(p, 38.5, 42.0, -0.7, 0, 0.3)
-    pillar(p, steel, '#7b8496', 42.0, 42.4)
-    box(p, '#4a4740', 42.14, 42.26, 0, 0.008, 0.48, 5.2)
-
-    # 5. Frosted glass: the student council, the print room.
-    p = '5 glass'
+    # 6. The long frosted glass, up to the corner.
+    p = 'N_glass'
+    stand()
     low = '#d6d2cc'
+    bays = (0.55, 3.2, 5.85)
+    wall(p, 0.4, 9.4, low, holes=[(x, x + 2.45, 1.1, 2.85) for x in bays])
+    for n, x0 in enumerate(bays):
+        for i in range(3):
+            picture(p, 'glass_' + 'dafebdcfe'[n * 3 + i], x0 + i * 0.817, 1.1, -0.12, lit=True, tile=True, size=(0.817, 1.74))
+        pane(p, x0, x0 + 2.45, 1.1, 2.85, steel, deep=0.12, bars=2)
+        # A band of reflected tube light across the glass, and the ledge under it.
+        for a in (0.35, 1.55):
+            quad(p, 'gloss:0.10', [(x0 + a, 1.1, -0.1), (x0 + a + 0.28, 1.1, -0.1), (x0 + a + 0.78, 2.85, -0.1), (x0 + a + 0.5, 2.85, -0.1)])
+        box(p, '#c4cad6', x0 - 0.1, x0 + 2.55, 1.0, 1.05, 0, 0.12)
+        for k in range(1, 3):
+            box(p, '#c2bdb6', x0 + k * 0.817 - 0.01, x0 + k * 0.817 + 0.01, 0.17, 1.0, 0, 0.012)
+    outlet(p, 3.0)
+    outlet(p, 8.9)
+    switch(p, 8.75, 1.3)
+    picture(p, 'sheet_b', 9.05, 1.4, 0.02)
+    # Newspaper racks.
+    shade(p, 6.55, 8.75, 0.3, 1.0, 0.45)
+    for x in (6.6, 7.7):
+        for xx in (x + 0.05, x + 0.9):
+            box(p, '#4a4f5c', xx, xx + 0.06, 0, 0.8, 0.5, 0.56)
+        quad(p, 'flat:#5b3c2c', [(x, 0.78, 0.92), (x + 1.0, 0.78, 0.92), (x + 1.0, 1.02, 0.3), (x, 1.02, 0.3)])
+        box(p, '#3f2a20', x, x + 1.0, 0.7, 0.78, 0.9, 0.93)
+        for a, b, tone in ((0.06, 0.48, '#e9ebf0'), (0.52, 0.94, '#d6dbe8')):
+            quad(p, 'flat:' + tone, [(x + a, 0.8, 0.88), (x + b, 0.8, 0.88), (x + b, 1.0, 0.36), (x + a, 1.0, 0.36)])
+            for k in range(4):
+                h, zz = 0.83 + k * 0.045, 0.8 - k * 0.116
+                quad(p, 'flat:#7d86a0', [(x + a + 0.05, h + 0.004, zz), (x + b - 0.05, h + 0.004, zz), (x + b - 0.05, h + 0.016, zz - 0.03), (x + a + 0.05, h + 0.016, zz - 0.03)])
+    # The tube that came down: it hangs by one end, and its cable still carries current.
+    quad(p, 'flat:#5a6278', [(4.05, 2.98, 0.33), (5.2, 2.2, 0.33), (5.3, 2.34, 0.33), (4.15, 3.12, 0.33)])
+    quad(p, 'flat:#aab2c4', [(4.12, 2.92, 0.36), (5.12, 2.24, 0.36), (5.16, 2.3, 0.36), (4.16, 2.98, 0.36)])
+    box(p, 'glow:#ff6a7c', 5.18, 5.25, 2.18, 2.25, 0.36, 0.37)
+    box(p, '#15131a', 5.36, 5.4, 1.5, LIP, 0.3, 0.34)
+    box(p, '#15131a', 5.24, 5.4, 1.46, 1.5, 0.3, 0.34)
+    box(p, '#15131a', 5.24, 5.28, 0.02, 1.5, 0.3, 0.34)
+    pillar(p, steel, '#7b8496', 0.0, 0.4)
+
+    # 7. Past the turn: a wooden glass room and brick, in the dark.
+    p = 'N_west'
+    pillar(p, '#7a4b30', '#5c3622', -5.6, -DEEP, out=0.2)
+    wall(p, -9.4, -5.6, '#6a4029', holes=[(-9.3, -5.7, 0.25, 2.9)])
+    box(p, '#24322f', -9.3, -5.7, 0.25, 2.9, -0.16, -0.12)
+    frame(p, '#7a4b30', -9.35, -5.65, 0.2, 2.95, -0.12, thick=0.1, deep=0.12, bars=3)
+    box(p, '#4a5a4e', -9.3, -5.7, 0.25, 1.2, -0.12, -0.11)
+    wall(p, -15.0, -9.4, '#7d5a48')
+    picture(p, 'brick', -15.0, 0.165, 0.012, tile=True, size=(5.6, 2.98))
+    box(p, '#5a5f6c', -12.0, -10.4, 1.25, 2.55, 0, 0.04)
+    box(p, '#26343a', -11.9, -11.25, 1.35, 2.45, 0.04, 0.05)
+    box(p, '#26343a', -11.15, -10.5, 1.35, 2.45, 0.04, 0.05)
+    box(p, '#8f1f28', -10.1, -9.75, 0.95, 1.4, 0, 0.18)
+    box(p, '#c22a30', -10.13, -9.72, 1.4, 1.46, 0, 0.21)
+    # The cleaning cart.
+    shade(p, -8.3, -7.1, 0.3, 1.1, 0.45)
+    box(p, '#2f4f94', -8.2, -7.7, 0.08, 0.62, 0.4, 0.9)
+    box(p, '#8fb4d6', -7.62, -7.15, 0.08, 0.95, 0.35, 0.8)
+    for k in range(3):
+        box(p, '#6f94b6', -7.58, -7.19, 0.16 + k * 0.26, 0.18 + k * 0.26, 0.8, 0.81)
+    for x, tone in ((-8.1, '#4a7fd0'), (-7.95, '#d8dce4'), (-7.82, '#c22a30')):
+        box(p, tone, x, x + 0.04, 0.5, 1.75, 0.55, 0.59)
+
+    # 8. Round the corner, still from right to left: the student council, the print room.
+    p = 'E_glass'
+    stand(east=True, mirror=42.0)
+    pillar(p, steel, '#7b8496', 42.0, 42.4)
     wall(p, 42.4, 50.4, low, holes=[(42.95, 44.05, 0, 2.3), (44.55, 47.0, 1.1, 2.85), (47.2, 48.2, 0, 2.3), (48.35, 50.3, 1.1, 2.85)])
     z = sunk(p, 42.95, 44.05, 2.3, '#86a89f', steel, deep=0.16)
     fill(p, 'glass_door', 42.95, 44.05, 0, 2.3, z + 0.01, lit=True)
-    box(p, '#e8edf4', 43.85, 43.9, 0.8, 1.35, z, z + 0.08)
+    box(p, '#e8edf4', 43.85, 43.9, 0.8, 1.35, z + 0.02, z + 0.08)
+    box(p, '#c4cad6', 42.95, 44.05, 0.0, 0.14, z + 0.01, z + 0.03)
+    quad(p, 'gloss:0.12', [(43.1, 0.2, z + 0.03), (43.3, 0.2, z + 0.03), (43.75, 2.3, z + 0.03), (43.55, 2.3, z + 0.03)])
     picture(p, 'sign_council', 43.5 - 0.99, 2.44, 0.1)
     for i, name in enumerate(('glass_a', 'glass_b', 'glass_c')):
         picture(p, name, 44.55 + i * 0.817, 1.1, -0.12, lit=True, tile=True, size=(0.817, 1.74))
     pane(p, 44.55, 47.0, 1.1, 2.85, steel, deep=0.12, bars=2)
+    for x in (44.8, 46.0):
+        quad(p, 'gloss:0.10', [(x, 1.1, -0.1), (x + 0.28, 1.1, -0.1), (x + 0.78, 2.85, -0.1), (x + 0.5, 2.85, -0.1)])
+    box(p, '#c4cad6', 44.45, 47.05, 1.0, 1.05, 0, 0.12)
+    for x in (45.37, 46.18):
+        box(p, '#c2bdb6', x - 0.01, x + 0.01, 0.17, 1.0, 0, 0.012)
+    outlet(p, 46.6)
+    # Umbrellas by the council door, paper boxes for the print room.
+    shade(p, 44.5, 45.1, 0.25, 0.75, 0.4)
+    box(p, '#4a5266', 44.55, 45.0, 0.04, 0.5, 0.25, 0.6)
+    for x, tone in ((44.6, '#c22a30'), (44.72, '#2f4f94'), (44.86, '#d8b04a')):
+        box(p, tone, x, x + 0.07, 0.3, 0.82, 0.38, 0.45)
+        box(p, '#20222c', x + 0.02, x + 0.05, 0.82, 0.95, 0.4, 0.43)
+    shade(p, 48.45, 49.75, 0.2, 0.9, 0.45)
+    for x, h, tone in ((48.5, 0.0, '#c09a68'), (49.08, 0.0, '#b48d5c'), (48.72, 0.34, '#caa573')):
+        box(p, tone, x, x + 0.54, h, h + 0.33, 0.2, 0.68)
+        box(p, '#8f6d42', x + 0.24, x + 0.3, h, h + 0.33, 0.68, 0.685)
+        box(p, '#f0ebe0', x + 0.06, x + 0.2, h + 0.12, h + 0.22, 0.68, 0.685)
     z = sunk(p, 47.2, 48.2, 2.3, '#5f877d', steel, deep=0.16)
     box(p, '#7fa79c', 47.3, 48.1, 0.1, 2.0, z, z + 0.01)
     picture(p, 'poster_note', 47.45, 1.1, z + 0.02)
-    box(p, '#1c1c22', 47.24, 47.32, 0.85, 1.15, z, z + 0.05)
+    fittings(p, 47.2, 48.2, 2.3, z + 0.01, -1, vent=False)
+    box(p, '#1c1c22', 47.24, 47.32, 1.12, 1.4, z, z + 0.05)
+    box(p, 'glow:#49f6a0', 47.26, 47.3, 1.33, 1.36, z + 0.05, z + 0.055)
     picture(p, 'sign_print', 47.7 - 0.62, 2.44, 0.1)
     fill(p, 'glass_plain', 48.35, 50.3, 1.1, 2.85, -0.12, lit=True)
     pane(p, 48.35, 50.3, 1.1, 2.85, steel, deep=0.12, bars=1)
     wall(p, 50.4, 51.4, '#aeb4c8')
     for i in range(8):
         box(p, '#8d94ac', 50.45 + i * 0.12, 50.48 + i * 0.12, 0.17, LIP, 0, 0.015)
-    box(p, '#e8edf4', 50.78, 50.98, 1.15, 1.4, 0.015, 0.05)
+    switch(p, 50.8, 1.2, wide=0.2)
+    box(p, '#c4cad6', 48.25, 50.4, 1.0, 1.05, 0, 0.12)
 
-    # 6. The lab, and the music room at the very end.
-    p = '6 lab'
+    # 9. The lab, and the music room at the very end.
+    p = 'E_lab'
     blue = '#7389cf'
     wall(p, 51.4, 58.4, blue, holes=[(54.0, 56.4, 0, 2.2)])
     casing(p, '#5267ad', 54.0, 56.4, 2.2, wide=0.14, out=0.1)
+    # Network trunking runs along the wall into the lab; a card reader, a camera, a noticeboard.
+    box(p, '#a9b8e6', 51.4, 53.3, 2.5, 2.6, 0, 0.06)
+    box(p, '#8fa1da', 51.4, 53.3, 2.5, 2.515, 0.06, 0.065)
+    for x in (51.9, 52.6):
+        box(p, '#6d80c2', x, x + 0.03, 2.5, 2.6, 0.06, 0.065)
+    box(p, '#a9b8e6', 51.62, 51.72, 0.17, 2.5, 0, 0.05)
+    box(p, '#dfe6f8', 51.55, 51.79, 1.5, 1.8, 0, 0.07)
+    for k in range(3):
+        box(p, 'glow:#63dcff', 51.6 + k * 0.06, 51.63 + k * 0.06, 1.7, 1.73, 0.07, 0.075)
+    box(p, '#3f4f8c', 52.05, 53.3, 1.15, 2.2, 0, 0.04)
+    box(p, '#263056', 52.12, 53.23, 1.22, 2.13, 0.04, 0.045)
+    picture(p, 'poster_stars', 52.17, 1.2, 0.05, size=(0.5, 0.75))
+    for x, h, name in ((52.75, 1.75, 'sheet_a'), (52.99, 1.72, 'sheet_b'), (52.77, 1.36, 'sheet_b'), (53.0, 1.33, 'sheet_a')):
+        picture(p, name, x, h, 0.05)
+    box(p, '#1a2036', 53.58, 53.74, 1.0, 1.3, 0, 0.06)
+    box(p, 'glow:#ff4a5a', 53.62, 53.7, 1.22, 1.25, 0.06, 0.065)
+    box(p, '#6b7cb8', 53.6, 53.72, 1.05, 1.17, 0.06, 0.065)
+    box(p, '#6078c4', 51.4, 53.86, 0.95, 0.99, 0, 0.02)
+    box(p, '#6078c4', 56.54, 58.4, 0.95, 0.99, 0, 0.02)
+    box(p, '#39466e', 54.1, 56.3, 0, 0.02, 0.35, 1.0)
+    box(p, '#7f95da', 54.2, 56.2, 0.02, 0.024, 0.45, 0.9)
+    box(p, '#39466e', 54.26, 56.14, 0.024, 0.028, 0.5, 0.85)
     shade(p, 53.8, 56.6, 0, 0.3, 0.35)
     box(p, '#7f95da', 53.3, 57.1, 2.42, 3.5, 0, 0.24)
     box(p, '#4a5ea3', 53.3, 57.1, 2.36, 2.42, 0, 0.24)
@@ -526,7 +758,7 @@ def model():
         x = 53.9 + i * 0.16
         sag = 0.14 * (1 - ((i % 4) - 2) ** 2 / 4)
         box(p, ('glow:#ffd98a', 'glow:#ff8f8f', 'glow:#8fe8ff')[i % 3], x, x + 0.05, 2.3 - sag, 2.35 - sag, 0.12, 0.14)
-    for name, x0, knob in (('DoorL', 54.0, 55.04), ('DoorR', 55.2, 55.28)):
+    for name, x0, knob in (('E_DoorR', 54.0, 55.04), ('E_DoorL', 55.2, 55.28)):
         box(name, '#e0cda0', x0, x0 + 1.2, 0, 2.2, -0.24, -0.2)
         box(name, '#b39c6c', x0, x0 + 0.05, 0, 2.2, -0.2, -0.19)
         box(name, '#b39c6c', x0 + 1.15, x0 + 1.2, 0, 2.2, -0.2, -0.19)
@@ -543,43 +775,27 @@ def model():
     brown = '#5a352a'
     wall(p, 58.4, 60.0, brown, holes=[(58.65, 59.75, 0, 2.1)])
     z = sunk(p, 58.65, 59.75, 2.1, '#7c3328', '#3d221b')
-    frame(p, '#e6d5bb', 58.8, 59.6, 0.2, 1.7, z, thick=0.03, deep=0.01)
+    frame(p, '#e6d5bb', 58.8, 59.6, 0.2, 1.85, z, thick=0.03, deep=0.01)
+    picture(p, 'sheet_a', 59.08, 1.2, z + 0.02)
+    box(p, '#d8b04a', 59.62, 59.68, 0.9, 1.1, z, z + 0.05)
+    for x, h, tone in ((59.86, 1.5, '#ff8a3a'), (59.82, 1.34, '#e2602a'), (59.88, 1.18, '#ffb04a')):
+        box(p, tone, x, x + 0.1, h, h + 0.12, 0, 0.04)
     picture(p, 'sign_music', 59.2 - 0.66, 2.36, 0.04)
 
     # The cut ceiling with its tubes: a few still burn.
-    p = 'ceiling'
-    lip(p, 0, 53.3)
-    lip(p, 57.1, LENGTH)
-    for x, lit, mirrored in ((9.9, False, False), (13.4, True, True), (18.0, False, False), (22.6, True, True), (28.5, True, False),
-                             (31.9, True, False), (36.4, False, False), (45.5, True, False), (49.4, False, False), (52.2, True, True)):
+    p = 'E_ceiling'
+    lip(p, 42.0, 53.3)
+    lip(p, 57.1, 60.0)
+    for x, lit, mirrored in ((45.8, True, True), (49.4, False, False), (52.2, True, False)):
         tube(p, x, lit, mirrored)
-
-    # Ends of the corridor and the near edge.
-    p = 'shell'
-    box(p, '#1b2133', -0.3, 0, 0, WALL, -0.3, 9)
-    box(p, '#1b2133', LENGTH, LENGTH + 0.3, 0, WALL, -0.3, 9)
-    box(p, '#10131f', -0.3, LENGTH + 0.3, 0, 0.3, 5.2, 9)
-    box(p, '#39415c', -0.3, LENGTH + 0.3, 0.3, 0.33, 5.2, 5.26)
-
-    # The broken projector cart that throws gold packets: not in the real corridor, it is the parry lesson.
-    p = 'Shooter'
-    shade(p, 47.3, 49.0, 1.7, 2.85, 0.5)
-    for x in (47.45, 48.7):
-        for z in (1.8, 2.5):
-            box(p, '#30343f', x, x + 0.08, 0, 0.6, z, z + 0.08)
-    box(p, '#525a6c', 47.35, 48.88, 0.56, 0.66, 1.75, 2.65)
-    box(p, '#383d4c', 47.35, 48.88, 0.56, 0.66, 2.65, 2.66)
-    box(p, '#4a5060', 47.5, 48.74, 0.66, 1.66, 1.85, 2.5)
-    box(p, '#b4b9c6', 47.5, 48.74, 0.66, 1.66, 2.5, 2.51)
-    box(p, '#7d8496', 47.5, 48.74, 0.66, 0.78, 2.51, 2.52)
-    for i in range(4):
-        box(p, '#23262f', 47.7 + i * 0.24, 47.86 + i * 0.24, 1.665, 1.67, 2.0, 2.3)
-    box(p, '#12141d', 47.6, 48.64, 0.84, 1.56, 2.51, 2.53)
-    for side in (-1, 1):
-        x = 48.12 + side * 0.24
-        box('ShooterFace', 'glow:#ff2a50', x - 0.09, x + 0.09, 1.14, 1.32, 2.53, 2.54)
-        box('ShooterFace', 'glow:#ff2a50', x - 0.09 - side * 0.06, x + 0.09 - side * 0.06, 1.35, 1.41, 2.53, 2.54)
-    box('ShooterFace', 'glow:#ff2a50', 47.92, 48.32, 0.93, 0.99, 2.53, 2.54)
+    box(p, '#1b2133', 60.0, 60.3, 0, WALL, -0.3, DEEP)
+    p = 'N_ceiling'
+    stand()
+    lip(p, 0, 25.5)
+    lip(p, -15.0, -DEEP)
+    for x, lit, mirrored in ((21.6, True, True), (17.9, False, False), (13.0, True, True), (9.7, False, False), (7.4, True, False), (1.9, True, True), (-7.5, False, False)):
+        tube(p, x, lit, mirrored)
+    box(p, '#1b2133', 25.5, 27.0, 0, WALL, -0.3, DEEP)
 
     for (part, name), (verts, faces, uvs) in parts.items():
         mesh = bpy.data.meshes.new(f'{part} {name}')

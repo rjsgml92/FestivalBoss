@@ -67,7 +67,7 @@ var cam_focus := VIEW_CENTER
 var cam_scale := View.ZOOM
 ## The flat effect layers, which slide along with the camera in the corridor.
 var layers: Array[MeshInstance3D] = []
-var slide := 0.0
+var slide := Vector2.ZERO
 
 ## Room-space point standing `height` meters above the floor point `p` (world pixels).
 static func room_point(p: Vector2, height: float = 0.0) -> Vector3:
@@ -195,14 +195,14 @@ func _build_overlays() -> void:
 	sky_plane.visible = false
 
 ## Move the layers' window along the corridor by whole sprite pixels.
-func _slide_layers(to: float) -> void:
-	to = snappedf(to, View.TEXEL_WORLD * 2.0)
+func _slide_layers(to: Vector2) -> void:
+	to = to.snapped(Vector2.ONE * View.TEXEL_WORLD * 2.0)
 	if to == slide:
 		return
 	for plane in layers:
-		plane.position.x += (to - slide) * S
+		plane.position += to_3d(VIEW_CENTER + to) - to_3d(VIEW_CENTER + slide)
 	slide = to
-	var origin := (VIEW_WORLD * 0.5 - VIEW_CENTER - Vector2(to, 0.0)) * 0.5
+	var origin := (VIEW_WORLD * 0.5 - VIEW_CENTER - to) * 0.5
 	floor_view.canvas_transform = Transform2D(0.0, Vector2(0.5, 0.5), 0.0, origin)
 	upper_view.canvas_transform = floor_view.canvas_transform
 
@@ -323,7 +323,7 @@ func _process(delta: float) -> void:
 	# Play framing: the fight floor, optionally drawn toward the student and the teacher.
 	var target := VIEW_CENTER
 	if walking:
-		target = Vector2(arena.player.position.x + 260.0, VIEW_CENTER.y)
+		target = arena.hall.look()
 	elif follow > 0.0:
 		var anchor: Vector2 = arena.player.position if arena.boss.is_vanished() else arena.player.position.lerp(arena.boss.position, 0.35)
 		var mid: Vector2 = anchor + Vector2(0.0, -50.0)
@@ -342,7 +342,7 @@ func _process(delta: float) -> void:
 		scale_now = whole_scale(cine.z)
 	cam_scale = scale_now
 	cam_focus = _clamp_focus(at, scale_now)
-	_slide_layers(cam_focus.x - VIEW_CENTER.x if walking else 0.0)
+	_slide_layers(cam_focus - VIEW_CENTER if walking else Vector2.ZERO)
 	_apply_canvas()
 	# Render on the texel grid; the leftover fraction slides the finished image, so motion is
 	# smooth and the pixels never swim. Shake moves whole texels (S 1, M 2, L 3).
@@ -392,7 +392,7 @@ func _intro_pulling(age: float) -> bool:
 ## Keep the view inside the room.
 func _clamp_focus(p: Vector2, scale_now: float) -> Vector2:
 	var half := SCREEN * 0.5 / scale_now
-	var room_view: Rect2 = Hall.VIEW if arena.hall != null and arena.hall.on else View.ROOM_VIEW
+	var room_view: Rect2 = arena.hall.view_rect() if arena.hall != null and arena.hall.on else View.ROOM_VIEW
 	var lo := room_view.position + half
 	var hi := room_view.end - half
 	return Vector2(clampf(p.x, lo.x, hi.x) if lo.x <= hi.x else room_view.get_center().x,

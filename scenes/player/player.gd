@@ -102,6 +102,9 @@ const ARENA_MAX := Vector2(1762.0, 960.0)
 ## Where the feet may go now: the fight floor, or a stretch of the corridor (hall.gd).
 var area_min := ARENA_MIN
 var area_max := ARENA_MAX
+## The corridor walks the student round a corner or through a door, or slows the first parry down.
+var led := Vector2.ZERO
+var pace := 1.0
 const SLASH_DURATION := 0.16
 const SHEET := preload("res://assets/sprites/duelist.png")
 var anim_time := 0.0
@@ -393,7 +396,7 @@ func _update_control(delta: float) -> void:
 				else:
 					_start_attack()
 			else:
-				velocity = move_input * MOVE_SPEED
+				velocity = move_input * MOVE_SPEED * pace
 				global_position += velocity * delta
 		State.ATTACK:
 			state_timer -= delta
@@ -435,6 +438,8 @@ func parry_step(delta: float) -> Vector2:
 	return _get_move_input() * PARRY_MOVE_SPEED * delta
 
 func _get_move_input() -> Vector2:
+	if led != Vector2.ZERO:
+		return led
 	var dir := Input.get_vector("move_left", "move_right", "move_up", "move_down")
 	if dir.length_squared() > 1.0:
 		dir = dir.normalized()

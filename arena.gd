@@ -1490,7 +1490,7 @@ func _update_music(delta: float) -> void:
 ## In the corridor the lab's music comes through the walls, clearer with every step.
 func _leak() -> void:
 	AudioServer.set_bus_effect_enabled(AudioServer.get_bus_index(&"Music"), 0, true)
-	var near := clampf(player.position.x / Hall.DOOR_AT.x, 0.0, 1.0)
+	var near := hall.nearness()
 	muffle.cutoff_hz = 180.0 * pow(5.0, near) * (1.0 + 6.0 * clampf(hall.leave / 0.45, 0.0, 1.0))
 
 func _muffle(on: bool, delta: float) -> void:
