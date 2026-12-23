@@ -42,8 +42,10 @@ const RUSH := preload("res://resources/patterns/red_shift.tres")
 const COMBO_SLASH := preload("res://resources/patterns/combo_slash.tres")
 const SHADOW_STEP := preload("res://resources/patterns/shadow_step.tres")
 const AFTERIMAGE_REND := preload("res://resources/patterns/afterimage_rend.tres")
+const LEAP_SLAM := preload("res://resources/patterns/leap_slam.tres")
 var rush: RedShift
 var melee: Phase2Melee
+var leap_cross_toggle := 0
 signal cut_started
 ## A glitch step to another spot by the back wall (night lab only).
 signal blinked(from: Vector2)
@@ -51,15 +53,10 @@ signal melee_impact(world_pos: Vector2, kind: StringName)
 signal attack_sound(cue: StringName)
 const CROSS := preload("res://resources/patterns/matrix_cross.tres")
 const DROP := preload("res://resources/patterns/data_drop.tres")
-## The AI room shares no attack with the night lab (친구 개편판 적용 중).
-const PHASE_TWO: Array[BossPatternData] = [CROSS, COMBO_SLASH, RUSH, DROP, SHADOW_STEP]
-## The wild mode: blades only (친구 개편판: leap_slam 제거, 3연타 배후습격 + 선회 3연속 베기).
-const PHASE_TWO_MELEE: Array[BossPatternData] = [RUSH, COMBO_SLASH, SHADOW_STEP, AFTERIMAGE_REND]
-# [기존 2페이즈 패턴 백업] — 이전 버전(도약 강타 십자 번개 포함)으로 되돌리려면 backup/pre-friend-merge 브랜치에서
-# resources/patterns/leap_slam.tres 와 phase2_melee.gd 를 복원한 뒤 아래 배열을 활성화하세요.
-# const LEAP_SLAM := preload("res://resources/patterns/leap_slam.tres")
-# const LEGACY_PHASE_TWO: Array[BossPatternData] = [CROSS, COMBO_SLASH, RUSH, DROP, SHADOW_STEP, LEAP_SLAM]
-# const LEGACY_PHASE_TWO_MELEE: Array[BossPatternData] = [RUSH, COMBO_SLASH, SHADOW_STEP, AFTERIMAGE_REND, LEAP_SLAM]
+## The AI room shares no attack with the night lab (with leap_slam restored).
+const PHASE_TWO: Array[BossPatternData] = [CROSS, COMBO_SLASH, RUSH, LEAP_SLAM, DROP, SHADOW_STEP]
+## The wild mode: blades only (with leap_slam restored).
+const PHASE_TWO_MELEE: Array[BossPatternData] = [RUSH, COMBO_SLASH, SHADOW_STEP, AFTERIMAGE_REND, LEAP_SLAM]
 var melee_only := false
 signal last_stand_started
 ## The student has held out.
@@ -140,7 +137,7 @@ const AI_RESUME_IDLE := 1.4
 # and the night lab's own attacks come back wider.
 const AI_TELL := 0.82
 const AI_TELL_BY_PATTERN := {&"error_zone": 0.95, &"mic_shockwave": 1.2, &"red_shift": 1.0, &"combo_slash": 1.0, &"shadow_step": 1.0,
-		&"afterimage_rend": 0.8}
+		&"afterimage_rend": 0.8, &"leap_slam": 0.67}
 const AI_RECOVER := 0.80
 ## Share of the newcomers' longer first warning that is kept in the AI room.
 const AI_FIRST_LOOK := 0.4
@@ -367,6 +364,7 @@ func reset_for_round(spawn_pos: Vector2) -> void:
 	hurt_flash_timer = 0.0
 	hit_action_ids.clear()
 	beam_sweep_dir = 1
+	leap_cross_toggle = 0
 	close_range_time = 0.0
 	last_was_mic_wave = false
 	mic_knockback_applied = false
@@ -629,6 +627,11 @@ func _start_pattern(chosen: BossPatternData) -> void:
 			melee.lead = 0.45 if melee_only else 0.60
 		&"afterimage_rend":
 			melee = Phase2Melee.make_rend(global_position, target_player.global_position, current_pattern.radius)
+		&"leap_slam":
+			melee = Phase2Melee.make_leap(global_position, target_player.global_position, current_pattern.radius, (leap_cross_toggle % 2) == 1)
+			melee.waves = 3 if melee_only else 0
+			melee.lock = 0.95 if melee_only else 0.75
+			leap_cross_toggle += 1
 		&"glasses_beam":
 			_setup_glasses_beam_telegraph()
 		&"code_transmission":
@@ -717,6 +720,9 @@ func active_time() -> float:
 		match current_pattern.pattern_id:
 			&"glasses_beam": return AI_BEAM_SWEEP * 2.0 + AI_BEAM_GAP
 			&"red_shift": return current_pattern.active_duration / AI_RUSH_TEMPO
+			&"leap_slam":
+				if melee != null and melee.waves == 0:
+					return Phase2Melee.LEAP_LAND_TIME + 0.42
 	return current_pattern.active_duration
 
 func _aim_rush() -> void:
@@ -1155,10 +1161,14 @@ func _update_active_pattern(delta: float) -> void:
 				_golden(current_action_id)
 		&"last_exam":
 			_step_exam(delta)
-		&"combo_slash", &"shadow_step", &"afterimage_rend":
+		&"combo_slash", &"shadow_step", &"afterimage_rend", &"leap_slam":
 			if state_timer <= 0.000001 or melee == null:
+				var finished_leap := current_pattern.pattern_id == &"leap_slam"
 				melee = null
-				_enter_recover()
+				if finished_leap:
+					_enter_stunned(1.5, "도약 강타 후 경직 (1.5초)")
+				else:
+					_enter_recover()
 				return
 			var previous_melee_pos := global_position
 			melee.clock = state_duration - state_timer
@@ -1571,7 +1581,12 @@ func is_vanished() -> bool:
 		return false
 	if melee.kind == &"shadow_step" and state == State.ACTIVE and melee.stage == 0:
 		return true
-	return melee.visual_alpha <= 0.05
+	if melee.kind == &"leap_slam":
+		if state == State.TELEGRAPH and melee.visual_air_height >= 20.0:
+			return true
+		if state == State.ACTIVE and melee.age < Phase2Melee.LEAP_LAND_TIME:
+			return true
+	return melee.visual_alpha <= 0.05 or melee.visual_air_height >= 80.0
 
 func is_trajectory_active() -> bool:
 	return current_pattern != null and exam == null and state in [State.TELEGRAPH, State.ACTIVE] and not is_vanished()
@@ -1711,10 +1726,12 @@ func _draw_forming(frame: int) -> void:
 			draw_texture_rect_region(SHEET, Rect2(spot, Vector2(6, 6)), Rect2(frame * 64 + cell.x, cell.y, 2, 2))
 
 func _draw() -> void:
+	var air_y := melee.visual_air_height if melee != null and state in [State.TELEGRAPH, State.ACTIVE] else 0.0
 	var vis_alpha := melee.visual_alpha if melee != null and state in [State.TELEGRAPH, State.ACTIVE] else 1.0
 	if vis_alpha <= 0.01:
 		return
-	draw_set_transform(Vector2.ZERO, 0.0, Vector2(1.0, 0.4) * smoothstep(0.35, 0.8, forming))
+	var shadow_scale := clampf(1.0 - air_y / 700.0, 0.35, 1.0)
+	draw_set_transform(Vector2.ZERO, 0.0, Vector2(shadow_scale, 0.4 * shadow_scale) * smoothstep(0.35, 0.8, forming))
 	draw_circle(Vector2.ZERO, 71, Color("0a0c276e"))
 	draw_set_transform(Vector2.ZERO)
 	if state == State.TRANSITION:
@@ -1826,6 +1843,8 @@ func _draw() -> void:
 		draw_texture_rect_region(SHEET, Rect2(-96,-96,192,192), Rect2(frame*64,0,64,64), Color("fff2b8"))
 		BladeFX.glint(self, Vector2(72, 0), Vector2.RIGHT, 38.0, SignalFX.GOLD, 0.98)
 	else:
+		if air_y > 0.5:
+			draw_set_transform(Vector2(0.0, -air_y))
 		rig.draw(self, tint, rattle)
 	draw_set_transform(Vector2.ZERO)
 	if state == State.STUNNED and last_stand != SPENT:

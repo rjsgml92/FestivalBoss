@@ -1,14 +1,10 @@
 class_name Phase2Melee
 extends RefCounted
-## Geometry and timing model for the three Phase 2 melee patterns (친구 개편판 적용 중):
+## Geometry and timing model for the four Phase 2 melee patterns:
 ## 1) combo_slash      (#5: circling 3-hit combo with crisp gaps between slashes)
 ## 2) shadow_step      (#6: gone, "!", out and a cut, three times over; the last one is huge)
 ## 3) afterimage_rend  (#7: 2s player-tracking floor trajectory -> boss rockets like a projectile -> wide scar detonation)
-##
-## [기존 2페이즈 패턴 백업]
-## 이전 버전의 도약 강타(leap_slam, 십자 붉은 번개 3연파 + 착지 후 1.5초 경직),
-## 단발 랜덤 은신 배후 습격(shadow_step), 기존 3연속 베기(combo_slash) 전체 코드는
-## 로컬 백업 브랜치 `backup/pre-friend-merge` 에 원본 그대로 보존되어 있습니다.
+## 4) leap_slam        (#9: 3s off-map homing fixed + cross -> heavy slam -> 3 crimson lightning waves -> 1.5s stun)
 
 const LOW := RedShift.LOW
 const HIGH := RedShift.HIGH
@@ -62,6 +58,19 @@ const REND_AIM_DEADZONE := 8.0
 const REND_LOW := Vector2(220.0, 265.0)
 const REND_HIGH := Vector2(1700.0, 910.0)
 
+# Pattern #9: leap_slam (leap off-map -> 3s homing + cross -> heavy slam -> 3 fixed + ground blade waves)
+const LEAP_VANISH_PROG := 0.16 # rises off-map in first ~0.48s, then completely invisible while tracking
+const LEAP_LAND_TIME := 0.10
+const LEAP_WAVE_1_START := 0.22
+const LEAP_WAVE_1_END := 0.54
+const LEAP_WAVE_2_START := 0.58
+const LEAP_WAVE_2_END := 0.90
+const LEAP_WAVE_3_START := 0.94
+const LEAP_WAVE_3_END := 1.34
+const LEAP_WAVE_LEN := 1040.0
+const LEAP_WAVE_HALF_W := 66.0
+const LEAP_WAVE_3_HALF_W := 78.0
+
 var kind: StringName = &""
 var age: float = 0.0
 ## Seconds since the warning ended; negative while it runs.
@@ -82,6 +91,13 @@ var swoop_from := Vector2.ZERO
 var swoop_at := 0.0
 var swoop_turn := 0.0
 var shadow_spot := Vector2.ZERO
+## Ground waves after the leap; 0 leaves only the landing circle (Festival mode).
+var waves := 3
+## The leap: the share of the warning after which its mark stops following.
+var lock := 0.90
+var diagonal_cross: bool = false
+var active_wave_index: int = 0 # 1, 2, or 3 for leap_slam
+var visual_air_height: float = 0.0
 var visual_alpha: float = 1.0
 var events_fired: Dictionary = {}
 
@@ -116,6 +132,17 @@ static func make_rend(boss_pos: Vector2, player_pos: Vector2, blast_half_w: floa
 	m.start = boss_pos
 	m.origin = boss_pos
 	m.update_rend_trajectory(boss_pos, player_pos)
+	return m
+
+static func make_leap(boss_pos: Vector2, player_pos: Vector2, slam_radius: float, _use_diagonal: bool = false) -> Phase2Melee:
+	var m := Phase2Melee.new()
+	m.kind = &"leap_slam"
+	m.radius = slam_radius
+	m.start = boss_pos
+	m.origin = boss_pos
+	m.finish = player_pos.clamp(LOW, HIGH)
+	m.facing = _safe_dir(boss_pos, m.finish, Vector2.DOWN)
+	m.diagonal_cross = false # Always fixed + cross!
 	return m
 
 ## Behind the student, but never where the last cut came from, and never so that they are pinned
@@ -192,6 +219,7 @@ func fire_once(key: StringName) -> bool:
 	return true
 
 func step_telegraph(progress: float, boss_pos: Vector2, player_pos: Vector2, player_facing: Vector2) -> void:
+	visual_air_height = 0.0
 	visual_alpha = 1.0
 	match kind:
 		&"combo_slash":
@@ -204,6 +232,18 @@ func step_telegraph(progress: float, boss_pos: Vector2, player_pos: Vector2, pla
 			# Continuously track the player during the 2-second telegraph, locking just before launch.
 			if progress < 0.94:
 				update_rend_trajectory(boss_pos, player_pos)
+		&"leap_slam":
+			if progress < LEAP_VANISH_PROG:
+				var rise := progress / LEAP_VANISH_PROG
+				visual_air_height = 980.0 * rise * rise
+				visual_alpha = 1.0 - smoothstep(0.65, 1.0, rise)
+			else:
+				# Completely vanished off the map while the fixed + cross homes on player's feet!
+				visual_air_height = 980.0
+				visual_alpha = 0.0
+			if progress < lock:
+				finish = player_pos.clamp(LOW, HIGH)
+				facing = _safe_dir(start, finish, Vector2.DOWN)
 
 func advance_active(new_age: float, boss_pos: Vector2, player_pos: Vector2, player_facing: Vector2) -> Dictionary:
 	var result := {
@@ -218,6 +258,7 @@ func advance_active(new_age: float, boss_pos: Vector2, player_pos: Vector2, play
 	}
 	age = new_age
 	visual_alpha = 1.0
+	visual_air_height = 0.0
 
 	match kind:
 		&"combo_slash":
@@ -365,6 +406,61 @@ func advance_active(new_age: float, boss_pos: Vector2, player_pos: Vector2, play
 					result["hit"] = true
 					result["action_offset"] = 1
 
+		&"leap_slam":
+			if age < LEAP_LAND_TIME:
+				stage = 1
+				active_wave_index = 0
+				var drop_t := age / LEAP_LAND_TIME
+				result["boss_pos"] = finish
+				origin = finish
+				visual_alpha = 1.0
+				visual_air_height = 760.0 * (1.0 - drop_t * drop_t)
+			else:
+				result["boss_pos"] = finish
+				origin = finish
+				visual_alpha = 1.0
+				visual_air_height = 0.0
+				if fire_once(&"leap_land"):
+					result["cue"] = &"boss_data_land"
+					result["impact_kind"] = &"leap_land"
+					result["impact_pos"] = finish
+				if age <= LEAP_LAND_TIME + 0.16 and player_pos.distance_squared_to(finish) <= radius * radius:
+					result["hit"] = true
+					result["action_offset"] = 0
+				if waves > 0 and age >= LEAP_WAVE_1_START and age < LEAP_WAVE_2_START:
+					stage = 3
+					active_wave_index = 1
+					if fire_once(&"leap_wave_1"):
+						result["cue"] = &"boss_cross_ignite"
+						result["impact_kind"] = &"leap_wave"
+						result["impact_pos"] = finish
+					if age <= LEAP_WAVE_1_END and _check_wave_hit(player_pos, 1, age - LEAP_WAVE_1_START, LEAP_WAVE_HALF_W):
+						result["hit"] = true
+						result["action_offset"] = 1
+				elif waves > 1 and age >= LEAP_WAVE_2_START and age < LEAP_WAVE_3_START:
+					stage = 4
+					active_wave_index = 2
+					if fire_once(&"leap_wave_2"):
+						result["cue"] = &"boss_cross_ignite"
+						result["impact_kind"] = &"leap_wave"
+						result["impact_pos"] = finish
+					if age <= LEAP_WAVE_2_END and _check_wave_hit(player_pos, 2, age - LEAP_WAVE_2_START, LEAP_WAVE_HALF_W):
+						result["hit"] = true
+						result["action_offset"] = 2
+				elif waves > 2 and age >= LEAP_WAVE_3_START:
+					stage = 5
+					active_wave_index = 3
+					if fire_once(&"leap_wave_3"):
+						result["cue"] = &"boss_mic_impact"
+						result["impact_kind"] = &"leap_wave_final"
+						result["impact_pos"] = finish
+					if age <= LEAP_WAVE_3_END and _check_wave_hit(player_pos, 3, age - LEAP_WAVE_3_START, LEAP_WAVE_3_HALF_W):
+						result["hit"] = true
+						result["action_offset"] = 3
+				else:
+					stage = 2
+					active_wave_index = 0
+
 	return result
 
 func _stepping(beat: float) -> Vector2:
@@ -472,6 +568,26 @@ func contact_time(foot: Vector2, wait: float, now: float) -> float:
 			return due if _point_seg_dist(foot, start, finish + facing * COMBO_THRUST_LEN) <= COMBO_THRUST_HALF_W else INF
 		return due if _in_arc(foot, finish, facing, radius, COMBO_SLASH_HALF_ARC) else INF
 	return INF
+
+func _check_wave_hit(player_pos: Vector2, wave_idx: int, local_age: float, half_w: float) -> bool:
+	var wave_reach := LEAP_WAVE_LEN * smoothstep(0.0, 0.20, local_age)
+	for dir in get_cross_dirs_for_wave(wave_idx):
+		if _point_seg_dist(player_pos, finish, finish + dir * wave_reach) <= half_w:
+			return true
+	return false
+
+func get_cross_dirs_for_wave(_wave_idx: int) -> Array[Vector2]:
+	return [
+		Vector2.RIGHT,
+		Vector2.DOWN,
+		Vector2.LEFT,
+		Vector2.UP,
+	]
+
+func get_cross_dirs() -> Array[Vector2]:
+	if waves == 0:
+		return []
+	return get_cross_dirs_for_wave(1)
 
 static func arc_polygon(center: Vector2, dir: Vector2, r: float, half_arc: float) -> PackedVector2Array:
 	var pts := PackedVector2Array([center])

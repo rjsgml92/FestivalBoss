@@ -36,13 +36,13 @@ func run() -> void:
 	player = game.player
 	game.set_mode(2)
 
-	# 1. Verify Phase 2 melee rotation order (all 4 melee patterns)
+	# 1. Verify Phase 2 melee rotation order (all 5 melee patterns including leap_slam)
 	enter_p2()
 	var order: Array[StringName] = []
 	for _k in 6:
 		boss._begin_next_pattern()
 		order.append(boss.current_pattern.pattern_id)
-	verify(order == [&"red_shift", &"combo_slash", &"shadow_step", &"afterimage_rend", &"red_shift", &"combo_slash"], "phase 2 melee rotation order")
+	verify(order == [&"red_shift", &"combo_slash", &"shadow_step", &"afterimage_rend", &"leap_slam", &"red_shift"], "phase 2 melee rotation order")
 
 	# 2. Pattern #5: combo_slash — golden parryable + readable beat gaps
 	enter_p2()
@@ -157,7 +157,7 @@ func run() -> void:
 		seen.append(boss.current_pattern.pattern_id)
 	for id: StringName in [&"glasses_beam", &"code_transmission", &"error_zone", &"red_compile", &"mic_shockwave"]:
 		verify(not seen.has(id), "not in the festival AI room: " + id)
-	for id: StringName in [&"matrix_cross", &"data_drop", &"red_shift", &"combo_slash", &"shadow_step"]:
+	for id: StringName in [&"matrix_cross", &"data_drop", &"red_shift", &"combo_slash", &"shadow_step", &"leap_slam"]:
 		verify(seen.has(id), "in the festival AI room: " + id)
 	player.global_position = Vector2(960, 660)
 	boss.force_pattern_for_test(&"shadow_step")
@@ -316,6 +316,25 @@ func run() -> void:
 	player.trigger_test_parry()
 	step(8)
 	verify(player.hp == 100 and boss.state == BossController.State.STUNNED and boss.hp == hp_before_rend_parry - boss.dealt(boss.REFLECT_DAMAGE), "afterimage_rend rocket dash can be parried to cancel blast & stun boss")
+
+	# 5. Pattern #9: leap_slam — 3s off-map vanish + fixed + homing -> slam -> 3 lightning waves -> 1.5s stun
+	enter_p2()
+	boss.global_position = Vector2(960, 420)
+	player.global_position = Vector2(960, 620)
+	boss.force_pattern_for_test(&"leap_slam")
+	step(40) # vanished in the sky while tracking player
+	verify(boss.is_vanished() and boss.melee.visual_alpha <= 0.05, "leap_slam boss vanishes off-map during 3s homing")
+	var hp_leap_vanished := boss.hp
+	player.global_position = boss.global_position
+	player.trigger_test_attack(Vector2.UP)
+	verify(boss.hp == hp_leap_vanished, "cannot hit vanished leap_slam boss")
+	player.global_position = Vector2(560, 660) # move far away from slam & cross
+	boss._activate_current_pattern()
+	step(12) # past landing
+	verify(not boss.is_vanished(), "leap_slam boss reappears on landing")
+	while boss.state == BossController.State.ACTIVE:
+		step(1)
+	verify(boss.state == BossController.State.STUNNED and boss.state_timer > 1.35 and boss.state_timer <= 1.51, "leap_slam enters 1.5s stun after finishing")
 
 	# 7. Reset clears melee state cleanly
 	game.reset_round()

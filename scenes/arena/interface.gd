@@ -26,6 +26,7 @@ const PATTERNS := {
 	&"combo_slash": ["연속 참격", "원이 노래지면 우클릭"],
 	&"shadow_step": ["배후 습격", "느낌표가 뜰 때마다 멀리 피하기"],
 	&"afterimage_rend": ["잔상 폭파", "우클릭 패링 또는 줄 밖으로"],
+	&"leap_slam": ["도약 강타", "원과 십자 밖으로 이동"],
 	&"glasses_beam": ["안경 빔", "빔을 가로질러 대시"],
 	&"code_transmission": ["코드 전송", "금색이 닿을 때 우클릭"],
 	&"red_compile": ["오류 컴파일", "선 옆으로 피하거나 우클릭"],
@@ -422,6 +423,8 @@ func _first_look() -> void:
 		game.hall.remind(self, _screen(player.get_body_center()), PATTERNS[id][1].trim_suffix(" 대시"))
 		return
 	var hint := Pad.words(PATTERNS.get(id, ["", ""])[1])
+	if id == &"leap_slam" and boss.melee != null and boss.melee.waves == 0:
+		hint = "원 밖으로 이동"
 	var w := FONT.get_string_size(hint, HORIZONTAL_ALIGNMENT_LEFT, -1, 36).x + 72.0
 	_box(960 - w / 2, 96, w, 62, NIGHT)
 	_box(960 - w / 2, 96, w, 5, tone)

@@ -567,7 +567,7 @@ func play_log() -> void:
 	var head := file.get_csv_line()
 	var row := file.get_csv_line()
 	var second := file.get_csv_line()
-	check(head.size() == 22 and row.size() == 22 and second.size() == 22, "one header, one line per round")
+	check(head.size() == 23 and row.size() == 23 and second.size() == 23, "one header, one line per round")
 	check(row[1] == "축제" and row[2] == "패배" and row[9] == "2" and row[10] == "안경 빔", "mode, result, hits and cause of the last hit")
 	check(row[head.find("피격: 마이크 음파")] == "1" and row[head.find("피격: 안경 빔")] == "1", "hits per pattern")
 	file.close()

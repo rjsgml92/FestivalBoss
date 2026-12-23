@@ -53,7 +53,7 @@ static func floor_marks(c: CanvasItem, b: BossController) -> void:
 			if live and b.rush.age < RedShift.RUN:
 				var foot := b.rush.at(b.rush.age)
 				BladeFX.jet(c,foot,b.rush.direction,minf(b.rush.age*840,170),true,not b.melee_only,false,b.melee_only)
-		&"combo_slash", &"shadow_step", &"afterimage_rend":
+		&"combo_slash", &"shadow_step", &"afterimage_rend", &"leap_slam":
 			if b.melee != null:
 				_melee_floor(c, b.melee, t, live, b.press_now(), b.melee_only)
 		&"red_compile":
@@ -214,7 +214,7 @@ static func upper(c: CanvasItem,b: BossController) -> void:
 	match b.current_pattern.pattern_id:
 		&"red_shift":
 			_rush_cut(c,b.rush,t,live,b.get_body_center(),true if b.melee_only else b.press_now(),b.melee_only)
-		&"combo_slash", &"shadow_step", &"afterimage_rend":
+		&"combo_slash", &"shadow_step", &"afterimage_rend", &"leap_slam":
 			if b.melee != null:
 				_melee_upper(c, b, b.melee, live)
 		&"red_compile":
@@ -451,11 +451,133 @@ static func _melee_floor(c: CanvasItem, m: Phase2Melee, t: float, live: bool, pr
 						c.draw_circle(p, hw * (0.55 + 0.65 * blast_t), Color(1.0, 0.25, 0.35, 0.36 * power))
 						var cross_dir := side.rotated(0.4 if i % 2 == 0 else -0.4)
 						BladeFX.shard(c, p, cross_dir, hw * 1.35, 13.0 * power, Color(WHITE, power))
+		&"leap_slam":
+			var l_ink := DARK_INK if wild_style else INK
+			var l_red := DARK_RED if wild_style else RED
+			var l_hi := DARK_HI if wild_style else RED
+			var l_core := DARK_CORE if wild_style else WHITE
+			var fixed_dirs := m.get_cross_dirs()
+			var landing_prog := t if not live else 1.0
+			var slammed := live and m.age >= Phase2Melee.LEAP_LAND_TIME
+			var slam_hot := slammed and m.age <= Phase2Melee.LEAP_LAND_TIME + 0.16
+			c.draw_circle(m.finish, m.radius, (Color(0.32, 0.02, 0.07, 0.72) if slam_hot else Color(0.20, 0.01, 0.05, 0.34)) if wild_style else (Color("ee174a85") if slam_hot else Color("f526522e")))
+			c.draw_arc(m.finish, m.radius, 0, TAU, 48, l_ink, 8)
+			c.draw_arc(m.finish, m.radius, 0, TAU, 48, l_core if slam_hot else l_red, 4)
+			if not slammed:
+				c.draw_arc(m.finish, m.radius * landing_prog, 0, TAU, 44, l_hi, 9 if t >= m.lock else 6)
+				for dir in fixed_dirs:
+					var end_pt := m.finish + dir * Phase2Melee.LEAP_WAVE_LEN
+					var lside := dir.orthogonal() * Phase2Melee.LEAP_WAVE_HALF_W
+					c.draw_line(m.finish, end_pt, Color(0.22, 0.01, 0.05, 0.28) if wild_style else Color("f5265226"), Phase2Melee.LEAP_WAVE_HALF_W * 1.85)
+					for s in [-1, 1]:
+						c.draw_line(m.finish + lside * s, end_pt + lside * s, l_ink, 6)
+						c.draw_line(m.finish + lside * s, end_pt + lside * s, l_core if t >= m.lock else l_red, 3)
+					c.draw_line(m.finish, m.finish + dir * (m.radius * 1.25), l_core if t >= m.lock else l_hi, 5)
+			else:
+				for ci in 10:
+					var ca := ci * TAU / 10.0 + 0.15
+					var cp := m.finish + Vector2.from_angle(ca) * (m.radius * 0.98)
+					c.draw_line(m.finish + Vector2.from_angle(ca) * 30.0, cp, l_ink, 6)
+					c.draw_line(m.finish + Vector2.from_angle(ca) * 30.0, cp, Color(l_hi, 0.8), 2.5)
+				for dir in fixed_dirs:
+					var end_pt := m.finish + dir * Phase2Melee.LEAP_WAVE_LEN
+					c.draw_line(m.finish, end_pt, Color(0.22, 0.01, 0.05, 0.24) if wild_style else Color("f526521e"), Phase2Melee.LEAP_WAVE_HALF_W * 1.7)
+			if live and m.active_wave_index >= 1:
+				var w_start := Phase2Melee.LEAP_WAVE_1_START if m.active_wave_index == 1 else (Phase2Melee.LEAP_WAVE_2_START if m.active_wave_index == 2 else Phase2Melee.LEAP_WAVE_3_START)
+				var w_end := Phase2Melee.LEAP_WAVE_1_END if m.active_wave_index == 1 else (Phase2Melee.LEAP_WAVE_2_END if m.active_wave_index == 2 else Phase2Melee.LEAP_WAVE_3_END)
+				var w_hw := Phase2Melee.LEAP_WAVE_3_HALF_W if m.active_wave_index == 3 else Phase2Melee.LEAP_WAVE_HALF_W
+				var local_age := m.age - w_start
+				if m.age <= w_end:
+					var w_prog := clampf(local_age / (w_end - w_start), 0.0, 1.0)
+					var w_power := 1.0 - smoothstep(0.52, 1.0, w_prog)
+					var reach := Phase2Melee.LEAP_WAVE_LEN * smoothstep(0.0, 0.18, local_age)
+					var flicker := int(m.age * 36.0) + m.active_wave_index * 17
+					var overcharged := m.active_wave_index == 3
+					for d_idx in fixed_dirs.size():
+						var dir := fixed_dirs[d_idx]
+						var end_pt := m.finish + dir * reach
+						var lside := dir.orthogonal()
+						c.draw_line(m.finish, end_pt, Color(0.22, 0.01, 0.05, 0.62 * w_power) if wild_style else Color(0.75, 0.04, 0.22, 0.44 * w_power), w_hw * 2.05)
+						c.draw_line(m.finish, end_pt, Color(0.68, 0.05, 0.16, 0.50 * w_power) if wild_style else Color(1.0, 0.16, 0.36, 0.34 * w_power), w_hw * 1.1)
+						_crimson_bolt(c, m.finish, end_pt, 15.0 if overcharged else 12.0, w_power, flicker + d_idx * 31, overcharged, wild_style)
+						_crimson_bolt(c, m.finish + lside * (w_hw * 0.42), end_pt + lside * (w_hw * 0.36), 7.0, w_power * 0.9, flicker + d_idx * 47 + 9, overcharged, wild_style)
+						_crimson_bolt(c, m.finish - lside * (w_hw * 0.42), end_pt - lside * (w_hw * 0.36), 7.0, w_power * 0.9, flicker + d_idx * 61 + 19, overcharged, wild_style)
 
 static func _melee_upper(c: CanvasItem, b: BossController, m: Phase2Melee, live: bool) -> void:
 	_ambush_mark(c, m)
 	if m.kind == &"combo_slash" or (m.kind == &"shadow_step" and m.stage > 0):
 		_melee_blade(c, b, m)
+	if not live or m.kind != &"leap_slam":
+		return
+	if m.age >= Phase2Melee.LEAP_LAND_TIME and m.age <= Phase2Melee.LEAP_LAND_TIME + 0.42:
+		var u := clampf((m.age - Phase2Melee.LEAP_LAND_TIME) / 0.42, 0.0, 1.0)
+		var power := 1.0 - u
+		c.draw_arc(m.finish, lerpf(48.0, m.radius * 1.35, u), 0, TAU, 48, Color(WHITE, power), 15.0 * power)
+		c.draw_arc(m.finish, lerpf(24.0, m.radius * 1.10, u), 0, TAU, 48, Color(DARK_RED if b.melee_only else RED, power), 10.0 * power)
+		for d_i in 14:
+			var ang := d_i * TAU / 14.0 + 0.25
+			var spread := lerpf(28.0, 265.0 + float((d_i * 37) % 90), u)
+			var arc_y := -sin(PI * minf(1.0, u * 1.15)) * (160.0 + float((d_i * 53) % 130))
+			var dp := m.finish + Vector2(cos(ang) * spread, sin(ang) * spread * 0.55 + arc_y)
+			var shard_dir := Vector2(cos(ang) * 0.45, -1.0 + u * 1.4).normalized()
+			BladeFX.shard(c, dp, shard_dir, 26.0 * power, 9.0 * power, Color(DARK_INK if b.melee_only else INK, power))
+			BladeFX.shard(c, dp, shard_dir, 20.0 * power, 5.5 * power, Color((DARK_HI if d_i % 3 == 0 else DARK_RED) if b.melee_only else (AMBER if d_i % 3 == 0 else RED), power))
+	if m.active_wave_index >= 1:
+		var w_start := Phase2Melee.LEAP_WAVE_1_START if m.active_wave_index == 1 else (Phase2Melee.LEAP_WAVE_2_START if m.active_wave_index == 2 else Phase2Melee.LEAP_WAVE_3_START)
+		var w_end := Phase2Melee.LEAP_WAVE_1_END if m.active_wave_index == 1 else (Phase2Melee.LEAP_WAVE_2_END if m.active_wave_index == 2 else Phase2Melee.LEAP_WAVE_3_END)
+		var local_age := m.age - w_start
+		if m.age <= w_end:
+			var w_prog := clampf(local_age / (w_end - w_start), 0.0, 1.0)
+			var w_power := 1.0 - smoothstep(0.52, 1.0, w_prog)
+			var reach := Phase2Melee.LEAP_WAVE_LEN * smoothstep(0.0, 0.18, local_age)
+			var overcharged := m.active_wave_index == 3
+			var pillar_scale := 1.28 if overcharged else 1.0
+			var flicker := int(m.age * 40.0) + m.active_wave_index * 23
+			var dirs := m.get_cross_dirs_for_wave(m.active_wave_index)
+			for d_idx in dirs.size():
+				var dir := dirs[d_idx]
+				for s_idx in 6:
+					var dist := 110.0 + float(s_idx) * 165.0
+					if dist > reach:
+						break
+					var base_pt := m.finish + dir * dist
+					var bolt_h := (165.0 + float((s_idx * 43) % 95)) * pillar_scale * (0.55 + 0.45 * w_power)
+					var top_pt := base_pt + Vector2(dir.x * 26.0, -bolt_h)
+					_crimson_bolt(c, base_pt, top_pt, 12.0 * pillar_scale, w_power, flicker + d_idx * 19 + s_idx * 37, overcharged, b.melee_only)
+					c.draw_circle(base_pt, 24.0 * w_power * pillar_scale, Color(0.55, 0.03, 0.12, 0.58 * w_power) if b.melee_only else Color(1.0, 0.15, 0.35, 0.45 * w_power))
+					BladeFX.glint(c, base_pt, dir, 26.0 * w_power * pillar_scale, (DARK_HI if overcharged else DARK_RED) if b.melee_only else (GOLD if overcharged else RED), w_power)
+
+static func _crimson_bolt(c: CanvasItem, a: Vector2, b: Vector2, width: float, power: float, seed_val: int, overcharged: bool = false, dark: bool = false) -> void:
+	if power <= 0.02 or a.distance_squared_to(b) < 4.0:
+		return
+	var segs := 7
+	var dir := a.direction_to(b)
+	var perp := dir.orthogonal()
+	var total_len := a.distance_to(b)
+	var jitter_amp := clampf(total_len * 0.075, 10.0, 36.0)
+	var pts := PackedVector2Array()
+	pts.append(a)
+	for i in range(1, segs):
+		var frac := float(i) / float(segs)
+		var h := sin(float(seed_val * 17 + i * 73)) * cos(float(seed_val * 11 + i * 29))
+		pts.append(a.lerp(b, frac) + perp * (h * jitter_amp))
+	pts.append(b)
+	var outer_c := Color(0.14, 0.01, 0.04, 0.85 * power) if dark else Color(0.45, 0.03, 0.16, 0.65 * power)
+	var mid_c := Color(0.76, 0.06, 0.18, 0.96 * power) if dark else Color(1.0, 0.20, 0.38, 0.95 * power)
+	var core_c := Color(1.0, 0.78, 0.84, power) if dark else Color(1.0, 0.92, 0.80 if overcharged else 0.92, power)
+	var fork_c := Color(0.68, 0.05, 0.16, 0.88 * power) if dark else Color(1.0, 0.15, 0.34, 0.82 * power)
+	c.draw_polyline(pts, outer_c, width * 2.4)
+	c.draw_polyline(pts, mid_c, width)
+	c.draw_polyline(pts, core_c, maxf(2.5, width * 0.36))
+	for f_idx in [4]:
+		if f_idx < pts.size() - 1:
+			var origin_pt := pts[f_idx]
+			var side_sign := 1.0 if ((seed_val + f_idx) % 2 == 0) else -1.0
+			var fork_dir := dir.rotated(side_sign * 0.65)
+			var fork_len := clampf(total_len * 0.16, 28.0, 88.0)
+			var mid_pt := origin_pt + fork_dir * (fork_len * 0.55) + perp * (side_sign * 10.0)
+			var tip_pt := origin_pt + fork_dir * fork_len
+			c.draw_polyline(PackedVector2Array([origin_pt, mid_pt, tip_pt]), fork_c, maxf(2.5, width * 0.48))
 
 ## Beside the teacher the gauge fills: an orange circle round the teacher shows how near, and
 ## light runs from the teacher to the student while it does.

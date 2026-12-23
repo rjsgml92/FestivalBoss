@@ -115,4 +115,9 @@ func _melee_marked(m: Phase2Melee, p: Vector2, warned: bool, progress: float) ->
 			if warned or (m.stage == 0 and not m.marked()):
 				return false
 			return p.distance_to(m.finish) < m.radius + 30.0 and absf(m.facing.angle_to(p - m.finish)) < Phase2Melee.SHADOW_HALF_ARC + 0.15
+		&"leap_slam":
+			if warned and progress < m.lock:
+				return false
+			var off := p - m.finish
+			return off.length() < m.radius + 30.0 or m.waves > 0 and minf(absf(off.x), absf(off.y)) < Phase2Melee.LEAP_WAVE_3_HALF_W + 24.0
 	return false
