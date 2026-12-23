@@ -104,6 +104,24 @@ func step(delta: float, boss: BossController) -> void:
 				r = 2
 				al = 1.0
 				ar = 1.0
+			&"combo_slash":
+				# The blade hand up before each cut, out with it.
+				tone = GOLD
+				r = 3 if not live or boss.melee == null or boss.melee.stage in [2, 4] else 2
+				ar = 1.0
+			&"afterimage_rend":
+				tone = GOLD
+				r = 2
+				ar = 1.0
+			&"shadow_step":
+				l = 2
+				r = 2
+				al = 1.0
+				ar = 1.0
+				eyes = 3
+			&"leap_slam":
+				l = 3 if not live else 2
+				r = l
 			&"error_zone":
 				l = 2
 				al = 1.0

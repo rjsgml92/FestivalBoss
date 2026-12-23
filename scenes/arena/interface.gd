@@ -16,7 +16,11 @@ const MUTED := Color("abb7d9")
 const START_BUTTON := Rect2(108,682,633,104)
 const RETRY_BUTTON := Rect2(620,723,680,95)
 const PATTERNS := {
-	&"red_shift": ["코드 절단", "옆으로 피하거나 우클릭"],
+	&"red_shift": ["코드 절단", "우클릭 패링 또는 원 밖으로"],
+	&"combo_slash": ["연속 참격", "원이 하얘지면 우클릭"],
+	&"shadow_step": ["배후 습격", "느낌표가 뜬 곳에서 멀리 대시"],
+	&"afterimage_rend": ["잔상 폭파", "우클릭 패링 또는 줄 밖으로"],
+	&"leap_slam": ["도약 강타", "원과 십자 밖으로 이동"],
 	&"glasses_beam": ["안경 빔", "빔을 가로질러 대시"],
 	&"code_transmission": ["코드 전송", "금색이 닿을 때 우클릭"],
 	&"red_compile": ["오류 컴파일", "선 옆으로 피하거나 우클릭"],
@@ -95,6 +99,7 @@ func pattern_name(id: StringName) -> String:
 	return PATTERNS.get(id, ["",""])[0]
 
 func _txt(x: float, baseline: float, msg: String, size: int, color: Color, centered: bool = false) -> void:
+	msg = Pad.words(msg)
 	if centered:
 		x -= FONT.get_string_size(msg,HORIZONTAL_ALIGNMENT_LEFT,-1,size).x / 2
 	draw_string(FONT, Vector2(roundf(x),baseline),msg,HORIZONTAL_ALIGNMENT_LEFT,-1,size,color)
@@ -257,13 +262,17 @@ func _combat() -> void:
 		_box(122+2.35*heal_from,1041,2.35*(life-heal_from),17,PALE if blink else MINT)
 	for i in range(1,4):
 		_box(121+i*59,1041,4,17,NIGHT)
-	_meter(410, "SPACE  대시", player.get_dash_ready_ratio(), MINT)
+	_meter(392, "SPACE 대시", player.get_dash_ready_ratio(), MINT, true, 152)
 	if dash_flash>0:
-		_box(410,1044,183,12,Color(PALE,dash_flash/0.23))
-	_meter(648, "우클릭  패링", player.get_parry_ready_ratio(), GOLD, player.can_start_parry())
-	_meter(886, "좌클릭  공격", 1.0-player.attack_cooldown_timer/player.ATTACK_COOLDOWN, PALE)
-	_box(1100,1004,3,57,TRACK)
+		_box(392,1044,152,12,Color(PALE,dash_flash/0.23))
+	_meter(566, "우클릭 패링", player.get_parry_ready_ratio(), GOLD, player.can_start_parry(), 152)
+	_meter(740, "좌클릭 공격", 1.0 - player.attack_cooldown_timer / player.get_attack_cooldown(), GOLD if player.is_adrenaline_active() else PALE, true, 152)
+	var lit := player.is_adrenaline_active()
+	_meter(914, "강타 준비!" if player.slam_ready and lit else "아드레날린", player.get_adrenaline_ratio(), GOLD, true, 158, GOLD if lit else Color("ff8f3a"))
+	_box(1096,1004,3,57,TRACK)
 	_instruction()
+	_adrenaline_gauge()
+	_adrenaline_shout()
 	_player_hint()
 	_heal_popup()
 	_bark()
@@ -332,12 +341,16 @@ func _player_hint() -> void:
 	_parry_sign()
 	var pos := _screen(player.get_body_center())
 	var eta := boss.parry_contact_time()
-	if eta <= 0.36 and player.can_start_parry() and not player.is_parrying():
+	# White means press: a big swing accepts it this early.
+	var press := player.PARRY_WINDOW_DURATION
+	if boss.current_pattern != null and boss.current_pattern.pattern_id != &"code_transmission":
+		press = player.HEAVY_PARRY_EARLY
+	if eta <= press + 0.21 and player.can_start_parry() and not player.is_parrying():
 		var zoom := (_screen(Vector2(100.0, 0.0)) - _screen(Vector2.ZERO)).x / 100.0
 		var radius := (player.get_parry_radius() + 185.0 * eta) * zoom
 		draw_arc(pos, radius, 0, TAU, 24, NIGHT, 11)
-		draw_arc(pos, radius, 0, TAU, 24, GOLD if eta > player.PARRY_WINDOW_DURATION else PALE, 5)
-		var now := eta <= player.PARRY_WINDOW_DURATION
+		draw_arc(pos, radius, 0, TAU, 24, GOLD if eta > press else PALE, 5)
+		var now := eta <= press
 		if boss.teaching_parry() and boss.current_pattern.pattern_id == &"code_transmission":
 			# The slow first volley: the same ring, much louder.
 			draw_arc(pos, radius + 9.0, 0, TAU, 24, Color(PALE if now else GOLD, 0.55), 7)
@@ -348,21 +361,69 @@ func _player_hint() -> void:
 		_tag(pos, game.aim_hint, MINT)
 
 func _tag(pos: Vector2, msg: String, tone: Color, size: int = 30) -> void:
-	var y := pos.y + 92 if pos.y < 865 else pos.y - 112
+	var y := pos.y + 142 if pos.y < 805 else pos.y - 112
+	msg = Pad.words(msg)
 	var width := FONT.get_string_size(msg,HORIZONTAL_ALIGNMENT_LEFT,-1,size).x + 36
-	if pos.y < 865:
+	if pos.y < 805:
 		y += size - 30
 	_box(pos.x-width/2,y-size-5,width,size+19,NIGHT)
 	_txt(pos.x,y,msg,size,tone,true)
 
-func _meter(x: int,title: String,ratio: float,tone: Color,enabled: bool = true) -> void:
-	_txt(x,1027,title,27,tone if ratio >= 1.0 and enabled else MUTED)
-	_box(x,1044,183,12,TRACK)
-	_box(x,1044,roundf(183*ratio),12,tone if ratio >= 1.0 and enabled else MUTED)
+## Under the student's feet, clear of the teacher: the gauge, why it is filling, and what it does once full.
+func _adrenaline_gauge() -> void:
+	if player.state == PlayerController.State.DEFEATED or boss.state == BossController.State.TRANSITION:
+		return
+	var lit := player.is_adrenaline_active()
+	var ratio := player.get_adrenaline_ratio()
+	if ratio <= 0.02 and not player.adrenaline_filling:
+		return
+	var at := _screen(player.global_position + Vector2(0.0, 34.0))
+	var w := 168.0
+	var x := roundf(at.x - w * 0.5)
+	var y := roundf(minf(at.y, 925.0))
+	var tone := GOLD if lit else Color("ff8f3a")
+	_box(x - 6, y - 6, w + 12, 30, NIGHT)
+	_box(x - 3, y - 3, w + 6, 24, GOLD if lit or player.adrenaline_filling else TRACK)
+	_box(x, y, w, 18, NIGHT)
+	_box(x, y, roundf(w * ratio), 18, tone)
+	_box(x, y, roundf(w * ratio), 5, PALE if lit else Color("ffc27a"))
+	# The parry words need this spot more.
+	if boss.parry_contact_time() <= 0.5:
+		return
+	var msg := "아드레날린"
+	if lit:
+		msg = "공격 %d배!" % roundi(player.adrenaline_power() * player.attack_pace())
+	elif not game.adrenaline_known and boss.phase == 1:
+		msg = "보스 옆에 있으면 차오른다!" if player.adrenaline_filling else "보스에게 붙으세요!"
+	var size := 32 if lit or not game.adrenaline_known else 24
+	draw_string_outline(FONT, Vector2(roundf(at.x - FONT.get_string_size(msg, HORIZONTAL_ALIGNMENT_LEFT, -1, size).x * 0.5), y + 22 + size), msg, HORIZONTAL_ALIGNMENT_LEFT, -1, size, 8, NIGHT)
+	_txt(at.x, y + 22 + size, msg, size, tone if not lit else GOLD, true)
+
+## "아드레날린!" across the screen the moment it goes off.
+func _adrenaline_shout() -> void:
+	if game.adrenaline_shout <= 0.0:
+		return
+	var age: float = game.ADRENALINE_SHOUT - game.adrenaline_shout
+	var alpha := minf(1.0, game.adrenaline_shout * 4.0)
+	var size := roundi(108.0 * (1.0 + 0.6 * (1.0 - smoothstep(0.0, 0.10, age))))
+	var msg := "아드레날린!"
+	var w := FONT.get_string_size(msg, HORIZONTAL_ALIGNMENT_LEFT, -1, size).x
+	# Low on the screen, over a dark band: the teacher stays in sight.
+	_box(0, 772, 1920, 196, Color(NIGHT, 0.72 * alpha))
+	_box(0, 772, 1920, 5, Color(GOLD, alpha))
+	var pos := Vector2(roundf(960 - w * 0.5), 890)
+	draw_string_outline(FONT, pos, msg, HORIZONTAL_ALIGNMENT_LEFT, -1, size, 20, Color("3a1508", alpha))
+	draw_string(FONT, pos, msg, HORIZONTAL_ALIGNMENT_LEFT, -1, size, Color(GOLD, alpha))
+	_txt(960, 944, "공격이 빨라지고 강해진다  ·  다음 한 방은 강타!", 36, Color(PALE, alpha), true)
+
+func _meter(x: int,title: String,ratio: float,tone: Color,enabled: bool = true,w: int = 183,filling: Color = MUTED) -> void:
+	_txt(x,1027,title,25,tone if ratio >= 1.0 and enabled else MUTED)
+	_box(x,1044,w,12,TRACK)
+	_box(x,1044,roundf(w*clampf(ratio, 0.0, 1.0)),12,tone if ratio >= 1.0 and enabled else filling)
 
 func _instruction() -> void:
 	var title := "시작"
-	var hint := "WASD로 접근하세요"
+	var hint := "보스에게 다가가세요"
 	var color := MINT
 	if session.state == GameSession.State.DEFEAT:
 		title = "시험 종료"
@@ -396,13 +457,8 @@ func _instruction() -> void:
 		if id == &"":
 			hint = "붙어서 계속 때리기"
 		color = MINT if id == &"" else (GOLD if boss.PARRYABLE.has(id) else ROSE)
-		if id == &"red_shift" and boss.rush:
-			hint = "옆으로 대시 또는 우클릭" if boss.rush.age < RedShift.RUN else "부채꼴 밖 또는 우클릭"
-		elif boss.phase == 2 and id == &"glasses_beam":
-			if boss.state == BossController.State.ACTIVE and not boss.beam_lit:
-				hint = "곧 반대 방향으로 돌아옵니다"
-			elif not boss.beam_returned:
-				hint = "두 번 훑어요  ·  대시로 피하기"
+		if id == &"shadow_step" and boss.melee != null and not boss.melee.marked() and boss.melee.stage == 0:
+			hint = "빨간 그림자를 보세요"
 		elif boss.phase == 2 and id == &"data_drop":
 			hint = "1차  ·  다음 원도 피하세요" if boss.drop_waves_left > 0 else "2차  ·  새 원 밖으로 이동"
 		elif id == &"red_compile" and boss.compile_cleared_screen():
@@ -489,13 +545,16 @@ func _results() -> void:
 	var win := session.state == GameSession.State.VICTORY
 	var tone := MINT if win else ROSE
 	var title := "시험 통과!" if win else ("시간 초과" if seconds == 0 else "도전 실패")
+	var title_x := 760.0 if win else 960.0
 	_box(0,0,1920,1080,Color("06071cd8"))
 	_mode_label(1888,46)
 	_box(294,174,1350,744,Color("0b0a1b"))
 	_box(282,162,1350,744,NIGHT)
 	_box(282,162,1350,12,tone)
-	_txt(960,269,"FESTIVAL BOSS    /    RESULT",36,tone,true)
-	_txt(960,421,title,120,PALE,true)
+	_txt(title_x,264,"FESTIVAL BOSS    /    RESULT",34,tone,true)
+	_txt(title_x,414,title,114,PALE,true)
+	if win:
+		_draw_rank_badge(Vector2(1420, 294), game.rank())
 	var tenths := roundi(session.get_elapsed_time() * 10)
 	_txt(960,529,"%02d:%02d.%d    반사 %d회    회피 %d회    FIX %d회    피격 %d회" % [tenths/600,tenths/10%60,tenths%10,game.parries,game.dodges,game.fixes,game.hits],36,MUTED,true)
 	_box(430,575,1060,3,TRACK)
@@ -506,13 +565,6 @@ func _results() -> void:
 		_progress_bar()
 	_txt(960,654,detail,39,tone,true)
 	if win:
-		var letter: String = game.grade()
-		var pop := 1.0 + 0.8 * (1.0 - smoothstep(0.0, 0.15, result_elapsed))
-		draw_set_transform(Vector2(1490, 420), -0.1, Vector2(pop, pop))
-		draw_circle(Vector2(0, -42), 92, RUBY)
-		draw_circle(Vector2(0, -42), 80, NIGHT)
-		_txt(0, 10, letter, 130, GOLD, true)
-		draw_set_transform(Vector2.ZERO)
 		var place: int = game.ranking.find(("%.1f" % session.get_elapsed_time()).to_float()) + 1
 		if game.continues > 0:
 			_txt(960, 465, "이어하기 %d회" % game.continues, 28, GOLD, true)
@@ -537,3 +589,43 @@ func _results() -> void:
 		_txt(960,699,"다음 도전 팁    ·    " + tip,30,PALE,true)
 	menu.button(RETRY_BUTTON,"ENTER","2페이즈부터 다시" if game.can_resume() else "다시 도전",tone,true)
 	menu.button(BoothMenu.RESULT_TITLE,"T","처음으로",MINT)
+
+func _draw_rank_badge(center: Vector2, rank: Dictionary) -> void:
+	var letter: String = rank["grade"]
+	var target_prog: float = float(rank["progress"])
+	var col: Color = rank["color"]
+	var note: String = rank["note"]
+	var anim_u := smoothstep(0.0, 0.85, result_elapsed)
+	var fill := target_prog * anim_u
+	var r := 82.0
+	var start_ang := -PI * 0.5 # 12 o'clock!
+
+	# Outer backing disc & dark progress track
+	draw_circle(center, r + 12.0, Color("15162f"))
+	draw_arc(center, r, 0.0, TAU, 64, TRACK, 16.0)
+	# Subtle 12 o'clock start notch
+	draw_line(center + Vector2(0.0, -(r + 11.0)), center + Vector2(0.0, -(r - 11.0)), PALE, 4.0)
+
+	# Clockwise arc from 12 o'clock showing exact sub-tier progress inside this grade
+	if fill > 0.005:
+		var end_ang := start_ang + TAU * fill
+		var glow_col := Color(col, 0.28)
+		draw_arc(center, r, start_ang, end_ang, 64, glow_col, 24.0)
+		draw_arc(center, r, start_ang, end_ang, 64, col, 14.0)
+		if letter == "S":
+			var shimmer := 0.5 + 0.5 * sin(elapsed * 8.0)
+			draw_arc(center, r, start_ang, end_ang, 64, Color(PALE, 0.35 + 0.35 * shimmer), 6.0)
+		var tip := center + Vector2.from_angle(end_ang) * r
+		draw_circle(tip, 9.0, PALE)
+		draw_circle(tip, 5.0, col)
+
+	# Optically & geometrically centered grade letter inside the ring (Galmuri11 cap height = 8/11)
+	var letter_size := 96
+	var letter_w := FONT.get_string_size(letter, HORIZONTAL_ALIGNMENT_LEFT, -1, letter_size).x
+	var letter_x := roundf(center.x - letter_w * 0.5)
+	var letter_y := roundf(center.y + letter_size * (4.0 / 11.0))
+	draw_string(FONT, Vector2(letter_x + 4.0, letter_y + 4.0), letter, HORIZONTAL_ALIGNMENT_LEFT, -1, letter_size, Color("070814"))
+	draw_string(FONT, Vector2(letter_x, letter_y), letter, HORIZONTAL_ALIGNMENT_LEFT, -1, letter_size, col)
+	# Intra-grade percentage & condition caption cleanly above the stats row
+	_txt(center.x, center.y + r + 36, "%s 등급" % letter, 23, PALE, true)
+	_txt(center.x, center.y + r + 62, note, 18, col, true)

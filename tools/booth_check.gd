@@ -41,16 +41,27 @@ func run() -> void:
 	record.set_recording_active(true)
 	game.reset_round()
 	var lowest := INF
-	for p in [&"glasses_beam", &"code_transmission", &"red_compile", &"error_zone", &"mic_shockwave"]:
+	# -- --only=leap_slam: just that AI room attack, four times.
+	var only := ""
+	for arg in OS.get_cmdline_user_args():
+		if arg.begins_with("--only="):
+			only = arg.trim_prefix("--only=")
+	for p in [&"glasses_beam", &"code_transmission", &"red_compile", &"error_zone", &"mic_shockwave"] if only == "" else []:
 		game.player.restore(100)
 		game.boss.force_pattern_for_test(p)
 		lowest = minf(lowest, await measure(String(p), 2.0))
 	game.boss.apply_damage(9999, 90001)
 	lowest = minf(lowest, await measure("domain expansion", 9.4))
-	for p in [&"matrix_cross", &"red_shift", &"data_drop", &"red_compile", &"error_zone", &"glasses_beam"]:
+	var list: Array[BossPatternData] = game.boss.second_phase()
+	if only != "":
+		list = list + list + list + list
+	for data: BossPatternData in list:
+		var p := data.pattern_id
+		if only != "" and p != StringName(only):
+			continue
 		game.player.restore(100)
 		game.boss.force_pattern_for_test(p)
-		lowest = minf(lowest, await measure("AI room " + p, 2.0))
+		lowest = minf(lowest, await measure("AI room " + p, 4.2 if p in [&"shadow_step", &"leap_slam"] else 2.6))
 	game.boss.apply_damage(9999, 90002)
 	await measure("kill and ending", 9.0)
 	record.set_recording_active(false)

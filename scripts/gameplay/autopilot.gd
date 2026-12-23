@@ -52,7 +52,7 @@ func steer() -> void:
 					if ahead < 0.5 and ahead > -0.13:
 						goal = player.position - SignalFX.sweep_direction(ray, boss.beam_start_angle, boss.beam_end_angle) * 390.0
 						dodge = true
-			&"red_shift", &"red_compile":
+			&"red_shift", &"red_compile", &"combo_slash", &"afterimage_rend":
 				# Stand and turn it back: the best part of the show.
 				flee = true
 				goal = player.position
@@ -101,7 +101,23 @@ func _marked(boss: BossController, p: Vector2) -> bool:
 	if boss.rush != null:
 		if p.distance_to(boss.rush.finish) < boss.rush.radius + 30.0 or boss._point_to_segment_distance(p, boss.rush.start, boss.rush.finish) < boss.rush.WIDTH + 64.0:
 			return true
+	if boss.melee != null and _melee_marked(boss.melee, p, boss.state == BossController.State.TELEGRAPH, boss.get_state_progress()):
+		return true
 	for start: Vector2 in boss.compile_starts:
 		if absf((p + Vector2(0, -60) - start).dot(boss.compile_dir.orthogonal())) < 58.0:
 			return true
+	return false
+
+func _melee_marked(m: Phase2Melee, p: Vector2, warned: bool, progress: float) -> bool:
+	match m.kind:
+		&"shadow_step":
+			# Nothing to run from until the "!".
+			if warned or (m.stage == 0 and not m.marked()):
+				return false
+			return p.distance_to(m.finish) < m.radius + 30.0 and absf(m.facing.angle_to(p - m.finish)) < Phase2Melee.SHADOW_HALF_ARC + 0.15
+		&"leap_slam":
+			if warned and progress < m.lock:
+				return false
+			var off := p - m.finish
+			return off.length() < m.radius + 30.0 or minf(absf(off.x), absf(off.y)) < Phase2Melee.LEAP_WAVE_3_HALF_W + 24.0
 	return false

@@ -1,0 +1,15 @@
+[gd_resource type="Resource" script_class="BossPatternData" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://resources/patterns/boss_pattern_data.gd" id="1"]
+
+[resource]
+script = ExtResource("1")
+pattern_id = &"shadow_step"
+display_name = "배후 습격"
+counterplay_hint = "사라진 뒤 등 뒤 출현 즉시 대시!"
+damage = 30
+telegraph_duration = 2.00
+active_duration = 2.26
+recover_duration = 0.92
+phase = 2
+radius = 430.0

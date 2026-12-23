@@ -8,6 +8,7 @@ var pattern: StringName
 var failures := 0
 var cautious := OS.get_cmdline_user_args().has("--cautious")
 var skip_last := OS.get_cmdline_user_args().has("--miss-key")
+var wild := OS.get_cmdline_user_args().has("--wild")
 var demo := OS.has_feature("movie") or OS.get_cmdline_user_args().has("--demo")
 
 func _initialize() -> void:
@@ -55,7 +56,8 @@ func play() -> void:
 	change_scene_to_file("res://arena.tscn")
 	await scene_changed
 	game = current_scene
-	game.set_mode(2)
+	game.set_mode(3 if wild else 2)
+	var pilot := Autopilot.new(game)
 	game.pause_on_focus_loss = false
 	boss = game.boss
 	player = game.player
@@ -105,23 +107,14 @@ func play() -> void:
 			match id:
 				&"red_shift":
 					saw_rush = true
-					var r := boss.rush
-					# It follows until half its warning: read the marks once they lock.
-					var locked := boss.phase == 1 or boss.get_state_progress() >= boss.AI_RUSH_LOCK
-					if boss.state == BossController.State.TELEGRAPH and not locked:
-						escape = player.position
-					elif boss.state == BossController.State.TELEGRAPH and boss.get_state_progress() < boss.AI_RUSH_LOCK + 0.06:
-						var best := INF
-						for k in 24:
-							var offset := Vector2.from_angle(k*TAU/24.0)
-							var p := (r.finish + offset * (r.radius + 40)).clamp(player.ARENA_MIN,player.ARENA_MAX)
-							if p.distance_to(r.finish) < r.radius + 20 or boss._point_to_segment_distance(p,r.start,r.finish) < r.WIDTH + 64:
-								continue
-							var cost := p.distance_to(player.position)
-							if cost < best:
-								best = cost
-								escape = p
-					goal = escape
+					goal = player.position
+					parry = boss.parry_contact_time() <= player.PARRY_WINDOW_DURATION and player.can_start_parry()
+				&"combo_slash", &"afterimage_rend":
+					goal = player.position
+					parry = boss.parry_contact_time() <= player.PARRY_WINDOW_DURATION and player.can_start_parry()
+				&"shadow_step", &"leap_slam":
+					goal = pilot._clear_floor(boss, player)
+					dodge = player.position.distance_to(goal) > 150.0
 				&"mic_shockwave":
 					var out := boss.mic_radius() + 90.0
 					goal = boss.position + Vector2(0, out if boss.position.y + out < 950.0 else -out)
@@ -182,7 +175,7 @@ func play() -> void:
 		press(&"move_right", diff.x > 9.0)
 		press(&"dodge",dodge)
 		press(&"parry",parry)
-		var flee := defending and id in [&"red_shift", &"mic_shockwave", &"error_zone", &"matrix_cross", &"data_drop"]
+		var flee := defending and id in [&"red_shift", &"mic_shockwave", &"error_zone", &"matrix_cross", &"data_drop", &"shadow_step", &"leap_slam"]
 		var opening := not cautious or i % 96 > 32
 		press(&"attack",opening and delta.length()<264 and not dodge and not flee and id!=&"red_compile" and boss.state!=BossController.State.TRANSITION)
 		await tick()

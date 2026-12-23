@@ -118,10 +118,13 @@ func setup(owner_stage: Node, view: SubViewport) -> void:
 	boss.state_changed.connect(_on_boss_state)
 	boss.attack_sound.connect(_on_attack_cue)
 	boss.cut_started.connect(_on_cut)
+	boss.melee_impact.connect(_on_melee_impact)
 	boss.damaged.connect(_on_boss_damaged)
 	boss.reflected_hit.connect(_on_reflected)
 	boss.fix_applied.connect(_on_fix)
 	player.damaged.connect(_on_player_damaged)
+	player.adrenaline_activated.connect(_on_adrenaline_activated)
+	arena.heavy_slam_resolved.connect(_on_heavy_slam_resolved)
 	player.parry_succeeded.connect(_on_parry)
 	player.knocked_down.connect(_on_knocked_down)
 	player.healed.connect(_on_healed)
@@ -465,6 +468,9 @@ func _on_attack_cue(cue: StringName) -> void:
 
 ## 교차 삭제: a star at the crossing, then lights and sparks strung along all four arms.
 func _cross_blast() -> void:
+	# The melee blasts borrow this sound; they have no lanes.
+	if boss.cross_lanes.size() < 2:
+		return
 	var mid := CrossFX.crossing(boss.cross_lanes)
 	kick(0.85)
 	burst(stage.to_3d(mid, 0.1), WHITE, true, Vector3.UP, 75.0)
@@ -483,11 +489,86 @@ func _on_cut() -> void:
 	if boss.rush == null:
 		return
 	var p := boss.rush.finish
-	kick(0.85)
-	screen_flash(0.14)
-	light(stage.to_3d(p + boss.rush.facing * 140.0, 0.6), Color(1, 0.2, 0.3), 9.0, 5.5, 0.35)
-	var f: Vector2 = boss.rush.facing
-	burst(stage.to_3d(p + f * 90.0, 0.5), HOT, true, Vector3(f.x, 0.3, f.y), 55.0)
+	kick(0.9)
+	screen_flash(0.16)
+	light(stage.to_3d(p, 0.55), Color(1, 0.2, 0.3), 9.5, 6.5, 0.38)
+	burst(stage.to_3d(p, 0.35), HOT, true, Vector3.UP, 140.0)
+	for i in 4:
+		puff(stage.to_3d(p + Vector2.from_angle(i * TAU / 4.0) * 110.0, 0.1), 0.55)
+
+func _on_melee_impact(world_pos: Vector2, kind: StringName) -> void:
+	match kind:
+		&"melee_parry":
+			kick(1.3)
+			screen_flash(0.28)
+			light(stage.to_3d(world_pos, 0.6), GOLD, 10.5, 6.5, 0.48)
+			burst(stage.to_3d(world_pos, 0.45), GOLD, true)
+			boss_white = 1.0
+		&"combo_slash", &"combo_thrust":
+			kick(0.75 if kind == &"combo_thrust" else 0.55)
+			screen_flash(0.10 if kind == &"combo_thrust" else 0.05)
+			light(stage.to_3d(world_pos, 0.5), GOLD, 7.5, 5.2, 0.26)
+			burst(stage.to_3d(world_pos, 0.35), GOLD, kind == &"combo_thrust", Vector3.UP, 110.0)
+		&"shadow_vanish":
+			kick(0.45)
+			light(stage.to_3d(world_pos, 0.4), RED, 5.5, 4.0, 0.25)
+			burst(stage.to_3d(world_pos, 0.35), RED, false, Vector3.UP, 150.0)
+		&"shadow_appear":
+			kick(0.85)
+			screen_flash(0.14)
+			light(stage.to_3d(world_pos, 0.55), RED, 8.5, 5.8, 0.32)
+			puff(stage.to_3d(world_pos, 0.1), 0.75)
+		&"shadow_step":
+			kick(1.35)
+			screen_flash(0.20)
+			light(stage.to_3d(world_pos, 0.55), Color(1, 0.18, 0.32), 10.0, 7.0, 0.40)
+			burst(stage.to_3d(world_pos, 0.4), HOT, true, Vector3.UP, 160.0)
+		&"rend_launch":
+			kick(0.85)
+			light(stage.to_3d(world_pos, 0.45), HOT, 8.0, 5.5, 0.26)
+			puff(stage.to_3d(world_pos, 0.1), 0.7)
+		&"rend_land":
+			kick(0.95)
+			light(stage.to_3d(world_pos, 0.4), RED, 7.0, 5.0, 0.28)
+			puff(stage.to_3d(world_pos, 0.1), 0.8)
+		&"afterimage_rend":
+			kick(1.55)
+			screen_flash(0.26)
+			if boss.melee != null:
+				for i in 5:
+					var pt := boss.melee.start.lerp(boss.melee.finish, float(i) / 4.0)
+					light(stage.to_3d(pt, 0.55), RED, 8.5, 5.5, 0.42)
+					burst(stage.to_3d(pt, 0.3), HOT, i == 2, Vector3.UP, 130.0)
+			else:
+				light(stage.to_3d(world_pos, 0.55), RED, 9.5, 6.5, 0.42)
+				burst(stage.to_3d(world_pos, 0.35), HOT, true, Vector3.UP, 140.0)
+		&"leap_land":
+			kick(2.0)
+			screen_flash(0.28)
+			light(stage.to_3d(world_pos, 0.5), HOT, 11.5, 8.0, 0.48)
+			burst(stage.to_3d(world_pos, 0.25), HOT, true, Vector3.UP, 160.0)
+			burst(stage.to_3d(world_pos, 0.25), WHITE, true, Vector3.UP, 90.0)
+			for i in 3 if arena.wild() else 6:
+				puff(stage.to_3d(world_pos + Vector2.from_angle(i * TAU / (3.0 if arena.wild() else 6.0)) * 145.0, 0.1), 0.9)
+		&"leap_wave", &"leap_wave_final":
+			var is_final := kind == &"leap_wave_final"
+			kick(1.6 if is_final else 1.2)
+			# Three waves in a second: only the last one lights the whole picture.
+			if is_final or boss.melee == null or boss.melee.waves == 1:
+				screen_flash(0.20)
+			light(stage.to_3d(world_pos, 0.6), GOLD if is_final else RED, 10.0 if is_final else 8.0, 7.0, 0.38)
+			burst(stage.to_3d(world_pos, 0.3), GOLD if is_final else HOT, true, Vector3.UP, 140.0)
+			# The wild mode has lightning of its own; more lights on top cost frames and hide the floor.
+			if boss.melee != null and not arena.wild():
+				var w_idx := maxi(1, boss.melee.active_wave_index)
+				for dir in boss.melee.get_cross_dirs_for_wave(w_idx):
+					var p_mid := world_pos + dir * 320.0
+					light(stage.to_3d(p_mid, 0.45), RED, 6.5, 4.5, 0.30)
+					puff(stage.to_3d(p_mid, 0.08), 0.5)
+		_:
+			kick(0.75)
+			light(stage.to_3d(world_pos, 0.55), Color(1, 0.22, 0.34), 8.5, 6.0, 0.32)
+			burst(stage.to_3d(world_pos, 0.35), HOT, true, Vector3.UP, 130.0)
 
 func _on_boss_damaged(amount: int, _id: int) -> void:
 	var contact := boss.get_body_center().move_toward(player.get_body_center(), 48.0)
@@ -549,6 +630,35 @@ func _on_parry(world_pos: Vector2) -> void:
 	burst(pos, GOLD, true)
 	light(pos, GOLD, 9.0, 4.5, 0.4)
 	player_white = 1.0
+
+func _on_adrenaline_activated() -> void:
+	var pos := at(player.get_body_center(), player.position.y)
+	screen_flash(0.22)
+	kick(0.75)
+	light(pos, GOLD, 9.5, 5.5, 0.55)
+	burst(pos, GOLD, true, Vector3.UP, 140.0)
+	player_white = 1.0
+
+func _on_heavy_slam_resolved(world_pos: Vector2, hit: bool, interrupted: bool) -> void:
+	var pos3: Vector3 = stage.to_3d(world_pos, 0.35)
+	if hit:
+		# Massive "쿠궁!!" earthquake screen shake & impact explosion!
+		kick(2.5 if interrupted else 2.25)
+		screen_flash(0.24 if interrupted else 0.18)
+		boss_white = 1.0
+		var col := GOLD if interrupted else MINT
+		light(pos3, col, 13.0, 9.0, 0.65)
+		burst(pos3, col, true, Vector3.UP, 160.0)
+		burst(pos3, WHITE, true, Vector3.UP, 120.0)
+		for i in 6:
+			puff(stage.to_3d(world_pos + Vector2.from_angle(i * TAU / 6.0) * 140.0, 0.12), 0.95)
+	else:
+		kick(1.35)
+		screen_flash(0.14)
+		light(pos3, CYAN, 7.5, 5.5, 0.35)
+		burst(pos3, CYAN, false, Vector3.UP, 120.0)
+		for i in 4:
+			puff(stage.to_3d(world_pos + Vector2.from_angle(i * TAU / 4.0) * 105.0, 0.1), 0.7)
 
 func _beam_end(origin: Vector2, dir: Vector2) -> float:
 	var best := 1500.0

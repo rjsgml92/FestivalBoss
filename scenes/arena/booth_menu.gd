@@ -19,6 +19,7 @@ const SETTINGS_FILE := "user://festival-volumes.cfg"
 var hud: Node2D
 var game: Node
 var page := Page.HOME
+var stick_axis := -1
 var focus := -1
 var hover := -1
 var music := 8
@@ -140,6 +141,16 @@ func handle(event: InputEvent) -> void:
 		focus = -1
 		hud.queue_redraw()
 		return
+	if event is InputEventJoypadMotion:
+		# An analog stick sends many events for one push: one push, one step.
+		var pushed := absf(event.axis_value) > 0.5
+		if not pushed:
+			if stick_axis == event.axis:
+				stick_axis = -1
+			return
+		if stick_axis >= 0:
+			return
+		stick_axis = event.axis
 	if event is InputEventMouseButton and event.is_action_pressed("attack"):
 		var index := _under(event.position)
 		if index >= 0:
@@ -172,7 +183,13 @@ func handle(event: InputEvent) -> void:
 			focus = 0 if dx + dy > 0 else _areas().size() - 1
 		else:
 			focus = posmod(maxi(focus,0)+dx+dy,_areas().size())
-	elif event.is_action_pressed("restart"):
+	elif event is InputEventJoypadButton and event.is_action_pressed("parry") and (page != Page.HOME or game.paused):
+		# The parry button also goes back.
+		if page != Page.HOME:
+			reset()
+		else:
+			game._set_paused(false)
+	elif event.is_action_pressed("restart") or event is InputEventJoypadButton and event.is_action_pressed("attack"):
 		if page == Page.OPTIONS and focus < 0:
 			return
 		if page == Page.OPTIONS and focus in [0,1]:
@@ -234,10 +251,10 @@ func _help() -> void:
 	var lessons := [
 		["WASD","이동","발밑 흰 점을 경고 밖으로"],
 		["SPACE","대시","빔을 가로질러 회피"],
-		["좌클릭","근접 공격","보스를 조준하고 길게 누르기"],
+		["좌클릭","근접 공격","꾹 누르면 보스를 자동 조준"],
 		["우클릭","패링","금색 원이 하얗게 변할 때"],
 		["FIX","수정 키","바닥의 키를 밟아 큰 피해"],
-		["ESC","일시 정지","설정과 조작법 다시 보기"]]
+		["금색 원","아드레날린","보스 옆에서 차오르면 공격 폭발"]]
 	for i in lessons.size():
 		var x := 308 + (i%2)*656
 		var y := 327 + (i/2)*148

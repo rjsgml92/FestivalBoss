@@ -118,6 +118,9 @@ const FREEZE_HURT := 4
 const FREEZE_PARRY := 8
 const FREEZE_FIX := 12
 const FREEZE_BREAK := 24
+const FREEZE_ADRENALINE := 10
+## How long "아드레날린!" stays large on screen.
+const ADRENALINE_SHOUT := 1.3
 const FREEZE_DOMAIN := 9
 ## The kill plays out on finale.gd's clock, then the stamp and the results.
 const WIN_STAMP := Finale.STAMP
@@ -128,10 +131,11 @@ const LOSS_ENDING := 2.0
 ## (first warnings 1.4 times longer, a slow first gold volley).
 const MODES := [
 	{"name": "연습", "taken": 0.6, "health": 0.8, "help": true, "ease": 1.25},
-	{"name": "축제", "taken": 0.7, "health": 1.0, "help": true, "ease": 1.12},
+	# Meant for one or two winners in ten first visits.
+	{"name": "축제", "taken": 0.85, "health": 1.0, "help": true, "ease": 1.1},
 	{"name": "도전", "taken": 1.0, "health": 1.0, "help": false, "ease": 1.0},
-	# Harder and drenched in effects (scripts/gameplay/rage_fx.gd).
-	{"name": "폭주", "taken": 1.2, "health": 1.2, "help": false, "ease": 0.9, "night": 0.85, "rest": 0.75, "wild": true},
+	# The melee AI room on its own, drenched in effects (scripts/gameplay/rage_fx.gd).
+	{"name": "폭주", "taken": 1.0, "health": 1.0, "help": false, "ease": 1.0, "night": 0.85, "rest": 0.75, "wild": true},
 ]
 const FESTIVAL := 1
 const FIRST_LOOK := 1.4
@@ -142,7 +146,7 @@ const ENDING_LENGTH := 7.85 / 4.0 * 13.0
 ## While time stands still before the last cut the song goes on, far away.
 const FROZEN_DB := -1.0
 const FROZEN_HZ := 1500.0
-const PLAY_LOG := "user://plays.csv"
+const PLAY_LOG := "user://plays2.csv"
 const FIX_HEAL := 25
 const LAST_STAND_HEAL := 25
 const DODGE_CONFIRM := 0.3
@@ -151,6 +155,8 @@ const DODGE_CONFIRM := 0.3
 const RESUME_TIME := 120.0
 const RESUME_SOFTER := 0.1
 const RESUME_SOFTEST := 0.3
+
+signal heavy_slam_resolved(world_pos: Vector2, hit: bool, interrupted: bool)
 
 @onready var session: GameSession = $GameSession
 @onready var night_material: ShaderMaterial = $NightLab.material
@@ -181,6 +187,11 @@ var music_duck_remaining := 0.0
 var parries := 0
 var hits := 0
 var fixes := 0
+var r_interrupts := 0
+var adrenaline_count := 0
+var adrenaline_shout := 0.0
+## The one-line lesson is given until the gauge has filled once.
+var adrenaline_known := false
 var burst_from := Vector2.ZERO
 var burst_amount := 0
 var burst_left := 0.0
@@ -247,6 +258,7 @@ var pattern_hits: Dictionary = {}
 var log_path := ""
 
 func _ready() -> void:
+	Pad.setup()
 	# Registered here so an open editor saving project.godot cannot drop it.
 	if not InputMap.has_action(&"cycle_mode"):
 		InputMap.add_action(&"cycle_mode")
@@ -292,7 +304,11 @@ func _ready() -> void:
 	player.healed.connect(_on_player_hp_feedback)
 	boss.reflected_hit.connect(_on_reflected_hit)
 	player.defeated.connect(func(): session.finish_defeat("체력 소진"))
+	player.read_cursor = _aim_point
 	player.attack_swing.connect(_on_player_attack_swing)
+	player.adrenaline_activated.connect(_on_player_adrenaline_activated)
+	player.heavy_skill_started.connect(func(): _play_cue(&"rush"))
+	player.heavy_skill_impact.connect(_on_player_heavy_skill_impact)
 	player.parry_succeeded.connect(_on_player_parry_succeeded)
 	player.knocked_down.connect(_on_player_knocked_down)
 	player.hit_floor.connect(func(_at: Vector2): _play_cue(&"down_thud"))
@@ -330,6 +346,9 @@ func reset_round(ready_only: bool = false) -> void:
 	parries = 0
 	hits = 0
 	fixes = 0
+	r_interrupts = 0
+	adrenaline_count = 0
+	adrenaline_shout = 0.0
 	burst_left = 0.0
 	burst_amount = 0
 	freeze_ticks = 0
@@ -405,6 +424,13 @@ func reset_round(ready_only: bool = false) -> void:
 	hud.reset_round()
 	_redraw()
 
+## Attacks always go for the teacher: an arcade stick has no pointer. While the teacher is out
+## of sight they follow the student's own heading.
+func _aim_point() -> Vector2:
+	if boss.is_vanished():
+		return player.get_body_center() + player.facing * 100.0
+	return boss.get_body_center()
+
 func _on_focus_lost() -> void:
 	if demo != null:
 		stop_demo()
@@ -413,7 +439,10 @@ func _on_focus_lost() -> void:
 		_set_paused(true)
 
 func _input(event: InputEvent) -> void:
-	if event is InputEventMouseMotion and demo == null:
+	if Pad.watch(event):
+		hud.queue_redraw()
+	var pushed: bool = event is InputEventJoypadMotion and absf(event.axis_value) > 0.5
+	if (event is InputEventMouseMotion or pushed) and demo == null:
 		idle_time = 0.0
 	var key: bool = event is InputEventKey and event.pressed and not event.echo
 	if key or (event is InputEventMouseButton and event.pressed) or (event is InputEventJoypadButton and event.pressed):
@@ -437,7 +466,7 @@ func stop_demo() -> void:
 	demo.release()
 	demo = null
 	idle_time = 0.0
-	player.read_cursor = player.get_global_mouse_position
+	player.read_cursor = _aim_point
 	reset_round(true)
 
 func _update_demo(delta: float) -> void:
@@ -476,7 +505,7 @@ func _unhandled_input(event: InputEvent) -> void:
 			cycle_mode()
 	elif not session.is_playing() or paused:
 		hud.menu.handle(event)
-	elif event.is_action_pressed("pause_round"):
+	elif event.is_action_pressed("pause_round") or event is InputEventJoypadButton and event.is_action_pressed("restart"):
 		_set_paused(true)
 
 ## Developer mode (F2 on the title or results, Ctrl+F9 anywhere; always off at launch): 1 next stage, 2 no damage taken, 3 the ending.
@@ -563,6 +592,8 @@ func _apply_mode() -> void:
 	boss.ai_ease = rules.ease
 	boss.night_ease = rules.get("night", 1.0)
 	boss.rest_ease = rules.get("rest", 1.0)
+	boss.melee_only = wild()
+	player.easy_adrenaline = not wild()
 	if stage:
 		stage.set_wild(wild())
 
@@ -914,6 +945,7 @@ func _update_dodge(delta: float) -> void:
 
 func _update_barks(delta: float) -> void:
 	bark_left = maxf(0.0, bark_left - delta)
+	adrenaline_shout = maxf(0.0, adrenaline_shout - delta)
 	if boss.state == BossController.State.TRANSITION:
 		bark_left = 0.0
 		return
@@ -1013,14 +1045,47 @@ func _on_player_attack_swing(action_id: int, origin: Vector2, direction: Vector2
 			_play_cue(&"strike_heavy")
 		else:
 			boss.flinch(2)
-	elif boss.state != BossController.State.TRANSITION:
+	elif boss.state != BossController.State.TRANSITION and not boss.is_vanished():
 		missed_swings += 1
 		if missed_swings >= 2:
-			aim_hint = "더 가까이!" if origin.distance_to(boss.get_body_center()) > attack_range + boss.HURTBOX_RADIUS else "보스를 조준!"
+			aim_hint = "더 가까이!"
 			aim_hint_time = 0.65
 
+func _on_player_adrenaline_activated() -> void:
+	if not session.is_playing() or paused:
+		return
+	adrenaline_count += 1
+	adrenaline_known = true
+	adrenaline_shout = ADRENALINE_SHOUT
+	_play_cue(&"permission_ok")
+	_spawn_ring(player.get_body_center(), SignalFX.GOLD, 165, "")
+	freeze(FREEZE_ADRENALINE)
+
+func _on_player_heavy_skill_impact(action_id: int, impact_pos: Vector2, radius: float, damage: int) -> void:
+	if not session.is_playing() or paused:
+		return
+	_play_cue(&"boss_data_land")
+	var res := boss.receive_heavy_skill_hit(action_id, impact_pos, radius, damage)
+	var hit := bool(res["hit"])
+	var interrupted := bool(res["interrupted"])
+	heavy_slam_resolved.emit(boss.get_body_center() if hit else impact_pos, hit, interrupted)
+	if not session.is_playing():
+		return
+	if hit:
+		_play_cue(&"boss_mic_impact")
+		_play_cue(&"strike_3")
+		if interrupted:
+			r_interrupts += 1
+			_play_cue(&"boss_reflect_arrival")
+			_spawn_ring(boss.get_body_center(), SignalFX.GOLD, 220, "강타! -%d  기절!" % boss.dealt(damage))
+		else:
+			_spawn_ring(boss.get_body_center(), SignalFX.MINT, 200, "강타! -%d" % boss.dealt(damage))
+		impact_rings.back()["accent"] = true
+	else:
+		_spawn_ring(impact_pos, SignalFX.MINT, 150)
+
 func _on_boss_damage_player_requested(amount: int, action_id: int, source_pattern: StringName) -> void:
-	if not session.is_playing() or paused or dev_safe:
+	if not session.is_playing() or paused or dev_safe or player.is_parry_protected():
 		return
 	var taken := maxi(1, roundi(amount * float(MODES[mode].taken) * (1.0 - minf(RESUME_SOFTEST, RESUME_SOFTER * continues))))
 	if player.can_be_hit(action_id):
@@ -1170,6 +1235,9 @@ func _on_boss_state_changed(new_state: int, _pattern_name: String, _hint_text: S
 		match id:
 			&"glasses_beam": _play_cue(&"boss_lens_prime")
 			&"red_shift": _play_cue(&"lock_on")
+			&"combo_slash", &"afterimage_rend": _play_cue(&"lock_on")
+			&"shadow_step": _play_cue(&"pulse")
+			&"leap_slam": _play_cue(&"fall")
 			&"data_drop": _play_cue(&"fall")
 			&"mic_shockwave": _play_cue(&"pulse")
 			&"red_compile": _play_cue(&"typing")
@@ -1234,6 +1302,25 @@ func log_header() -> PackedStringArray:
 
 ## Letter for a win, from time and hits taken.
 func grade() -> String:
+	if wild() and continues == 0:
+		return _melee_rank().grade
+	return _festival_grade()
+
+func _melee_rank() -> Dictionary:
+	return RankEvaluator.evaluate(true, session.get_elapsed_time(), hits, parries, fixes, boss.hp, boss.MAX_HP, r_interrupts, adrenaline_count)
+
+## Letter, colour, how far through the grade, and what the next one takes.
+func rank() -> Dictionary:
+	if wild() and continues == 0:
+		return _melee_rank()
+	var letter := _festival_grade()
+	var next := {"S": "최고 등급!", "A": "피격 1회 이하 + 1분 50초 안이면 S", "B": "피격 3회 이하 + 2분 20초 안이면 A", "C": "피격 6회 이하면 B"}
+	if continues > 0:
+		next = {"B": "처음부터 한 번에 이기면 A부터", "C": "피격 6회 이하면 B"}
+	var tone := {"S": Color("ffdb67"), "A": Color("49f6d1"), "B": Color("62c8ff"), "C": Color("ffad55")}
+	return {"grade": letter, "progress": {"S": 1.0, "A": 0.8, "B": 0.55, "C": 0.3}[letter], "color": tone[letter], "note": next[letter]}
+
+func _festival_grade() -> String:
 	var time := session.get_elapsed_time()
 	if continues > 0:
 		return "B" if hits <= 6 else "C"
@@ -1397,6 +1484,7 @@ func _final_rush() -> void:
 func _draw_floor_hazards(canvas: CanvasItem) -> void:
 	if session.is_playing():
 		rage.floor_layer(canvas)
+		SignalFX.adrenaline_floor(canvas, player, boss)
 		SignalFX.beam_residue(canvas,beam_traces)
 		if cross_trace_left > 0.0 and boss.cross_lanes.is_empty():
 			CrossFX.residue(canvas,cross_trace,cross_trace_left)

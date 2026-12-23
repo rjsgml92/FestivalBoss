@@ -91,16 +91,17 @@ func run() -> void:
 	await watch("domain expansion", 9.4)
 	# Repeated, because where the two stand changes how much of the picture lights up.
 	for round in 1 if OS.get_cmdline_user_args().has("--quick") else 5:
-		for p in [&"matrix_cross", &"red_shift", &"data_drop", &"glasses_beam", &"error_zone", &"red_compile", &"mic_shockwave"]:
+		for data: BossPatternData in game.boss.second_phase():
+			var p := data.pattern_id
 			if player.state == PlayerController.State.DEFEATED:
 				game.reset_round()
 				game.boss.phase = 2
 				game.boss.hp = game.boss.PHASE_THRESHOLD
 			player.restore(100)
 			game.boss.force_pattern_for_test(p)
-			await watch("AI room " + p, 2.4)
+			await watch("AI room " + p, 4.2 if p in [&"shadow_step", &"leap_slam"] else 2.8)
 	# Counters back to back, faster than the teacher ever attacks.
-	for p in [&"red_shift", &"mic_shockwave", &"red_compile"]:
+	for p in [&"red_shift", &"combo_slash", &"afterimage_rend"]:
 		player.stand_up()
 		player.state = PlayerController.State.MOVE
 		player.restore(100)
@@ -110,11 +111,13 @@ func run() -> void:
 	player.stand_up()
 	player.restore(100)
 	game.dev_safe = true
-	game.boss.hp = 420
-	game.boss.apply_damage(60, 90003)
-	await watch("last question, the call", 3.0)
-	# One whole round of the 32 beats (12.8 s).
-	await watch("last question, the round", 13.5)
+	# The gauge goes off and the slam lands.
+	game.reset_round()
+	player.position = game.boss.position + Vector2(0, 170)
+	player.adrenaline = 99.9
+	Input.action_press("attack")
+	await watch("adrenaline and slam", 3.0)
+	Input.action_release("attack")
 	game.dev_finish()
 	await watch("kill and ending", 15.0)
 	quit(0)

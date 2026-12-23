@@ -62,7 +62,7 @@ func run() -> void:
 	verify(player.hp==70,"one cross hit at intersection")
 	verify(boss.cross_lanes.is_empty(),"cross removed")
 	step(50+game.FREEZE_HURT)
-	verify(boss.current_pattern.pattern_id==&"code_transmission","code after cross")
+	verify(boss.current_pattern.pattern_id==&"combo_slash","blade after cross")
 	enter_phase()
 	player.position -= Vector2(225,225)
 	step(90)
@@ -111,7 +111,7 @@ func run() -> void:
 	verify(player.position==PlayerController.ARENA_MAX,"lower right HUD clear")
 	game.reset_round()
 	player.trigger_test_parry()
-	step(8)
+	step(10)
 	verify(not player.is_parrying() and player.parry_cooldown_timer > 0,"early parry expires")
 	game.queue_free()
 	await process_frame

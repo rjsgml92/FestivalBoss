@@ -275,12 +275,19 @@ func _process(delta: float) -> void:
 		v.canvas_transform = Transform2D(0.0, Vector2(ACTOR_SCALE, ACTOR_SCALE), 0.0, ACTOR_FOOT - foot * ACTOR_SCALE)
 		var card: Sprite3D = actor_cards[actor]
 		card.position = to_3d(foot, 0.0)
-		card.visible = actor.visible
 		var blob: MeshInstance3D = shadows[actor]
 		var wide := 1.5 if actor == arena.boss else 0.95
+		var actor_hidden := false
+		if actor == arena.boss and arena.boss.melee != null and arena.boss.state in [BossController.State.TELEGRAPH, BossController.State.ACTIVE]:
+			var m_alpha: float = arena.boss.melee.visual_alpha
+			var m_air: float = arena.boss.melee.visual_air_height
+			actor_hidden = m_alpha <= 0.05
+			if not actor_hidden and m_air > 0.5:
+				wide *= clampf(1.0 - m_air / 700.0, 0.28, 1.0)
+		card.visible = actor.visible and not actor_hidden
 		blob.position = to_3d(foot) + Vector3(0.0, 0.02, 0.0)
 		blob.scale = Vector3(wide, 1.0, wide * 0.62)
-		blob.visible = actor.visible
+		blob.visible = actor.visible and not actor_hidden
 	var intro_age := -1.0
 	if arena.intro_left > 0.0:
 		intro_age = arena.INTRO_DURATION - arena.intro_left
@@ -293,11 +300,13 @@ func _process(delta: float) -> void:
 	var ai: float = room["ai"]
 	grade.set_shader_parameter("vignette", lerpf(0.42, 0.22, ai))
 	grade.set_shader_parameter("shadow_tone", Vector3(0.05, 0.07, 0.16).lerp(Vector3(0.12, 0.16, 0.26), ai))
-	shake = move_toward(shake, 0.0, delta * 2.6)
+	var decay_rate := 1.9 if shake > 1.25 else 2.6
+	shake = move_toward(shake, 0.0, delta * decay_rate)
 	# Play framing: the fight floor, optionally drawn toward the student and the teacher.
 	var target := VIEW_CENTER
 	if follow > 0.0:
-		var mid: Vector2 = arena.player.position.lerp(arena.boss.position, 0.35) + Vector2(0.0, -50.0)
+		var anchor: Vector2 = arena.player.position if arena.boss.is_vanished() else arena.player.position.lerp(arena.boss.position, 0.35)
+		var mid: Vector2 = anchor + Vector2(0.0, -50.0)
 		target = VIEW_CENTER.lerp(mid, follow)
 	var play := whole_scale(zoom)
 	focus = _clamp_focus(focus.lerp(target, 1.0 - exp(-delta * 5.0)), play)
@@ -322,7 +331,7 @@ func _process(delta: float) -> void:
 	# Just above the tallest wall: a short path through the fog keeps the picture clear.
 	t.origin = to_3d(snapped) + Vector3(0.0, CAMERA_HEIGHT, 0.0)
 	var texel := View.TEXEL_WORLD * S
-	var steps := 0 if shake <= 0.0 else (1 if shake < 0.4 else (2 if shake < 0.8 else 3))
+	var steps := 0 if shake <= 0.0 else (1 if shake < 0.38 else (2 if shake < 0.75 else (3 if shake < 1.12 else (4 if shake < 1.45 else (5 if shake < 1.80 else (6 if shake < 2.15 else 7))))))
 	if steps == 0:
 		shake_offset = Vector2i.ZERO
 	elif Engine.get_process_frames() % 2 == 0:

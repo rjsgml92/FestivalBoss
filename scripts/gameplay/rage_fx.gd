@@ -184,6 +184,11 @@ func _on_cue(cue: StringName) -> void:
 	var foot := boss.position
 	match cue:
 		&"boss_mic_impact":
+			if boss.melee != null:
+				# The last leap wave borrows this sound; its own bolts fill the floor already.
+				ring(foot, 320.0, WHITE, 0.42, 30.0)
+				crack(foot, 320.0, 8)
+				return
 			var r := boss.mic_radius()
 			for i in 3:
 				ring(foot, r * (1.0 + i * 0.12), [WHITE, VIOLET, RED][i], 0.42 + i * 0.12, 30.0 - i * 6.0)

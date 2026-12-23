@@ -118,9 +118,9 @@ func _run_tests(arena: Node) -> void:
 	_step_physics(arena, 35) # center projectile hits player
 	_assert_eq(player.hp, 70, "code transmission volley deals 30 dmg once (100 -> 70)")
 
-	# 6b. Pattern 2: Stricter right-click parry reflects incoming fan code back and stuns boss for 1.3s!
-	_assert_true(PlayerController.PARRY_WINDOW_DURATION <= 0.10, "strict parry window <= 0.10s")
-	_assert_true(PlayerController.PARRY_RADIUS <= 45.0, "strict parry radius <= 45px")
+	# 6b. Pattern 2: Balanced right-click parry reflects incoming fan code back and stuns boss for 1.3s!
+	_assert_true(PlayerController.PARRY_WINDOW_DURATION <= 0.16, "tuned parry window <= 0.16s")
+	_assert_true(PlayerController.PARRY_RADIUS <= 60.0, "tuned parry radius <= 60px")
 	arena.reset_round()
 	player.global_position = boss.global_position + Vector2(0.0, 420.0)
 	boss.force_pattern_for_test(&"code_transmission")

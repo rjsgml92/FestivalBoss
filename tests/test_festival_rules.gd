@@ -111,7 +111,7 @@ func clock_and_freeze() -> void:
 	check(boss.state == BossController.State.TELEGRAPH, "then the attack is announced")
 
 func modes() -> void:
-	var taken := [18, 21, 30]
+	var taken := [18, 26, 30]
 	var dealt := [25, 20, 20]
 	for i in 3:
 		game.set_mode(i)
@@ -360,7 +360,7 @@ func last_question() -> void:
 func wild() -> void:
 	game.set_mode(3)
 	game.reset_round()
-	check(game.wild() and boss.dealt(120) == 100, "wild mode: a tougher teacher")
+	check(game.wild() and boss.melee_only and not player.easy_adrenaline, "wild mode: blades only, full adrenaline")
 	player.position = boss.position + Vector2(0, 150)
 	for i in 9:
 		player.trigger_test_attack(Vector2.UP)
@@ -382,7 +382,7 @@ func wild() -> void:
 	player.hp = 100
 	game.rage.combo = 5
 	game._on_boss_damage_player_requested(10, 7001, &"matrix_cross")
-	check(player.hp == 88 and game.rage.combo == 0, "a hit costs 20% more and breaks the count")
+	check(player.hp == 90 and game.rage.combo == 0, "a hit breaks the count")
 	game.set_mode(game.FESTIVAL)
 	game.reset_round()
 	player.position = boss.position + Vector2(0, 150)
@@ -503,7 +503,7 @@ func play_log() -> void:
 	var head := file.get_csv_line()
 	var row := file.get_csv_line()
 	var second := file.get_csv_line()
-	check(head.size() == 23 and row.size() == 23 and second.size() == 23, "one header, one line per round")
+	check(head.size() == 27 and row.size() == 27 and second.size() == 27, "one header, one line per round")
 	check(row[1] == "축제" and row[2] == "패배" and row[9] == "2" and row[10] == "안경 빔", "mode, result, hits and cause of the last hit")
 	check(row[head.find("피격: 마이크 음파")] == "1" and row[head.find("피격: 안경 빔")] == "1", "hits per pattern")
 	file.close()

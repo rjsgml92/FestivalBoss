@@ -10,6 +10,7 @@ const CREAM := Color("fff2dc")
 const MINT := Color("60ffe3")
 
 static func line_text(c: CanvasItem, at: Vector2, words: String, size: int, color: Color) -> void:
+	words = Pad.words(words)
 	c.draw_string_outline(FONT,at,words,HORIZONTAL_ALIGNMENT_LEFT,-1,size,10,INK)
 	c.draw_string(FONT,at,words,HORIZONTAL_ALIGNMENT_LEFT,-1,size,color)
 
