@@ -24,6 +24,8 @@ const COMBO_SWING := 0.086
 const SHADOW_SWING := 0.10
 const BLADE := 185.0
 const PAST := deg_to_rad(40.0)
+## Held this much further out than the cut, clear of the student.
+const WIND := deg_to_rad(34.0)
 const BLADE_REACH := 285.0
 const COMBO_SLASH_HALF_ARC := deg_to_rad(78.0)
 const STAND_OFF := 100.0
@@ -440,7 +442,7 @@ func blade_angle() -> float:
 	var way := facing.angle()
 	var half := SHADOW_HALF_ARC if kind == &"shadow_step" else COMBO_SLASH_HALF_ARC
 	var u := swing()
-	var out := way + _turn() * (lerpf(-half, 0.0, u * 2.0) if u < 0.5 else lerpf(0.0, PAST, u * 2.0 - 1.0))
+	var out := way + _turn() * (lerpf(-half - WIND, 0.0, u * 2.0) if u < 0.5 else lerpf(0.0, PAST, u * 2.0 - 1.0))
 	if kind == &"shadow_step":
 		return out
 	var i := beat_index()
@@ -456,7 +458,7 @@ func blade_angle() -> float:
 func hand_right(i: int = beat_index()) -> bool:
 	if kind == &"shadow_step":
 		return facing.rotated(-SHADOW_HALF_ARC).x >= -0.01
-	return facing.rotated(COMBO_SLASH_HALF_ARC * (1.0 if i == 1 else -1.0)).x >= -0.01
+	return (facing.rotated(-COMBO_SLASH_HALF_ARC).x >= -0.01) != (i == 1)
 
 ## Where the point of the blade is, given the hand holding it. During a cut it reaches out over the floor.
 func blade_tip(grip: Vector2) -> Vector2:

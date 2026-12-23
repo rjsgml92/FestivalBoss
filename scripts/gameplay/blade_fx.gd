@@ -250,9 +250,9 @@ static func teacher_arm(c: CanvasItem,body: Vector2,rush: RedShift,live: bool,t:
 	var tip := rush.finish + Vector2.from_angle(angle)*(rush.radius-6)
 	if not sweeping:
 		var drawn := t if not live else 1.0
-		if live and rush.age<RedShift.RUN:
+		if live:
 			# The point goes first: it is the blade that arrives.
-			angle = rush.direction.angle()
+			angle = lerp_angle(rush.direction.angle(),start,smoothstep(RedShift.RUN+0.08,RedShift.CUT,rush.age))
 			hand = body+Vector2.from_angle(angle)*64
 		tip = hand + Vector2.from_angle(angle)*(94+drawn*59)
 	else:
