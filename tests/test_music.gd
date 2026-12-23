@@ -41,6 +41,10 @@ func _process(_delta: float) -> bool:
 	var a := night.stream as AudioStreamWAV
 	var b := phase.stream as AudioStreamWAV
 	var c := final.stream as AudioStreamWAV
+	var call := RegEx.create_from_string("_play_cue\\(&\"(\\w+)\"")
+	for path in ["res://arena.gd", "res://scripts/gameplay/hall.gd", "res://scripts/gameplay/finale.gd"]:
+		for hit in call.search_all(FileAccess.get_file_as_string(path)):
+			check(game.CUES.has(StringName(hit.get_string(1))), "%s has a sound" % hit.get_string(1))
 	check(a != null and a.loop_mode == AudioStreamWAV.LOOP_FORWARD and a.loop_begin == 360000, "night exam loops from bar 5")
 	check(b != null and b.loop_mode == AudioStreamWAV.LOOP_FORWARD and b.loop_begin == 779520, "override loops from bar 9 after the stinger")
 	check(c != null and c.loop_mode == AudioStreamWAV.LOOP_FORWARD and c.loop_begin == b.loop_begin and c.loop_end == b.loop_end and absf(c.get_length() - b.get_length()) < 0.001, "final layer matches the override song")

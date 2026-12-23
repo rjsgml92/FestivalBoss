@@ -1393,7 +1393,7 @@ func _draw() -> void:
 	var vis_alpha := melee.visual_alpha if melee != null and state in [State.TELEGRAPH, State.ACTIVE] else 1.0
 	if vis_alpha <= 0.01:
 		return
-	draw_set_transform(Vector2.ZERO, 0.0, Vector2(1.0, 0.4))
+	draw_set_transform(Vector2.ZERO, 0.0, Vector2(1.0, 0.4) * smoothstep(0.35, 0.8, forming))
 	draw_circle(Vector2.ZERO, 71, Color("0a0c276e"))
 	draw_set_transform(Vector2.ZERO)
 	if state == State.TRANSITION:

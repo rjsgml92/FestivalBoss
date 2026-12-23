@@ -48,6 +48,7 @@ const CUES := {
 	&"boss_reflect_arrival": preload("res://assets/audio/boss_reflect_arrival.wav"),
 	&"student_hit_heavy": preload("res://assets/audio/student_hit_heavy.wav"),
 	&"dash_step": preload("res://assets/audio/dash_step.wav"),
+	&"permission_ok": preload("res://assets/audio/permission_ok.wav"),
 	&"chime": preload("res://assets/audio/chime.wav"),
 	&"deflect": preload("res://assets/audio/deflect.wav"),
 	&"dash_ready": preload("res://assets/audio/dash_ready.wav"),
