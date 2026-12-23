@@ -8,6 +8,7 @@ var pattern: StringName
 var failures := 0
 var cautious := OS.get_cmdline_user_args().has("--cautious")
 var skip_last := OS.get_cmdline_user_args().has("--miss-key")
+var wild := OS.get_cmdline_user_args().has("--wild")
 var demo := OS.has_feature("movie") or OS.get_cmdline_user_args().has("--demo")
 
 func _initialize() -> void:
@@ -40,6 +41,11 @@ func tick() -> void:
 	Input.flush_buffered_events()
 	await physics_frame
 
+## The fall or the kill, the stamp, then the results.
+func see_ending() -> void:
+	while game.ending_left > 0.0:
+		await tick()
+
 func tap(action: StringName) -> void:
 	press(action,true)
 	await tick()
@@ -50,6 +56,8 @@ func play() -> void:
 	change_scene_to_file("res://arena.tscn")
 	await scene_changed
 	game = current_scene
+	game.set_mode(2 if wild else game.FESTIVAL)
+	var pilot := Autopilot.new(game)
 	game.pause_on_focus_loss = false
 	boss = game.boss
 	player = game.player
@@ -68,7 +76,7 @@ func play() -> void:
 	var saw_rush := false
 	var missed := -1
 	var escape := Vector2.ZERO
-	for i in 10860:
+	for i in 12900: # the round clock ends it first
 		if not game.session.is_playing():
 			break
 		var mouse := InputEventMouseMotion.new()
@@ -86,25 +94,26 @@ func play() -> void:
 		var dodge := false
 		if boss.state==BossController.State.TRANSITION:
 			saw_transition = true
-		if defending:
+		if boss.exam != null:
+			goal = boss.exam.refuge(player.position, boss.position)
+		elif defending:
 			match id:
 				&"red_shift":
 					saw_rush = true
-					var r := boss.rush
-					if boss.state == BossController.State.TELEGRAPH and boss.get_state_progress() < 0.05:
-						var best := INF
-						for k in 24:
-							var offset := Vector2.from_angle(k*TAU/24.0)
-							var p := (r.finish + offset * 308).clamp(player.ARENA_MIN,player.ARENA_MAX)
-							if p.distance_to(r.finish) < 286 or boss._point_to_segment_distance(p,r.start,r.finish) < r.WIDTH + 64:
-								continue
-							var cost := p.distance_to(player.position)
-							if cost < best:
-								best = cost
-								escape = p
-					goal = escape
+					goal = player.position
+					parry = boss.parry_contact_time() <= player.PARRY_WINDOW_DURATION and player.can_start_parry()
+				&"combo_slash", &"afterimage_rend":
+					goal = player.position
+					parry = boss.parry_contact_time() <= player.PARRY_WINDOW_DURATION and player.can_start_parry()
+				&"shadow_step":
+					goal = pilot._clear_floor(boss, player)
+					dodge = player.position.distance_to(goal) > 150.0
 				&"mic_shockwave":
-					goal = boss.position + Vector2(0,430)
+					var out := boss.mic_radius() + 90.0
+					goal = boss.position + Vector2(0, out if boss.position.y + out < 950.0 else -out)
+					if goal.y < 250.0:
+						goal = Vector2(boss.position.x + (out if boss.position.x < 960 else -out), player.position.y)
+					dodge = boss.phase == 2 and boss.state == BossController.State.TELEGRAPH and boss.state_timer < 0.35 and delta.length() < boss.mic_radius()
 				&"glasses_beam":
 					if boss.state==BossController.State.ACTIVE:
 						var radial := boss.get_glasses_pos().direction_to(player.get_body_center())
@@ -114,6 +123,21 @@ func play() -> void:
 							dodge = true
 				&"code_transmission":
 					parry = boss.parry_contact_time() <= player.PARRY_WINDOW_DURATION and player.can_start_parry()
+				&"error_zone" when boss.phase == 2:
+					# Nearest floor outside every marked square.
+					var best := INF
+					for x in range(180, 1760, 60):
+						for y in range(260, 960, 50):
+							var p := Vector2(x, y)
+							var clear := true
+							for zone in boss.error_zones:
+								for rect: Rect2 in zone.rects:
+									if rect.grow(14).has_point(p):
+										clear = false
+							if clear and p.distance_to(player.position) < best:
+								best = p.distance_to(player.position)
+								goal = p
+					dodge = best > 190.0
 				&"error_zone":
 					if boss.get_state_progress() < 0.03:
 						escape = Vector2(1702 if player.position.x < 960 else 213, player.position.y)
@@ -144,7 +168,7 @@ func play() -> void:
 		press(&"move_right", diff.x > 9.0)
 		press(&"dodge",dodge)
 		press(&"parry",parry)
-		var flee := defending and id in [&"red_shift", &"mic_shockwave", &"error_zone", &"matrix_cross", &"data_drop"]
+		var flee := defending and id in [&"red_shift", &"mic_shockwave", &"error_zone", &"matrix_cross", &"data_drop", &"shadow_step"]
 		var opening := not cautious or i % 96 > 32
 		press(&"attack",opening and delta.length()<264 and not dodge and not flee and id!=&"red_compile" and boss.state!=BossController.State.TRANSITION)
 		await tick()
@@ -159,8 +183,7 @@ func play() -> void:
 	print("FIX collected=",game.fixes)
 	check(game.fixes>0,"walked to an actual key")
 	check(game.session.state==GameSession.State.VICTORY,"won with mapped inputs")
-	while game.burst_left > 0.12:
-		await tick()
+	await see_ending()
 	if demo:
 		for i in 165:
 			await tick()
@@ -227,14 +250,16 @@ func test_controls() -> void:
 			break
 		await tick()
 	check(game.session.state==GameSession.State.DEFEAT,"unprotected player loses")
+	await see_ending()
 	print("No defense: hp=",player.hp," hits=",game.hits," t=",game.session.get_elapsed_time())
 	await tap(&"return_to_title")
 	check(game.session.state == GameSession.State.READY and game.hits == 0, "result to title for next visitor")
 	await tap(&"restart")
-	for i in 900:
+	for i in 1900:
 		if not game.session.is_playing():
 			break
 		await tick()
+	await see_ending()
 	check(game.session.state == GameSession.State.DEFEAT, "second defeat")
 	await click_at(game.hud.RETRY_BUTTON.get_center())
 	check(game.session.is_playing() and player.next_attack_action_id == 1000, "click retry")
@@ -242,6 +267,7 @@ func test_controls() -> void:
 		if not game.session.is_playing():
 			break
 		await tick()
+	await see_ending()
 	check(game.session.state == GameSession.State.DEFEAT, "third defeat")
 	press(&"attack",true)
 	await tick()

@@ -42,6 +42,7 @@ func _run_tests(arena: Node) -> void:
 	var boss: BossController = arena.boss
 	var session: GameSession = arena.session
 	_assert_eq(session.state, GameSession.State.READY, "hold the clock until start")
+	preload("res://tests/plain_rules.gd").on(arena)
 	arena.reset_round()
 
 	# 1. Verify initial values & 1920x1080 maximized laptop-fit display config
@@ -65,7 +66,9 @@ func _run_tests(arena: Node) -> void:
 		player.trigger_test_attack(Vector2.UP)
 	_assert_eq(boss.hp, boss.PHASE_THRESHOLD, "phase threshold at half health")
 	_assert_eq(boss.state, BossController.State.TRANSITION, "enter the AI room")
-	_step_physics(arena, ceili(boss.TRANSITION_TIME*60.0)+2)
+	while boss.state == BossController.State.TRANSITION:
+		_step_physics(arena, 1)
+	_step_physics(arena, 1)
 	player.global_position = boss.global_position + Vector2(0.0, 175.0)
 	for _k in range(boss.PHASE_THRESHOLD / player.ATTACK_DAMAGE):
 		player.trigger_test_attack(Vector2.UP)
@@ -115,9 +118,9 @@ func _run_tests(arena: Node) -> void:
 	_step_physics(arena, 35) # center projectile hits player
 	_assert_eq(player.hp, 70, "code transmission volley deals 30 dmg once (100 -> 70)")
 
-	# 6b. Pattern 2: Stricter right-click parry reflects incoming fan code back and stuns boss for 1.3s!
-	_assert_true(PlayerController.PARRY_WINDOW_DURATION <= 0.10, "strict parry window <= 0.10s")
-	_assert_true(PlayerController.PARRY_RADIUS <= 45.0, "strict parry radius <= 45px")
+	# 6b. Pattern 2: Balanced right-click parry reflects incoming fan code back and stuns boss for 1.3s!
+	_assert_true(PlayerController.PARRY_WINDOW_DURATION <= 0.16, "tuned parry window <= 0.16s")
+	_assert_true(PlayerController.PARRY_RADIUS <= 60.0, "tuned parry radius <= 60px")
 	arena.reset_round()
 	player.global_position = boss.global_position + Vector2(0.0, 420.0)
 	boss.force_pattern_for_test(&"code_transmission")

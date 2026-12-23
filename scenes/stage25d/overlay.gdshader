@@ -6,7 +6,13 @@ render_mode unshaded, blend_premul_alpha, depth_draw_never, cull_disabled, shado
 uniform sampler2D overlay : source_color, filter_nearest;
 uniform float glow = 1.6;
 
+// Pixels below this share of the picture are left out (1 = show everything).
+uniform float cut = 1.0;
+
 void fragment() {
+	if (UV.y > cut) {
+		discard;
+	}
 	vec4 c = texture(overlay, UV);
 	ALBEDO = c.rgb * glow;
 	ALPHA = c.a;

@@ -32,7 +32,7 @@ func run() -> void:
 	boss.apply_damage(boss.hp - boss.PHASE_THRESHOLD, 7003)
 	await frames(10)
 	await snap("hud-broken")
-	while boss.state == BossController.State.TRANSITION and boss.TRANSITION_TIME - boss.state_timer < game.DOMAIN_PULSE + 0.6:
+	while boss.state == BossController.State.TRANSITION and boss.domain_beat() < game.DOMAIN_PULSE + 0.6:
 		await physics_frame
 	await snap("hud-refill")
 	while boss.state == BossController.State.TRANSITION:

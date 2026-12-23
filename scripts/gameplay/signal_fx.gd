@@ -6,6 +6,7 @@ const PACKET_TEXT := ["404", "ERR", "500"]
 const INK := Color("461436")
 const RED := Color("ff214d")
 const AMBER := Color("ffad55")
+const ORANGE := Color("ff8f3a")
 const GOLD := Color("ffe86a")
 const WHITE := Color("fffbe7")
 const MINT := Color("58ffe3")
@@ -38,16 +39,21 @@ static func floor_marks(c: CanvasItem, b: BossController) -> void:
 	var origin := b.get_glasses_pos()
 	match b.current_pattern.pattern_id:
 		&"red_shift":
-			_rush_floor(c,b.rush,t,live)
+			_rush_floor(c,b.rush,live,b.press_now())
 			if live and b.rush.age < RedShift.RUN:
 				var foot := b.rush.at(b.rush.age)
-				BladeFX.jet(c,foot,b.rush.direction,minf(b.rush.age*840,170),true)
+				BladeFX.jet(c,foot,b.rush.direction,minf(b.rush.age*840,170),true,true)
+		&"combo_slash", &"shadow_step", &"afterimage_rend":
+			if b.melee != null:
+				_melee_floor(c, b.melee, t, live, b.press_now())
 		&"red_compile":
 			_compile_lanes(c,b,t,live)
 		&"glasses_beam":
 			var start := b.beam_start_angle
 			var end := b.beam_end_angle
-			if not live:
+			if live and not b.beam_lit:
+				t = b.beam_recharge()
+			if not live or not b.beam_lit:
 				var fan := PackedVector2Array([origin])
 				for i in 41:
 					fan.append(origin + Vector2.from_angle(lerpf(start,end,i/40.0))*b.BEAM_LENGTH)
@@ -87,62 +93,30 @@ static func floor_marks(c: CanvasItem, b: BossController) -> void:
 						continue
 					for rect in zone.rects:
 						_tile(c,rect,ratio,active_pass)
+			if b.phase == 2:
+				for zone in b.error_zones:
+					OverrideFX.zone_frame(c,zone)
 		&"mic_shockwave":
 			var center := b.get_body_center()
-			_ring(c,center,b.MIC_AOE_RADIUS,t,live)
+			_ring(c,center,b.mic_radius(),t,live)
+			if live and b.phase == 2:
+				OverrideFX.roar(c,center,b.mic_radius(),t)
 			if live:
-				var radius := b.MIC_AOE_RADIUS*smoothstep(0,0.92,t)
+				var radius := b.mic_radius()*smoothstep(0,0.92,t)
 				for i in 3:
 					c.draw_arc(center,maxf(7,radius-i*17),0,TAU,48,Color(AMBER if i==0 else RED,(1.0-t)*0.68),8-i*2)
 		&"matrix_cross":
-			for lane in b.cross_lanes:
-				c.draw_rect(lane,Color("ed124c9c") if live else Color(0.92,0.05,0.16,0.15+0.2*t))
-				c.draw_rect(lane, INK,false,8)
-				c.draw_rect(lane, WHITE if live else RED,false,4)
-				var horizontal := lane.size.x > lane.size.y
-				var axis := Vector2.RIGHT if horizontal else Vector2.DOWN
-				var side := axis.orthogonal()
-				for i in 35:
-					var p := lane.position + axis*i*60.0 + side*side.dot(lane.size)/2
-					if live:
-						diamond(c,p,26,INK,RED)
-						spark(c,p,14,WHITE)
-					else:
-						for d: int in [-1,1]:
-							var q := p + side * d * (1.0-t) * (b.current_pattern.radius - 17)
-							c.draw_rect(Rect2(q-Vector2(7,7),Vector2(14,14)), INK)
-							c.draw_rect(Rect2(q-Vector2(4,4),Vector2(8,8)), AMBER)
+			if live:
+				CrossFX.fire(c,b.cross_lanes,t)
+			else:
+				CrossFX.warning(c,b.cross_lanes,t,b.state_duration-b.state_timer)
 		&"data_drop":
 			for point in b.drop_points:
-				_ring(c,point,b.current_pattern.radius,t,live)
-			_falling_blocks(c,b,t,live)
-			if live:
-				for point: Vector2 in b.drop_points:
-					for i in 8:
-						var axis := Vector2.from_angle(i*TAU/8.0)
-						var start := point+axis*(15.0+t*34.0)
-						var turn := start+axis.rotated(0.22*sin(i))*35.0
-						var end := turn+axis*(12.0+t*16.0)
-						c.draw_polyline(PackedVector2Array([start,turn,end]),Color("5a2b41",(1.0-t)*0.72),5)
-
-static func _falling_blocks(c: CanvasItem, b: BossController, t: float, live: bool) -> void:
-	for point in b.drop_points:
-		if not live:
-			var p := point - Vector2(0, (1.0-t) * 160)
-			c.draw_line(p,point,Color("a82a5699"),4)
-			for sgn in [-1,1]:
-				var d := Vector2(sgn*23,-22)
-				BladeFX.shard(c,p+d,Vector2.DOWN,31,4,Color("fa1752aa"))
-			var size := 18+t*14
-			BladeFX.shard(c,p,Vector2.DOWN,size*1.55,size,INK)
-			BladeFX.shard(c,p,Vector2.DOWN,size*1.38,size*0.79,RED)
-			BladeFX.shard(c,p,Vector2.DOWN,size*1.02,size*0.46,AMBER)
-			BladeFX.glint(c,p,Vector2.UP,size*0.77,RED)
-		else:
-			for k in 12:
-				var v := Vector2.from_angle(k*TAU/12.0)
-				var p := point+v*(32.0+t*110.0) - Vector2(0,sin(t*PI)*64)
-				diamond(c,p,18-t*12,INK,RED)
+				if live:
+					OverrideFX.strike_blast(c,point,b.current_pattern.radius,t)
+				else:
+					_ring(c,point,b.current_pattern.radius,t,false)
+					OverrideFX.strike_mark(c,point,b.current_pattern.radius,t)
 
 static func _ring(c: CanvasItem,p: Vector2,r: float,t: float,live: bool) -> void:
 	c.draw_circle(p,r,Color("f40a4069") if live else Color(0.88,0,0.19,0.09+0.14*t))
@@ -176,7 +150,7 @@ static func _tile(c: CanvasItem, rect: Rect2, t: float, live: bool) -> void:
 
 static func upper(c: CanvasItem,b: BossController) -> void:
 	if b.state == BossController.State.FIX:
-		_fix_key(c, b.fix_position, b.FIX_RADIUS, b.get_state_progress())
+		Surge.key(c, b.fix_position, b.FIX_RADIUS, b.get_state_progress(), b.anim_time)
 		return
 	if b.current_pattern == null or b.state not in [BossController.State.TELEGRAPH,BossController.State.ACTIVE]:
 		return
@@ -185,19 +159,32 @@ static func upper(c: CanvasItem,b: BossController) -> void:
 	var live := b.state == BossController.State.ACTIVE
 	match b.current_pattern.pattern_id:
 		&"red_shift":
-			_rush_cut(c,b.rush,t,live,b.get_body_center())
+			_rush_cut(c,b.rush,t,live,b.get_body_center(),b.press_now())
+		&"combo_slash", &"shadow_step", &"afterimage_rend":
+			if b.melee != null:
+				_melee_upper(c, b, b.melee, live)
 		&"red_compile":
 			_compile_packets(c,b,t,live)
+		&"error_zone":
+			if b.phase == 2:
+				for zone in b.error_zones:
+					OverrideFX.zone_eruption(c,zone)
+		&"data_drop":
+			for i in b.drop_points.size():
+				if live:
+					OverrideFX.strike_pillar(c,b.drop_points[i],b.current_pattern.radius,t,i*17)
+				else:
+					OverrideFX.strike_descent(c,b.drop_points[i],t,i*17)
 		&"glasses_beam":
+			var charge := t
+			if live and not b.beam_lit:
+				live = false
+				charge = b.beam_recharge()
 			if live:
 				var dir := Vector2.from_angle(b.beam_current_angle)
-				BladeFX.laser(c,origin,dir,b.BEAM_LENGTH,b.BEAM_HALF_WIDTH,t)
-			var power := 1.0 if live else smoothstep(0.10,0.95,t)
-			for i in 5:
-				c.draw_circle(origin+Vector2(0,8),64-i*8,Color(RED,power*0.043),22)
-			for side: int in [-1,1]:
-				var lens := origin+Vector2(side*16,0)
-				BladeFX.glint(c,lens,Vector2.RIGHT,12+8*power,RED,0.42+0.44*power)
+				BladeFX.laser(c,origin,dir,b.BEAM_LENGTH,b.beam_half_width(),t)
+			var power := 1.0 if live else smoothstep(0.10,0.95,charge)
+			TeacherRig.eyes_burning(c, b.global_position, power)
 		&"code_transmission":
 			for proj in b.code_projectiles:
 				var pos: Vector2 = proj.pos
@@ -205,6 +192,8 @@ static func upper(c: CanvasItem,b: BossController) -> void:
 				var hue := MINT if proj.reflected else GOLD
 				if proj.reflected:
 					BladeFX.jet(c,pos,dir,118,false)
+				elif b.phase == 2:
+					OverrideFX.gold_wake(c,pos,dir,origin.distance_to(pos)-60.0)
 				for i in range(1,5):
 					var at := pos-dir*i*19
 					c.draw_rect(Rect2(at-Vector2(9,9),Vector2(18,18)), Color(hue,0.8-i*0.15))
@@ -212,66 +201,246 @@ static func upper(c: CanvasItem,b: BossController) -> void:
 				diamond(c,pos,14,INK,INK)
 				spark(c,pos,10,WHITE)
 
-static func _rush_floor(c: CanvasItem, rush: RedShift, t: float, live: bool) -> void:
+static func _rush_floor(c: CanvasItem, rush: RedShift, live: bool, press: bool) -> void:
 	if rush.age < RedShift.RUN:
-		var base := rush.at(rush.age)
-		var side := rush.direction.orthogonal()
-		c.draw_line(base,rush.finish,Color("f400415f"),rush.WIDTH*2)
-		c.draw_circle(rush.finish,rush.WIDTH,Color("f4004139"))
-		c.draw_arc(rush.finish,rush.WIDTH,rush.direction.angle()-PI/2,rush.direction.angle()+PI/2,28,RED,5)
-		if live:
-			c.draw_circle(base,rush.WIDTH,Color("ef003990"))
-			c.draw_arc(base,rush.WIDTH,0,TAU,32,WHITE,5)
-		for sign_x in [-1,1]:
-			var out := side * float(sign_x) * rush.WIDTH
-			c.draw_line(base+out,rush.finish+out,INK,10)
-			c.draw_line(base+out,rush.finish+out,RED,5)
-		for i in 5:
-			var p := base.lerp(rush.finish,(i+fposmod(t*3,1.0))/5.0)
-			for k in [-1,1]:
-				var a: Vector2 = p - rush.direction*24 + side * (25.0*k)
-				c.draw_line(a,p,INK,12)
-				c.draw_line(a,p,WHITE if live else AMBER,5)
+		_lane(c, rush.at(rush.age), rush.finish, rush.WIDTH, press, live)
 	if live and rush.age >= RedShift.RUN and rush.age < RedShift.RUN+0.22:
 		var settling := 1.0-(rush.age-RedShift.RUN)/0.22
 		for i in 9:
 			var d := rush.direction.rotated(PI+(i-4)*0.26)
 			var at := rush.finish+d*(23+50*(1.0-settling))
 			BladeFX.shard(c,at,d,22*settling,3,Color("a75244",settling*0.66))
-	var wedge := rush.sector(rush.radius)
+	var ring := rush.sector(rush.radius)
 	var hit := rush.age >= RedShift.CUT
-	c.draw_colored_polygon(wedge,Color("ee174a58") if hit else Color("f526522f"))
-	c.draw_polyline(wedge, INK, 7)
-	c.draw_polyline(wedge, WHITE if hit else RED, 3)
-	if hit and rush.age < RedShift.CUT+0.095:
-		# Active everywhere on the same physics tick, the trailing sword is the follow-through.
-		var energy := 1.0-(rush.age-RedShift.CUT)/0.095
-		c.draw_colored_polygon(wedge,Color(1.0,0.24,0.12,energy*0.28))
-		for i in 13:
-			var ray := rush.facing.rotated((i/6.0-1.0)*rush.HALF_ARC)
-			BladeFX.shard(c,rush.finish+ray*rush.radius*0.66,ray,rush.radius*0.33,4*energy,Color(WHITE,energy*0.86))
-	if not hit:
-		var advance := lerpf(0.1,0.43,t) if not live else lerpf(0.43,1.0,rush.age / RedShift.CUT)
-		var points := rush.sector(rush.radius * advance)
-		c.draw_polyline(points, Color("ff623fbb"), 6)
-	for i in 9:
-		var v := rush.facing.rotated((i/4.0-1.0)*rush.HALF_ARC)
-		var rim := rush.finish + v * (rush.radius - 14)
-		c.draw_rect(Rect2(rim-Vector2(6,6),Vector2(12,12)), WHITE if hit else RED)
+	# One parry stops the charge and this circle, so they change colour together.
+	var tone := GOLD if press else RED
+	c.draw_circle(rush.finish, rush.radius, Color(tone, 0.34 if hit or press else 0.13))
+	c.draw_polyline(ring, INK, 7)
+	c.draw_polyline(ring, WHITE if hit else tone, 4)
+	if hit and rush.age < RedShift.CUT+0.11:
+		# Full 360-degree circular slash burst around the boss, matching exact hit radius.
+		var energy := 1.0-(rush.age-RedShift.CUT)/0.11
+		c.draw_circle(rush.finish, rush.radius, Color(1.0,0.2,0.32,energy*0.30))
+		c.draw_arc(rush.finish,rush.radius*lerpf(0.45,1.04,1.0-energy),0,TAU,48,Color(WHITE,energy*0.9),7)
+		for i in 16:
+			var ray := rush.facing.rotated(i * TAU / 16.0)
+			BladeFX.shard(c,rush.finish+ray*rush.radius*0.64,ray,rush.radius*0.35,4.5*energy,Color(WHITE,energy*0.88))
 
-static func _rush_cut(c: CanvasItem, rush: RedShift, t: float, live: bool, body: Vector2) -> void:
+static func _rush_cut(c: CanvasItem, rush: RedShift, t: float, live: bool, body: Vector2, press: bool) -> void:
 	if not live:
 		var center := body + Vector2(0,-52)
 		for i in 6:
 			var pos := center + Vector2.from_angle(t*1.4 + i*TAU/6) * (127-89*t)
 			c.draw_rect(Rect2(pos-Vector2(6,6),Vector2(12,12)),RED)
 		BladeFX.glint(c,center+Vector2(18,0),Vector2.RIGHT,12+12*t,RED)
-	BladeFX.teacher_arm(c,body,rush,live,t)
+	BladeFX.teacher_arm(c,body,rush,live,t,press)
+
+static func _melee_floor(c: CanvasItem, m: Phase2Melee, t: float, live: bool, press: bool) -> void:
+	match m.kind:
+		&"combo_slash":
+			_combo_floor(c, m, live, press)
+		&"shadow_step":
+			if not live:
+				# A short glitch charge: crimson shards & static bars whirl around the boss
+				var center := m.start + Vector2(0.0, -78.0)
+				for i in 12:
+					var ang := i * TAU / 12.0 + t * 9.5
+					var orbit := lerpf(155.0, 46.0, t) + sin(t * 28.0 + i) * 14.0
+					var p := center + Vector2(cos(ang) * orbit, sin(ang) * orbit * 0.55)
+					BladeFX.shard(c, p, Vector2.from_angle(ang + PI * 0.5), 22.0 + 10.0 * t, 5.5, Color(RED, 0.88))
+				for b_i in 5:
+					var gy := -155.0 + float(b_i) * 34.0 + sin(t * 42.0 + b_i * 3.0) * 8.0
+					var gx := sin(t * 53.0 + b_i * 7.0) * 34.0
+					c.draw_rect(Rect2(m.start + Vector2(gx - 58.0, gy), Vector2(116.0, 6.0)), Color(RED if b_i % 2 == 0 else WHITE, 0.45 + 0.4 * t))
+				c.draw_arc(m.start, lerpf(130.0, 32.0, t), 0, TAU, 32, Color(RED, 0.75), 5)
+			elif m.stage == 0:
+				_ambush_floor(c, m)
+			else:
+				var q := m.beat_clock()
+				var hit := q >= 0.0 and q <= Phase2Melee.SHADOW_HIT
+				var out: float = Phase2Melee.SHADOW_OUT[m.cut]
+				if q < -out + 0.12:
+					# So fast that only a red streak shows where the teacher came from.
+					# (Red: gold is kept for blows that can be turned back.)
+					var way := m.start.direction_to(m.finish)
+					var side := way.orthogonal()
+					var far := minf(m.start.distance_to(m.finish), 420.0)
+					for i in 7:
+						var lag := far * (0.45 + 0.09 * float((i * 5) % 7))
+						BladeFX.shard(c, m.finish - way * lag * 0.5 + side * (i - 3) * 15.0, way, lag * 0.5, 7.0 if i % 2 else 11.0, Color(RED, 0.85))
+				if q > Phase2Melee.SHADOW_HIT:
+					return
+				var arc := Phase2Melee.arc_polygon(m.finish, m.facing, m.radius, Phase2Melee.SHADOW_HALF_ARC)
+				c.draw_colored_polygon(arc, Color("ee174a74") if hit else Color("f5265238"))
+				c.draw_polyline(arc, INK, 8)
+				c.draw_polyline(arc, WHITE if hit else RED, 4)
+				if not hit:
+					c.draw_polyline(Phase2Melee.arc_polygon(m.finish, m.facing, m.radius * clampf(1.0 + q / out, 0.0, 1.0), Phase2Melee.SHADOW_HALF_ARC), RED, 6)
+				else:
+					for i in 15:
+						var ray := m.facing.rotated(lerpf(-Phase2Melee.SHADOW_HALF_ARC, Phase2Melee.SHADOW_HALF_ARC, float(i) / 14.0))
+						BladeFX.shard(c, m.finish + ray * m.radius * 0.65, ray, m.radius * 0.35, 6.0, Color(WHITE, 0.9))
+		&"afterimage_rend":
+			var side := m.facing.orthogonal()
+			if not live:
+				_lane(c, m.start, m.finish, Phase2Melee.REND_DIRECT_HALF_W, press, false)
+			elif m.stage == 1:
+				_lane(c, m.start, m.finish, Phase2Melee.REND_DIRECT_HALF_W, press, true)
+				BladeFX.jet(c, m.origin, m.facing, 230.0, true, true)
+			elif m.stage == 2:
+				var charge := clampf((m.age - Phase2Melee.REND_DASH_TIME) / (Phase2Melee.REND_DETONATE_TIME - Phase2Melee.REND_DASH_TIME), 0.0, 1.0)
+				var hw := Phase2Melee.REND_BLAST_HALF_W
+				c.draw_line(m.start, m.finish, Color("f526523a"), hw * 2.0)
+				c.draw_line(m.start, m.finish, Color("ff5c77cc"), lerpf(20.0, hw * 1.92, charge))
+				for s in [-1, 1]:
+					c.draw_line(m.start + side * hw * s, m.finish + side * hw * s, INK, 10)
+					c.draw_line(m.start + side * hw * s, m.finish + side * hw * s, WHITE if charge >= 0.72 else AMBER, 4)
+				for i in 8:
+					var p := m.start.lerp(m.finish, float(i + 1) / 9.0)
+					BladeFX.glint(c, p, side, 18.0 + 22.0 * charge, RED, 0.9)
+			else:
+				var blast_t := clampf((m.age - Phase2Melee.REND_DETONATE_TIME) / (Phase2Melee.REND_DETONATE_END - Phase2Melee.REND_DETONATE_TIME), 0.0, 1.0)
+				var power := 1.0 - blast_t
+				var hw := Phase2Melee.REND_BLAST_HALF_W
+				c.draw_line(m.start, m.finish, Color(1.0, 0.12, 0.28, 0.85 * power), hw * 2.15)
+				c.draw_line(m.start, m.finish, Color(1.0, 0.95, 0.82, 0.96 * power), hw * 0.65)
+				for i in 10:
+					var p := m.start.lerp(m.finish, float(i) / 9.0)
+					c.draw_circle(p, hw * (0.55 + 0.65 * blast_t), Color(1.0, 0.25, 0.35, 0.36 * power))
+					var cross_dir := side.rotated(0.4 if i % 2 == 0 else -0.4)
+					BladeFX.shard(c, p, cross_dir, hw * 1.35, 13.0 * power, Color(WHITE, power))
+
+static func _melee_upper(c: CanvasItem, b: BossController, m: Phase2Melee, live: bool) -> void:
+	_ambush_mark(c, m)
+	if m.kind == &"combo_slash" or (m.kind == &"shadow_step" and m.stage > 0):
+		_melee_blade(c, b, m)
+
+## Beside the teacher the gauge fills: an orange circle round the teacher shows how near, and
+## light runs from the teacher to the student while it does.
+static func adrenaline_floor(c: CanvasItem, p: PlayerController, b: BossController) -> void:
+	if b.is_vanished() or b.state in [BossController.State.TRANSITION, BossController.State.DEFEATED] or p.is_adrenaline_active():
+		return
+	var power := 0.85 if p.adrenaline_filling else 0.30
+	var turn := p.anim_time * 0.35
+	for i in 24:
+		var a := turn + i * TAU / 24.0
+		c.draw_arc(b.position, p.CLOSE_ZONE, a, a + TAU / 40.0, 4, Color(ORANGE, power * 0.8), 5)
+	if not p.adrenaline_filling:
+		return
+	var from := b.get_body_center()
+	var to := p.get_body_center()
+	var bow := from.direction_to(to).orthogonal()
+	for i in 7:
+		var u := fposmod(p.anim_time * 1.3 + i / 7.0, 1.0)
+		var side := (1.0 if i % 2 == 0 else -1.0) * (26.0 + 9.0 * (i % 3))
+		var at := from.lerp(to, u) + bow * side * sin(PI * u)
+		var size := 5.0 + 5.0 * u
+		c.draw_rect(Rect2((at - Vector2(size, size) * 0.5).snapped(Vector2(3, 3)), Vector2(size, size)), Color(ORANGE.lerp(WHITE, u * 0.6), minf(1.0, u * 4.0)))
+
+## The blade in the teacher's hand from the first moment of the warning, and the red it leaves
+## behind when it goes round.
+static func _melee_blade(c: CanvasItem, b: BossController, m: Phase2Melee) -> void:
+	var q := m.beat_clock()
+	var thrust := m.kind == &"combo_slash" and m.beat_index() == 2
+	var early := Phase2Melee.SHADOW_SWING if m.kind == &"shadow_step" else Phase2Melee.COMBO_SWING
+	var half := Phase2Melee.SHADOW_HALF_ARC if m.kind == &"shadow_step" else Phase2Melee.COMBO_SLASH_HALF_ARC
+	var u := (q + early) / 0.36
+	if not thrust and u > 0.02 and u < 1.0:
+		var turn := -1.0 if m.kind == &"combo_slash" and m.beat_index() == 1 else 1.0
+		var from := m.facing.angle() - half * turn
+		var to := m.trail_angle()
+		if absf(to - from) > 0.05:
+			var fan := PackedVector2Array()
+			for i in 25:
+				fan.append(m.origin + Vector2.from_angle(lerpf(from, to, i / 24.0)) * m.radius * 0.94)
+			for i in 25:
+				fan.append(m.origin + Vector2.from_angle(lerpf(to, from, i / 24.0)) * 62.0)
+			c.draw_colored_polygon(fan, Color(0.72, 0.03, 0.22, 0.42 * (1.0 - smoothstep(0.45, 1.0, u))))
+			BladeFX.sweep(c, m.origin, from, to, m.radius, u, true)
+	var grip := b.rig.grip(m.hand_right())
+	if m.kind == &"combo_slash" and m.beat_index() > 0:
+		grip = b.rig.grip(m.hand_right(m.beat_index() - 1)).lerp(grip, smoothstep(-0.52, -0.40, q))
+	grip += b.position
+	var tip := m.blade_tip(grip)
+	# It grows out of the hand as the warning starts.
+	if m.kind == &"combo_slash" and m.clock < 0.0:
+		tip = grip.lerp(tip, clampf(0.45 + b.get_state_progress() * 3.0, 0.0, 1.0))
+	if b.press_now():
+		BladeFX.gold_blade(c, grip, tip, true)
+	else:
+		BladeFX.red_blade(c, grip, tip, absf(q) < 0.2)
+
+## Three cuts: red is where the blade will go, and it turns gold only while a press turns it back.
+static func _combo_floor(c: CanvasItem, m: Phase2Melee, live: bool, press: bool) -> void:
+	var M := Phase2Melee
+	var hot := live and m.stage in [1, 3, 5]
+	var tone := GOLD if press else RED
+	if m.stage < 4:
+		if live and m.stage == 3 and m.age > M.COMBO_BEAT_2_END:
+			return
+		var arc := M.arc_polygon(m.finish, m.facing, m.radius, M.COMBO_SLASH_HALF_ARC)
+		c.draw_colored_polygon(arc, Color(tone, 0.30 if press or hot else 0.16))
+		c.draw_polyline(arc, Color("59320a") if press else INK, 11 if press else 8)
+		c.draw_polyline(arc, tone, 7 if press else 4)
+	elif m.stage == 4 or m.age <= M.COMBO_BEAT_3_END:
+		_lane(c, m.start, m.finish + m.facing * M.COMBO_THRUST_LEN, M.COMBO_THRUST_HALF_W, press, hot)
+
+## A straight path of a blade or a charge: red, gold only while a press turns it back.
+static func _lane(c: CanvasItem, from: Vector2, to: Vector2, hw: float, press: bool, hot: bool) -> void:
+	var tone := GOLD if press else RED
+	var ink := Color("59320a") if press else INK
+	var way := from.direction_to(to)
+	var side := way.orthogonal() * hw
+	c.draw_line(from, to, Color(tone, 0.30 if press or hot else 0.16), hw * 2.0)
+	for wide: bool in [true, false]:
+		var hue := ink if wide else tone
+		var w := (11.0 if press else 8.0) if wide else (7.0 if press else 4.0)
+		c.draw_polyline(PackedVector2Array([from - side, to - side, to + side, from + side]), hue, w)
+		for i in 4:
+			var p := from.lerp(to, (i + 0.7) / 4.4)
+			c.draw_polyline(PackedVector2Array([p - way * 30.0 - side * 0.45, p, p - way * 30.0 + side * 0.45]), hue, w)
+
+## The hidden teacher: a red shadow sliding after the student, then "!" where it will rise.
+static func _ambush_floor(c: CanvasItem, m: Phase2Melee) -> void:
+	var at := m.shadow_spot
+	var sure := m.marked()
+	var sway := 1.0 + 0.08 * sin(m.age * 16.0)
+	for i in 3:
+		var back := at.lerp(m.start, 0.05 * i)
+		c.draw_set_transform(back, 0.0, Vector2(1.0, 0.45))
+		c.draw_circle(Vector2.ZERO, (86.0 - 14.0 * i) * sway, Color(0.30, 0.0, 0.07, 0.62 - 0.17 * i))
+		if i == 0:
+			c.draw_arc(Vector2.ZERO, 90.0 * sway, 0, TAU, 36, RED, 7)
+	c.draw_set_transform(Vector2.ZERO)
+	if not sure:
+		return
+	var arc := Phase2Melee.arc_polygon(m.finish, m.facing, m.radius, Phase2Melee.SHADOW_HALF_ARC)
+	c.draw_colored_polygon(arc, Color("f5265222"))
+	c.draw_polyline(arc, INK, 8)
+	c.draw_polyline(arc, RED, 4)
+
+## Drawn over everything else in the room.
+static func _ambush_mark(c: CanvasItem, m: Phase2Melee) -> void:
+	if not m.marked() and not (m.stage == 1 and m.kind == &"shadow_step"):
+		return
+	var age := m.beat_clock() + m.lead
+	var pop := 1.0 + 0.9 * (1.0 - smoothstep(0.0, 0.12, age))
+	var foot := m.finish + Vector2(0, -120.0 if m.stage == 0 else -205.0)
+	if m.facing.y < -0.4:
+		# The student stands right behind this spot and would cover it.
+		foot = m.finish + Vector2(125.0, -70.0)
+	var tall := 92.0 * pop
+	for pass_ink: bool in [true, false]:
+		var grow := 9.0 if pass_ink else 0.0
+		var tone := INK if pass_ink else (WHITE if fmod(age, 0.2) < 0.08 else RED)
+		var w := 15.0 * pop
+		c.draw_colored_polygon(PackedVector2Array([foot + Vector2(-w - grow, -tall - grow), foot + Vector2(w + grow, -tall - grow), foot + Vector2(w * 0.55 + grow, -tall * 0.28 + grow), foot + Vector2(-w * 0.55 - grow, -tall * 0.28 + grow)]), tone)
+		c.draw_rect(Rect2(foot + Vector2(-w * 0.75 - grow, -tall * 0.16 - grow * 0.4), Vector2(w * 1.5 + grow * 2.0, w * 1.5 + grow * 1.4)), tone)
 
 static func _compile_lanes(c: CanvasItem, b: BossController, t: float, live: bool) -> void:
 	monitor_warning(c,t,live)
 	var dir := b.compile_dir
-	var length := b.COMPILE_SPEED * b.current_pattern.active_duration
+	var length := b.compile_speed() * b.current_pattern.active_duration
 	var r := b.current_pattern.radius
 	var cleared := b.compile_clear_distance()
 	for source in b.compile_starts:
@@ -303,6 +472,8 @@ static func _compile_packets(c: CanvasItem, b: BossController, t: float, live: b
 		return
 	for packet in b.red_packets:
 		var p: Vector2 = packet.pos
+		if b.phase == 2:
+			OverrideFX.red_wake(c,p,b.compile_dir,int(packet.label),(p-b.compile_starts[0]).dot(b.compile_dir) if not b.compile_starts.is_empty() else 0.0)
 		for i in range(1,6):
 			var tail := p - b.compile_dir * (21 + 13*i)
 			var delta := b.compile_dir.orthogonal() * (12 * sin(i*5+t*12))
@@ -312,53 +483,7 @@ static func _compile_packets(c: CanvasItem, b: BossController, t: float, live: b
 		c.draw_rect(block,RED)
 		c.draw_rect(block.grow(-5),Color("9c0b31"))
 		c.draw_string(FONT,p+Vector2(-30,11),PACKET_TEXT[packet.label],HORIZONTAL_ALIGNMENT_LEFT,-1,30,WHITE)
-		diamond(c,p+b.compile_dir*39,8,INK,AMBER)
-
-static func _fix_key(c: CanvasItem,p: Vector2,r: float,t: float) -> void:
-	var dark := Color("092533")
-	var key := p + Vector2(0,-26+7*sin(t*TAU*4))
-	c.draw_circle(p,r,Color("0fb7936e"))
-	c.draw_arc(p,r,0,TAU,40,dark,12)
-	c.draw_arc(p,r,-PI/2,TAU*(1.0-t)-PI/2,48,MINT,7)
-	var face := Rect2(key-Vector2(49,30),Vector2(98,60))
-	c.draw_rect(face.grow(7),dark)
-	c.draw_rect(face,Color("0aa88d"))
-	c.draw_rect(face.grow_individual(0,0,0,-9),MINT)
-	c.draw_string(FONT,key+Vector2(-36,9),"FIX",HORIZONTAL_ALIGNMENT_LEFT,-1,36,dark)
-	for i in 6:
-		var q := p + Vector2.from_angle(t*TAU + i*TAU/6.0)*103
-		spark(c,q,13,dark)
-		diamond(c,q,9,dark,MINT)
-	var point := key - Vector2(0,51)
-	for side: int in [-1,1]:
-		var end := point + Vector2(side*21,-18)
-		c.draw_line(point,end,dark,17)
-		c.draw_line(point,end,MINT,9)
-
-static func fix_burst(c: CanvasItem, source: Vector2, target: Vector2, t: float) -> void:
-	var power := 1.0-t
-	var line := PackedVector2Array()
-	for i in 15:
-		var p := source.lerp(target,i/14.0)
-		if i>0 and i<14:
-			p.x += 33*power*sin(i*9.3)
-		line.append(p)
-	if t < 0.48:
-		c.draw_polyline(line,Color("085366"), 36*power)
-		c.draw_polyline(line,MINT,24*power)
-		c.draw_polyline(line,WHITE,11*power)
-	var ring := 50+183*(1.0-power*power)
-	c.draw_arc(target,ring,0,TAU,48,Color("053b53",power),18*power+1)
-	c.draw_arc(target,ring,0,TAU,48,Color(MINT,power),11*power+1)
-	for i in 24:
-		var direction := Vector2.from_angle(TAU*i/24.0)
-		var distance := (120+(i*61)%186)*(1.0-power*power)
-		var p := target + direction * distance
-		var color := MINT if i%3 else GOLD
-		if i%4 == 0:
-			spark(c,p,28*power,Color(WHITE,power))
-		else:
-			diamond(c,p,20*power+1,Color(INK,power),Color(color,power))
+		diamond(c,p+b.compile_dir*39,11,INK,GOLD)
 
 static func beam_residue(c: CanvasItem, layers: Array[Dictionary]) -> void:
 	for trace in layers:
@@ -376,24 +501,6 @@ static func beam_residue(c: CanvasItem, layers: Array[Dictionary]) -> void:
 				var p := source+axis*(195+i*330)-Vector2(0,(0.48-trace.life)*97)
 				c.draw_circle(p,9+(0.48-trace.life)*13,Color("78677b",life*0.11),10)
 
-static func room_permission(c: CanvasItem,time: float) -> void:
-	var elapsed := 1.45-time
-	for i in 8:
-		var intensity := smoothstep(i*0.052,i*0.052+0.12,elapsed) * smoothstep(0.0,0.40,time)
-		var x := 50.0 if i%2==0 else 1865.0
-		var p := Vector2(x,278+int(i/2)*171)
-		c.draw_circle(p,84,Color(MINT,0.12*intensity),20)
-		c.draw_circle(p,50,Color(MINT,0.24*intensity),20)
-		c.draw_rect(Rect2(p-Vector2(26,14),Vector2(52,28)),Color(MINT,intensity))
-
-static func authority_packets(c: CanvasItem,boss: BossController) -> void:
-	for packet in boss.code_projectiles:
-		var pos: Vector2 = packet.pos
-		var tint := MINT if packet.reflected else GOLD
-		var angle := boss.anim_time*8.0
-		for i in 4:
-			var d := Vector2.from_angle(angle+i*PI*0.5)
-			c.draw_line(pos+d*42,pos+d*56,Color(tint,0.81),4)
 static func monitor_warning(c: CanvasItem,t: float,live: bool) -> void:
 	for i in 8:
 		var light := smoothstep(i*0.095,i*0.095+0.22,t) if not live else 1.0-0.54*t

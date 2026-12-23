@@ -13,6 +13,8 @@ Writes to assets/audio/ (48 kHz stereo 16-bit):
 Loop starts are printed in samples; the matching .import files carry them.
 """
 from pathlib import Path
+import sys
+import multiprocessing
 import wave
 
 import numpy as np
@@ -301,22 +303,8 @@ def guitar(root, dur, mute, drive=8.0, side=0):
     return edge(x, 0.001, 0.02)
 
 
-def pick_slide(dur=0.85):
-    """The pick scraped down the wound low strings ("지이잉"): the windings tick at a rate
-    that falls as the pick slides, a gritty descending whistle over the open low strings."""
-    n = int(dur * SR)
-    t = secs(dur)
-    u = t / dur
-    ticks = saw(2600 * 0.2 ** u, n)
-    grit = bp(rng.standard_normal(n), 1500, 7000)
-    ring = saw(hz(38), n) + saw(hz(45), n)
-    x = np.tanh(6 * (0.25 * ticks * (0.6 + 0.4 * np.abs(grit)) + 0.08 * grit + 0.15 * ring))
-    env = np.minimum(1, t / 0.03) * np.where(u < 0.8, 0.7 + 0.3 * u, np.exp(-(u - 0.8) / 0.08))
-    return edge(x * env, 0.002, 0.03)
-
-
 def squeal(note, dur):
-    """A pinched harmonic ("지잉~"): scoops up a whole step into pitch, sings with a wide
+    """A pinched harmonic ("쯔앙"): scoops up a whole step into pitch, sings with a wide
     vibrato, then dives off at the end."""
     n = int((dur + 0.35) * SR)
     t = secs(n / SR)
@@ -393,35 +381,30 @@ def lead_pulse(notes, step_s):
     return lp((a - b) * amp, 7000)
 
 
-def lead_fm(notes, step_s, ratio=2.0, index=2.5, crush_last=False):
+def lead_fm(notes, step_s, ratio=2.0, index=1.7, bright=False):
     """FM lead, carrier sine with a 2:1 modulator: the AI's voice."""
     total = sum(d for _, d, _ in notes) * step_s + 0.4
     n = int(total * SR)
     out = np.zeros(n)
     pos = 0.0
     prev = None
-    count = sum(1 for nn, _, _ in notes if nn is not None)
-    seen = 0
     for note, d, accent in notes:
         dur = d * step_s
         if note is not None:
-            seen += 1
             m = midi(note)
             seg = int((dur + 0.12) * SR)
             t = np.arange(seg) / SR
             pitch = m + 0.2 * np.sin(2 * np.pi * 6 * t) * np.clip((t - 0.12) / 0.1, 0, 1)
             if prev is not None:
                 pitch = pitch + (prev - m) * np.exp(-t / 0.01)
-            last = crush_last and seen == count
-            if last:
-                pitch = pitch - np.clip((t - dur * 0.35) / 0.12, 0, 1)
             f = hz(pitch)
             ph = np.cumsum(f) / SR
             ix = index * (1.2 if accent else 1.0) * (0.6 + 0.4 * np.exp(-t / 0.15))
+            # High notes stay round: at full index D6 whistles at 6 kHz.
+            if not bright:
+                ix = ix * min(1.0, 2.0 ** (-(m - 72) / 7))
             x = np.sin(2 * np.pi * ph + ix * np.sin(2 * np.pi * ratio * ph))
             x *= env_adsr(seg, 0.004, 0.12, 0.75, 0.09, dur)
-            if last:
-                x = np.where(t > dur * 0.35, crush(x, 6, 8000), x)
             i0 = int(pos * SR)
             end = min(n, i0 + seg)
             out[i0:end] += x[:end - i0]
@@ -747,21 +730,14 @@ def phase1():
                 s.put('bell', s.at(b, i * 4), bell(midi(nm), 4 * st), 0.35, -0.2)
             for i, nm in enumerate(['F4', 'A4', 'G4', 'C4']):
                 s.put('bell', s.at(b + 1, i * 4), bell(midi(nm), 4 * st), 0.3, 0.2)
-    # Guitar accents: slides into the A sections, the turnaround and the loop; squeals on
-    # the half-time B, the build and the turnaround.
-    for bar in (5, 29, 65):
-        s.put('gtr_fx', s.at(bar) - 0.85, pick_slide(0.85), 0.5, -0.15)
-    s.put('gtr_fx', s.at(60, 11.5), pick_slide(0.55), 0.5, 0.15)
-    for bar, note in ((21, 'D6'), (49, 'A5'), (61, 'D6')):
-        s.put('gtr_fx', s.at(bar), squeal(note, 1.3), 0.25, -0.25)
+    # No lone guitar slides or squeals: a swoop over the band reads as an attack flying in.
     levels = {'kick': -2, 'snare': -4, 'hat': -11, 'ride': -13, 'crash': -10, 'tom': -6, 'keys': -20,
-              'gtr_mute': 3, 'gtr_open': 2, 'gtr_fx': -1, 'bass': -10, 'lead': -6, 'counter': -14, 'pad': -15,
+              'gtr_mute': 3, 'gtr_open': 2, 'bass': -10, 'lead': -6, 'counter': -14, 'pad': -15,
               'pad_lead': -11, 'chip': -20, 'bell': -12}
     sends = {'snare': 0.25, 'lead': 0.3, 'counter': 0.4, 'pad': 0.45, 'pad_lead': 0.5, 'chip': 0.2,
-             'bell': 0.5, 'gtr_open': 0.12, 'gtr_fx': 0.25, 'tom': 0.2, 'crash': 0.2, 'ride': 0.15, 'keys': 0.2}
+             'bell': 0.5, 'gtr_open': 0.12, 'tom': 0.2, 'crash': 0.2, 'ride': 0.15, 'keys': 0.2}
     s.tracks['gtr_mute'] = cab(lp(s.tracks['gtr_mute'], 2600, 2))
     s.tracks['gtr_open'] = cab(s.tracks['gtr_open'])
-    s.tracks['gtr_fx'] = cab(s.tracks['gtr_fx'], 8000)
     mix = master(s, levels, sends, 1.6, 5000, -16.0)
     return s, mix
 
@@ -863,11 +839,10 @@ M2_PRIME = 'F#4:4! A4:4 G4:4 Eb4:4'
 def siren(note, dur):
     n = int((dur + 0.1) * SR)
     t = secs(n / SR)
-    wob = np.sign(np.sin(2 * np.pi * 4 * t))
-    f = hz(midi(note) + 0.5 + 0.5 * wob)
-    f = lp(f, 60, 1)
+    # A slow vibrato, not a two-tone alarm: alarms belong to the attacks.
+    f = hz(midi(note) + 0.15 * np.sin(2 * np.pi * 5 * t) * np.clip((t - 0.2) / 0.3, 0, 1))
     x = pulse(f, n, 0.5) * env_adsr(n, 0.02, 0.2, 0.8, 0.1, dur)
-    return lp(x, 5000)
+    return lp(x, 3000)
 
 
 def phase2():
@@ -906,12 +881,13 @@ def phase2():
         if sec in ('drop', 'A2'):
             k = (b - 1) % 8
             line = notes(P2_LEAD[k])
-            x = lead_fm(line, st, crush_last=k in (0, 4))
-            s.put('lead', s.at(b, 0), x, 0.55)
+            shout = b <= 2
+            x = lead_fm(line, st, index=2.5 if shout else 1.7, bright=shout)
+            s.put('lead', s.at(b, 0), x, 0.62 if shout else 0.55)
         elif sec == 'climax':
             k = (b - 33) % 8
             line = notes(P2_CLIMAX[k])
-            x = lead_fm(line, st, crush_last=k == 0)
+            x = lead_fm(line, st)
             s.put('lead', s.at(b, 0), x, 0.5)
             layer.put('lead_oct', layer.at(b, 0), lead_fm([(n_[:-1] + str(int(n_[-1]) - 1) if n_ else None, d, a) for n_, d, a in line], st, 3.0, 1.6), 0.5)
             if k % 2 == 0:
@@ -926,16 +902,14 @@ def phase2():
                 s.put('stab', s.at(b, 12 + r), pad(v, st * 0.7, VOWEL_A, 5, 12, 0.004, 0.03), 0.8)
         if sec == 'drop' and b in (1,):
             s.put('crash', s.at(1, 0), crash(1.2), 1.0)
-    # Guitar accents: a squeal on the drop, the B section and the climax; slides into the
-    # loop start (both ways in), and into the climax.
-    for bar in (9, 33, 49):
-        s.put('gtr_fx', s.at(bar) - 0.8, pick_slide(0.8), 0.5, 0.15)
-    for bar, note in ((1, 'D6'), (17, 'Bb5'), (33, 'A5')):
-        s.put('gtr_fx', s.at(bar) + 0.02, squeal(note, 1.2), 0.25, -0.25)
+            # The domain expansion's own guitar scream and bright lead. Nothing attacks then, and the
+            # loop starts at bar 9, so the fight itself never hears a swoop.
+            s.put('gtr_fx', s.at(1) + 0.02, squeal('D6', 1.5), 0.36, -0.25)
+            s.put('gtr_fx', s.at(1) + 0.03, squeal('D5', 1.5), 0.26, 0.3)
     levels = {'kick': -1, 'snare': -5, 'clap': -9, 'hat': -12, 'crash': -9, 'tom': -6, 'bass': -9,
               'gtr': 0, 'gtr_fx': -1, 'lead': -5, 'counter': -13, 'choir': -12, 'arp': -19, 'siren': -12,
               'stab': -10, 'riser': -14, 'fx': -3}
-    sends = {'snare': 0.25, 'clap': 0.3, 'lead': 0.35, 'counter': 0.4, 'choir': 0.5, 'arp': 0.3, 'gtr_fx': 0.25,
+    sends = {'snare': 0.25, 'clap': 0.3, 'lead': 0.35, 'counter': 0.4, 'choir': 0.5, 'arp': 0.3, 'gtr_fx': 0.3,
              'siren': 0.4, 'stab': 0.5, 'crash': 0.2, 'fx': 0.35}
     s.tracks['gtr'] = cab(s.tracks['gtr'], 7000)
     s.tracks['gtr_fx'] = cab(s.tracks['gtr_fx'], 8000)
@@ -1052,16 +1026,34 @@ def power_down():
     return edge(np.tanh(1.4 * x), 0.001, 0.04) * db(-3)
 
 
-if __name__ == '__main__':
-    s1, m1 = phase1()
-    write('night_exam', m1)
-    report('night_exam', m1, s1)
-    s2, m2, lay = phase2()
-    write('system_override', m2)
-    report('system_override', m2, s2)
+def make_night():
+    s, mix = phase1()
+    write('night_exam', mix)
+    report('night_exam', mix, s)
+    print('phase 1 bar 49 at', round(s.at(49), 4), 's')
+
+
+def make_override():
+    s, mix, lay = phase2()
+    write('system_override', mix)
+    report('system_override', mix, s)
     write('override_final', lay)
-    report('override_final', lay, s2)
-    both = m2 + lay
-    print(f'override + final layer: true peak {true_peak(both):.1f} dBTP')
+    report('override_final', lay, s)
+    print(f'override + final layer: true peak {true_peak(mix + lay):.1f} dBTP')
+    print('drop at', s.head, 's into system_override; bar 33 at', round(s.at(33), 4), 's')
+
+
+def make_power_down():
     write('power_down', power_down())
-    print('drop at', s2.head, 's into system_override; bar 33 at', round(s2.at(33), 4), 's; phase 1 bar 49 at', round(s1.at(49), 4), 's')
+
+
+if __name__ == '__main__':
+    # Name the parts to render (night, override, power_down); all of them by default.
+    # Each part is its own process with its own fresh seed, so they can run side by side.
+    parts = {'night': make_night, 'override': make_override, 'power_down': make_power_down}
+    jobs = [multiprocessing.Process(target=parts[k]) for k in sys.argv[1:] or parts]
+    for job in jobs:
+        job.start()
+    for job in jobs:
+        job.join()
+    sys.exit(any(job.exitcode for job in jobs))

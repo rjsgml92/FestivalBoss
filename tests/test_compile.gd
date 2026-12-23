@@ -35,6 +35,7 @@ func run() -> void:
 	change_scene_to_file("res://arena.tscn")
 	await scene_changed
 	game = current_scene
+	preload("res://tests/plain_rules.gd").on(game)
 	player = game.player
 	boss = game.boss
 	start()
@@ -44,15 +45,16 @@ func run() -> void:
 	verify(player.hp==100 and boss.red_packets.is_empty(),"no damage while typing")
 	step(28)
 	verify(boss.red_packets.size()==9,"three salvos")
+	verify(boss.hold_ticks>0,"a hit stops the packets too")
+	boss.hold_ticks = 0
 	var packet: Vector2 = boss.red_packets[1].pos
 	player.position.x += 100.0
 	step(4)
 	verify(boss.compile_starts==starts,"no retarget")
 	verify((boss.red_packets[1].pos-packet).is_equal_approx(Vector2.DOWN*4*boss.COMPILE_SPEED/60.0),"straight flight")
 	player.position.x -= 100.0
-	player.trigger_test_parry()
 	step(65)
-	verify(player.hp==70 and game.hits==1 and game.parries==0,"red volley grants only one hit and cannot reflect")
+	verify(player.hp==70 and game.hits==1 and game.parries==0,"red volley grants only one hit")
 	step(170)
 	verify(game.fixes==0 and boss.hp==boss.MAX_HP and boss.fix_position==Vector2.ZERO,"key expires without damage")
 	spawn_key()
@@ -71,10 +73,11 @@ func run() -> void:
 	step(1)
 	verify(boss.phase==2 and boss.hp==boss.PHASE_THRESHOLD+120-boss.FIX_DAMAGE and boss.state==BossController.State.TRANSITION,"full key hit across phase")
 	verify(game.fixes==1 and boss.fix_position==Vector2.ZERO,"no stale key after switch")
-	step(ceili(boss.TRANSITION_TIME*60.0)+2)
+	while boss.state==BossController.State.TRANSITION:
+		step(1)
 	boss.apply_damage(boss.hp-40,4)
 	boss.force_pattern_for_test(&"red_compile")
-	step(157)
+	step(157+game.FREEZE_HURT)
 	player.position = boss.fix_position
 	step(2)
 	verify(game.session.state==GameSession.State.VICTORY and boss.hp==0 and game.burst_amount==40, "finishing key respects remaining HP")

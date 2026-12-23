@@ -2,59 +2,77 @@ extends RefCounted
 ## Replace the portrait paths here when the new art is available.
 const TEACHER := preload("res://assets/sprites/instructor_portrait.png")
 const DOMAIN_TEACHER := TEACHER
-const STUDENT := preload("res://assets/sprites/duelist.png")
 const FONT := preload("res://assets/fonts/Galmuri11-Bold.ttf")
 const INK := Color("100d21")
+const BAR := 100.0
 const RED := Color("ff365b")
 const CREAM := Color("fff2dc")
 const MINT := Color("60ffe3")
+const TEACHER_NAME := "정보 선생님"
+## The entrance clock starts with the student in the middle of the lab as the lights go out.
+## They look about; behind their back pixels gather into the teacher, typing. The student
+## starts, turns round, two lines, then the title card slams in and the health bar fills.
+const INTRO_GATHER := 0.8
+const INTRO_APPEAR := 1.6
+const INTRO_TURN := 1.86
+const INTRO_TYPED := 2.55
+const INTRO_TITLE := 5.95
+const INTRO_ZOOM := 2.0
+## [from, to, words] in seconds.
+const ENTRANCE := [[2.85, 4.1, "도전하러 왔나?"], [4.1, 5.85, "문제는 하나다. 나를 이겨 봐."]]
+## On the beat clock, as the teacher stands up again.
+const DOMAIN_LINE := [2.42, 3.25, "이제부터 실전이다!"]
+
+## How far the camera has moved in on the teacher: 0 the fight's framing, 1 the close-up.
+## It waits until the student has been seen turning round.
+static func closeness(age: float) -> float:
+	return smoothstep(INTRO_TURN + 0.1, INTRO_TURN + 0.7, age) * (1.0 - smoothstep(INTRO_TITLE - 0.35, INTRO_TITLE, age))
 
 static func line_text(c: CanvasItem, at: Vector2, words: String, size: int, color: Color) -> void:
+	words = Pad.words(words)
 	c.draw_string_outline(FONT,at,words,HORIZONTAL_ALIGNMENT_LEFT,-1,size,10,INK)
 	c.draw_string(FONT,at,words,HORIZONTAL_ALIGNMENT_LEFT,-1,size,color)
 
-static func bars(c: CanvasItem, strength: float, now: float, tone: Color) -> void:
-	for i in 37:
-		var row := fposmod(i*69.0 + 15.0 * floor(now*24.0),1080.0)
-		var x := fposmod(i*383.0 + now*(450 + i*64),2120.0)-190.0
-		var width := 45.0 + (i*127)%299
-		c.draw_rect(Rect2(x,row,width,3+(i%4)*3),Color(tone,strength*(0.22+(i%3)*0.21)))
+## What the teacher says, in the lower black bar.
+static func say(c: CanvasItem, age: float, line: Array, y: float = 950.0, already: int = 0) -> void:
+	if age < line[0] or age >= line[1]:
+		return
+	var words: String = line[2]
+	var shown := mini(words.length(), already + int((age - line[0]) / 0.03) + 1)
+	var wide := maxf(800.0, FONT.get_string_size(words, HORIZONTAL_ALIGNMENT_LEFT, -1, 52).x + 84.0)
+	var x := roundf(960.0 - wide * 0.5)
+	c.draw_rect(Rect2(x, y, wide, 122), Color(INK, 0.94))
+	c.draw_rect(Rect2(x, y, 8, 122), RED)
+	line_text(c, Vector2(x + 38, y + 40), TEACHER_NAME, 26, RED)
+	line_text(c, Vector2(x + 38, y + 102), words.substr(0, shown), 52, CREAM)
 
-static func portrait_panel(c: CanvasItem, portrait: Texture2D, progress: float, now: float, title: String, subtitle: String, dual: bool) -> void:
-	var visible := smoothstep(0,0.18,progress)*(1.0-smoothstep(0.80,1.0,progress))
-	var slide := (1.0-visible)*1020
-	c.draw_rect(Rect2(0,0,1920,1080),Color(INK,visible*0.82))
-	var panel := PackedVector2Array([Vector2(747+slide,196),Vector2(1920+slide,96),Vector2(1920+slide,926),Vector2(479+slide,974)])
-	c.draw_colored_polygon(panel,Color("48152f"))
-	c.draw_polyline(panel,RED,10)
-	for i in 23:
-		var y := 216.0+i*29.0
-		var shift := fposmod(i*147.0+now*1130,480)
-		c.draw_line(Vector2(952-shift+slide,y),Vector2(1950+slide,y-63),Color(RED,visible*(0.13+0.14*(i%3))),4+(i%3)*5)
-	var portrait_box := Rect2(1022+slide,48,878,878)
-	c.draw_texture_rect(portrait,Rect2(portrait_box.position+Vector2(16,4),portrait_box.size),false,Color(RED,visible*0.67))
-	c.draw_texture_rect(portrait,portrait_box,false,Color(Color.WHITE,visible))
-	if dual:
-		var student_box := Rect2(90-slide,355,470,470)
-		c.draw_texture_rect_region(STUDENT,student_box,Rect2(0,0,48,48),Color(Color.WHITE,visible))
-	bars(c,visible*(0.23+0.20*pow(absf(sin(now*24)),12)),now,CREAM)
-	if visible > 0.48:
-		line_text(c,Vector2(155,261) if dual else Vector2(138,458),subtitle,32,MINT if dual else RED)
-		line_text(c,Vector2(142,345) if dual else Vector2(131,563),title,62 if dual else 86,CREAM)
+static func bars(c: CanvasItem, high: float) -> void:
+	c.draw_rect(Rect2(0, 0, 1920, high), Color("05050c"))
+	c.draw_rect(Rect2(0, 1080 - high, 1920, high), Color("05050c"))
 
-## Opening: letterbox, two typed lines from the teacher, then a slammed title card.
+## The "!" that jumps up over the student's head.
+static func startle(c: CanvasItem, head: Vector2, t: float) -> void:
+	if t < 0.0 or t > 0.95:
+		return
+	var pop := smoothstep(0.0, 0.07, t) * (1.0 + 0.5 * (1.0 - smoothstep(0.05, 0.16, t)))
+	var fade := 1.0 - smoothstep(0.75, 0.95, t)
+	c.draw_set_transform(head + Vector2(0, -128), 0.0, Vector2(pop, pop))
+	for layer: Array in [[7.0, INK], [0.0, Color("ffd35a")]]:
+		var g: float = layer[0]
+		c.draw_colored_polygon(PackedVector2Array([Vector2(-13 - g, -66 - g), Vector2(13 + g, -66 - g), Vector2(7 + g, -16 + g), Vector2(-7 - g, -16 + g)]), Color(layer[1], fade))
+		c.draw_rect(Rect2(-9 - g, -7 - g, 18 + g * 2, 18 + g * 2), Color(layer[1], fade))
+	c.draw_set_transform(Vector2.ZERO)
+
+## Opening: letterbox, the teacher's two lines, then a slammed title card.
 ## The 3D camera and room power-on run on the same clock (stage_25d.gd).
-static func intro(c: CanvasItem, age: float, duration: float) -> void:
+static func intro(c: CanvasItem, age: float, duration: float, head: Vector2) -> void:
 	var leave := smoothstep(duration - 1.45, duration - 0.85, age)
-	var bar := 128.0 * (1.0 - leave)
-	if age < 0.55:
-		c.draw_rect(Rect2(0, 0, 1920, 1080), Color(0, 0, 0, 1.0 - age / 0.55))
-	c.draw_rect(Rect2(0, 0, 1920, bar), Color("05050c"))
-	c.draw_rect(Rect2(0, 1080 - bar, 1920, bar), Color("05050c"))
-	_say(c, age, 1.95, 2.6, "...왔구나.")
-	_say(c, age, 2.6, 3.2, "마지막 실기 시험이다.")
-	if age >= 3.2 and leave < 1.0:
-		var t := age - 3.2
+	bars(c, BAR * (1.0 - leave))
+	startle(c, head, age - INTRO_APPEAR - 0.1)
+	for line: Array in ENTRANCE:
+		say(c, age, line)
+	if age >= INTRO_TITLE and leave < 1.0:
+		var t := age - INTRO_TITLE
 		var a := clampf(t / 0.06, 0.0, 1.0) * (1.0 - leave)
 		var slide := (1.0 - smoothstep(0.0, 0.16, t)) * -1300.0
 		var band := PackedVector2Array([Vector2(slide, 742), Vector2(1500 + slide, 690), Vector2(1430 + slide, 878), Vector2(slide, 900)])
@@ -68,7 +86,7 @@ static func intro(c: CanvasItem, age: float, duration: float) -> void:
 		c.draw_string(FONT, Vector2.ZERO, "정보실의 절대자", HORIZONTAL_ALIGNMENT_LEFT, -1, 124, Color(CREAM, a))
 		c.draw_set_transform(Vector2.ZERO)
 		var sub := smoothstep(0.18, 0.4, t) * a
-		line_text(c, Vector2(158, 732), "정보 선생님  ·  실기 시험 감독관", 34, Color(MINT, sub))
+		line_text(c, Vector2(158, 700), "정보 선생님  ·  실기 시험 감독관", 34, Color(MINT, sub))
 		var wipe := smoothstep(0.1, 0.45, t)
 		c.draw_rect(Rect2(150, 878, 980 * wipe, 6), Color(CREAM, a))
 	if age > duration - 0.95:
@@ -82,24 +100,9 @@ static func intro(c: CanvasItem, age: float, duration: float) -> void:
 	elif age < duration - 1.0:
 		line_text(c, Vector2(1650, 1048), "Enter  건너뛰기", 24, Color(CREAM, 0.55))
 
-static func _say(c: CanvasItem, age: float, from: float, to: float, words: String) -> void:
-	if age < from or age >= to:
-		return
-	var shown := mini(words.length(), int((age - from) / 0.045) + 1)
-	c.draw_rect(Rect2(560, 958, 800, 104), Color(INK, 0.94))
-	c.draw_rect(Rect2(560, 958, 6, 104), RED)
-	line_text(c, Vector2(598, 996), "정보실의 절대자", 24, RED)
-	line_text(c, Vector2(598, 1046), words.substr(0, shown), 40, CREAM)
-
-static func domain(c: CanvasItem, elapsed: float, pulse: float, _body: Vector2) -> void:
-	if elapsed > 0.98 and elapsed < 3.23:
-		var alpha := smoothstep(0.98,1.18,elapsed)*(1.0-smoothstep(3.02,3.23,elapsed))
-		c.draw_rect(Rect2(340,735,1240,160),Color(INK,alpha*0.93))
-		c.draw_rect(Rect2(340,735,7,160),Color(RED,alpha))
-		line_text(c,Vector2(392,786),"정보실의 절대자",27,Color(RED,alpha))
-		var words := "으윽… 제법이구나." if elapsed < 2.08 else "그럼, 지금부터는 실전이다."
-		line_text(c,Vector2(390,856),words,45,Color(CREAM,alpha))
-	elif elapsed >= 3.25 and elapsed < pulse+0.78:
+static func domain(c: CanvasItem, elapsed: float, pulse: float) -> void:
+	say(c, elapsed, DOMAIN_LINE, 850.0)
+	if elapsed >= 3.25 and elapsed < pulse+0.78:
 		var alpha := smoothstep(3.25,3.62,elapsed)*(1.0-smoothstep(pulse+0.33,pulse+0.78,elapsed))
 		var x := 1920.0-824.0*alpha
 		c.draw_colored_polygon(PackedVector2Array([Vector2(x+120,115),Vector2(x+824,115),Vector2(x+824,280),Vector2(x,280)]),Color(INK,alpha*0.94))

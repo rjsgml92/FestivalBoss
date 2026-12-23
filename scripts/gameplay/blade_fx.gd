@@ -9,7 +9,7 @@ const SUN := Color("ffdf71")
 const FIRE := Color("ff163c")
 
 static func shard(c: CanvasItem,p: Vector2,axis: Vector2,length: float,width: float,tone: Color) -> void:
-	if length < 0.2 or width < 0.1: return
+	if length < 1.0 or width < 0.4: return # under a pixel: invisible, and too thin to triangulate
 	var v := axis*length
 	var d := axis.orthogonal()*width
 	c.draw_colored_polygon(PackedVector2Array([p-v,p+d,p+v,p-d]),tone)
@@ -28,8 +28,8 @@ static func glint(c: CanvasItem,p: Vector2,v: Vector2,r: float,tint: Color,alpha
 static func ribbon(c: CanvasItem,p: Vector2,a: float,b: float,r: float,width: float,col: Color,flame: float = 0.0) -> void:
 	var outer := PackedVector2Array()
 	var inner := PackedVector2Array()
-	for i in 29:
-		var u := i/28.0
+	for i in 45:
+		var u := i/44.0
 		var v := Vector2.from_angle(lerpf(a,b,u))
 		var scale := pow(maxf(0.0,sin(PI*u)),0.62) * (0.35+u)
 		var rip := flame*(0.45*sin(27*u)+0.55*sin(11*u))*scale
@@ -40,19 +40,25 @@ static func ribbon(c: CanvasItem,p: Vector2,a: float,b: float,r: float,width: fl
 	outer.append_array(inner)
 	c.draw_colored_polygon(outer,col)
 
-static func sweep(c: CanvasItem,p: Vector2,a: float,b: float,r: float,t: float,ruby: bool = false) -> void:
-	if not ruby:
+static func sweep(c: CanvasItem,p: Vector2,a: float,b: float,r: float,t: float,ruby: bool = false,gold: bool = false,orange: bool = false) -> void:
+	if not ruby and not gold and not orange:
 		student_edge(c,p,a,b,r,t)
 		return
-	var ink := Color("4b123d")
-	var deep := Color("ad124a") if ruby else Color("2951c6")
-	var mid := FIRE if ruby else Color("00c5de")
-	var glow := Color("ff9349") if ruby else CYAN
-	var cap := Color("fff5bb") if ruby else ICE
+	var ink := Color("59320a") if gold else Color("4b123d")
+	var deep := Color("c97b10") if gold else Color("ad124a")
+	var mid := Color("ffbf26") if gold else FIRE
+	var glow := SUN if gold else Color("ff9349")
+	var cap := Color("fffdf0") if gold else Color("fff5bb")
+	if orange:
+		ink = Color("4a1a08")
+		deep = Color("b8430c")
+		mid = Color("ff7a24")
+		glow = Color("ff9f5a")
+		cap = Color("fff0e2")
 	var span := b-a
 	var power := 1.0-smoothstep(0.52,1.0,t)
 	if power < 0.01: return
-	var width := (74.0 if ruby else 57.0) * (1.0-t*0.54)
+	var width := 74.0 * (1.0-t*0.54)
 	ribbon(c,p,a,b,r,width+7,Color(ink,power*0.9),11)
 	ribbon(c,p,a,b,r-4,width-2,Color(deep,power),10)
 	ribbon(c,p,a+0.02*span,b,r-4,width*0.64,Color(mid,power),9)
@@ -66,7 +72,7 @@ static func sweep(c: CanvasItem,p: Vector2,a: float,b: float,r: float,t: float,r
 		var pr := p + v*(r-width*(0.28+float((i*17)%9)*0.166))
 		var tangent := v.orthogonal().rotated(0.23)
 		shard(c,pr,tangent,8+float((i*13)%21),2.8,Color(cap if i%3 else glow,power))
-	glint(c,p+Vector2.from_angle(b)*(r-8),Vector2.from_angle(b),19 if not ruby else 28,glow,power)
+	glint(c,p+Vector2.from_angle(b)*(r-8),Vector2.from_angle(b),28,glow,power)
 
 # The line shears into a few broken scan segments as it leaves the steel.
 static func student_edge(c: CanvasItem,p: Vector2,a: float,b: float,r: float,t: float) -> void:
@@ -93,6 +99,11 @@ static func contact(c: CanvasItem,p: Vector2,normal: Vector2,t: float,big: bool,
 			c.draw_line(q,q+d*(8+i*3)*power,Color(ICE if i%2 else Color("658d93"),power),3)
 		return
 	var n := normal.rotated(-0.53 if big else 0.34)
+	if big:
+		# A crescent of force opening along the cut, behind the sparks.
+		var r := 40.0 + 170.0 * (1.0 - power * power)
+		for ring: Array in [[26.0, Color("5a2410"), 0.7], [15.0, SUN, 0.95], [6.0, ICE, 1.0]]:
+			c.draw_arc(p, r, normal.angle() - 1.05, normal.angle() + 1.05, 18, Color(ring[1], power * float(ring[2])), float(ring[0]) * power)
 	var tint := SUN if big or guard else CYAN
 	var deep := Color("b34a20") if big or guard else Color("0048a8")
 	for i in (14 if big else 9):
@@ -116,7 +127,13 @@ static func weapon(c: CanvasItem,hand: Vector2,direction: Vector2,length: float,
 static func draw_student(c: PlayerController,flip: float) -> void:
 	if c.state == PlayerController.State.DEFEATED: return
 	var beat := c.down_phase()
-	if beat == 3 or (beat == 2 and c.down_beat_progress() >= 0.35):
+	if beat == 1 and not c.down_mash:
+		# Torn out of the hand: it spins along and lands beside the body.
+		var side := 1.0 if c.down_dir.x >= 0.0 else -1.0
+		var u := c.down_beat_progress()
+		weapon(c,Vector2(-24*side,-3-c.shown_lift*1.2-14*sin(PI*u)),Vector2(-side,0.06).normalized().rotated(side*TAU*2.0*(1.0-u)),92.0,false)
+		return
+	if beat == 3 or c.shown_flat:
 		# Dropped flat on the floor beside the body.
 		var head := 1.0 if c.down_dir.x >= 0.0 else -1.0
 		weapon(c,Vector2(-24*head,-3),Vector2(-head,0.06).normalized(),92.0,false)
@@ -143,7 +160,7 @@ static func draw_student(c: PlayerController,flip: float) -> void:
 			turn = 0.48 + 0.52*smoothstep(0.0,0.58,u)
 		var angle := from+2*c.ATTACK_HALF_ANGLE_RAD*side*turn
 		axis = Vector2.from_angle(angle)
-		sweep(c,point,from,angle,c.ATTACK_RANGE,u)
+		sweep(c,point,from,angle,c.ATTACK_RANGE,u,false,false,c.is_adrenaline_active())
 		# The hand crosses the body, then the blade follows through beyond the wrist.
 		hand = Vector2(0,-36)+Vector2(axis.x*49,axis.y*30)
 		if variant == 2:
@@ -169,10 +186,10 @@ static func draw_student(c: PlayerController,flip: float) -> void:
 	c.draw_line(shoulder,hand,Color("393f56"),10)
 	weapon(c,hand,axis,length,active)
 
-static func jet(c: CanvasItem,base: Vector2,axis: Vector2,size: float,boss: bool) -> void:
+static func jet(c: CanvasItem,base: Vector2,axis: Vector2,size: float,boss: bool,gold: bool = false) -> void:
 	if size < 5: return
-	var mid := FIRE if boss else CYAN
-	var rim := Color("751041") if boss else Color("1743a3")
+	var mid := SUN if gold else (FIRE if boss else CYAN)
+	var rim := Color("7a490a") if gold else (Color("751041") if boss else Color("1743a3"))
 	for i in 7:
 		var length := size*(0.65+float((i*17)%5)*0.085)
 		var a := base + axis.orthogonal()*(i-3)*13.0
@@ -205,20 +222,43 @@ static func red_blade(c: CanvasItem,grip: Vector2,tip: Vector2,hot: bool) -> voi
 	glint(c,a,side,20,FIRE)
 	if hot: glint(c,tip,v,24,Color("ff8d5f"))
 
-static func teacher_arm(c: CanvasItem,body: Vector2,rush: RedShift,live: bool,t: float) -> void:
+static func gold_blade(c: CanvasItem,grip: Vector2,tip: Vector2,hot: bool) -> void:
+	var v := grip.direction_to(tip)
+	var side := v.orthogonal()
+	var a := grip+v*30
+	var b := tip-v*42
+	var mid := grip.lerp(tip,0.55)
+	c.draw_line(grip-v*25,a,Color("59320a"),16)
+	c.draw_line(grip-v*25,a,SUN,7)
+	for sign_y in [-1,1]:
+		var d: Vector2 = side*sign_y
+		c.draw_colored_polygon(PackedVector2Array([grip+v*12,a+d*26,b+d*17,tip]),Color("59320a"))
+		c.draw_colored_polygon(PackedVector2Array([a,a+d*21,b+d*12,tip-v*7]),SUN if sign_y==1 else Color("e09619"))
+		c.draw_line(a+d*17,b+d*9,Color("fff7cc"),4)
+	shard(c,mid+v*6,v,grip.distance_to(tip)*0.44,9,Color.WHITE if hot else SUN)
+	glint(c,a,side,22,SUN)
+	if hot: glint(c,tip,v,30,SUN)
+
+static func teacher_arm(c: CanvasItem,body: Vector2,rush: RedShift,live: bool,t: float,press: bool = false) -> void:
 	var sweeping := live and rush.age>=RedShift.CUT
-	var u := clampf((rush.age-RedShift.CUT)/0.25,0,1)
+	var u := clampf((rush.age-RedShift.CUT)/0.21,0,1)
 	var start := rush.facing.angle()-RedShift.HALF_ARC
-	var angle := start + 2*RedShift.HALF_ARC*(1.0-pow(1.0-minf(1.0,0.21+u*1.28),2)) if sweeping else start
+	var angle := start + 2*RedShift.HALF_ARC*(1.0-pow(1.0-minf(1.0,0.18+u*1.22),2)) if sweeping else start
 	var outward := Vector2.from_angle(angle)
 	var sign_x := signf(outward.x)
 	if sign_x == 0: sign_x = 1.0
+	if not live and t > 0.72:
+		# Swung forward before it leaves.
+		angle = lerp_angle(start,rush.direction.angle(),smoothstep(0.72,0.95,t))
+		outward = Vector2.from_angle(angle)
+		sign_x = 1.0 if outward.x >= 0.0 else -1.0
 	var hand := body + Vector2(sign_x*39+outward.x*36,clampf(outward.y*40,-16,28)-9)
 	var tip := rush.finish + Vector2.from_angle(angle)*(rush.radius-6)
 	if not sweeping:
 		var drawn := t if not live else 1.0
-		if live and rush.age<RedShift.RUN:
-			angle = rush.direction.angle()+2.68
+		if live:
+			# The point goes first: it is the blade that arrives.
+			angle = lerp_angle(rush.direction.angle(),start,smoothstep(RedShift.RUN+0.08,RedShift.CUT,rush.age))
 			hand = body+Vector2.from_angle(angle)*64
 		tip = hand + Vector2.from_angle(angle)*(94+drawn*59)
 	else:
@@ -227,7 +267,8 @@ static func teacher_arm(c: CanvasItem,body: Vector2,rush: RedShift,live: bool,t:
 	c.draw_line(shoulder,hand,DARK,34)
 	c.draw_line(shoulder,hand,Color("383052"),24)
 	c.draw_line(shoulder+Vector2(0,7),hand+Vector2(0,7),FIRE,4)
-	red_blade(c,hand,tip,sweeping)
+	if press: gold_blade(c,hand,tip,true)
+	else: red_blade(c,hand,tip,sweeping)
 	c.draw_circle(hand,14,DARK,8)
 	c.draw_circle(hand,10,Color("ffb4a1"),8)
 	c.draw_line(hand+Vector2(-5,-5),hand+Vector2(5,-5),Color("fff1d8"),6)
@@ -235,7 +276,8 @@ static func teacher_arm(c: CanvasItem,body: Vector2,rush: RedShift,live: bool,t:
 static func laser(c: CanvasItem,o: Vector2,v: Vector2,len: float,r: float,t: float) -> void:
 	var side := v.orthogonal()
 	var end := o+v*len
-	var swell := 0.5 + 0.5*sin(t*TAU*6)
+	# One slow swell per shot: faster pumping of a wide red beam would strobe.
+	var swell := 0.5 + 0.5*sin(t*TAU)
 	for i in 5:
 		var w := r*(5.4-i*0.46)+12*swell
 		c.draw_line(o+v*32,end,Color("ff3150",(0.035+0.022*swell)),w)
