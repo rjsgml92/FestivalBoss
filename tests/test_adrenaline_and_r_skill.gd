@@ -108,9 +108,18 @@ func run() -> void:
 	verify(player.adrenaline_filling and full > 50.0, "beside the teacher it fills")
 	player.apply_damage(10, 5556)
 	verify(absf(player.adrenaline - full * 0.5) < 0.01, "a hit costs half of it")
+	game.adrenaline_known = false
 	player.adrenaline = 99.99
 	player._update_adrenaline(0.05)
 	verify(player.is_adrenaline_active() and player.get_attack_damage() == 26 and game.adrenaline_shout > 0.0, "it goes off by itself and says so")
+	game.adrenaline_shout = 0.0
+	player.adrenaline_buff_timer = 0.0
+	player.adrenaline = 99.99
+	player._update_adrenaline(0.05)
+	verify(player.is_adrenaline_active() and game.adrenaline_shout == 0.0, "the big words come once")
+	game.reset_round(true)
+	verify(not game.adrenaline_known, "the next visitor is taught again")
+	game.reset_round()
 	game.set_mode(3)
 
 	# 7. Reset clears Adrenaline and R cooldown cleanly

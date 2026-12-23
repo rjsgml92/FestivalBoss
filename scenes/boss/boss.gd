@@ -120,8 +120,8 @@ const AI_RESUME_IDLE := 1.4
 # OVERRIDE: after the domain expansion every attack is announced and recovered from faster,
 # and the night lab's own attacks come back wider.
 const AI_TELL := 0.82
-const AI_TELL_BY_PATTERN := {&"error_zone": 0.95, &"mic_shockwave": 1.2, &"red_shift": 1.0, &"combo_slash": 1.0, &"shadow_step": 0.7,
-		&"afterimage_rend": 0.8, &"leap_slam": 0.8}
+const AI_TELL_BY_PATTERN := {&"error_zone": 0.95, &"mic_shockwave": 1.2, &"red_shift": 1.0, &"combo_slash": 1.0, &"shadow_step": 0.6,
+		&"afterimage_rend": 0.8, &"leap_slam": 0.67}
 const AI_RECOVER := 0.80
 ## Share of the newcomers' longer first warning that is kept in the AI room.
 const AI_FIRST_LOOK := 0.4
@@ -556,7 +556,7 @@ func _start_pattern(chosen: BossPatternData) -> void:
 		&"leap_slam":
 			melee = Phase2Melee.make_leap(global_position, target_player.global_position, current_pattern.radius, (leap_cross_toggle % 2) == 1)
 			melee.waves = 3 if melee_only else 0
-			melee.lock = 0.90 if melee_only else 0.78
+			melee.lock = 0.87 if melee_only else 0.75
 			leap_cross_toggle += 1
 		&"glasses_beam":
 			_setup_glasses_beam_telegraph()

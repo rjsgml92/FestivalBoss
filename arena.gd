@@ -349,6 +349,9 @@ func reset_round(ready_only: bool = false) -> void:
 	r_interrupts = 0
 	adrenaline_count = 0
 	adrenaline_shout = 0.0
+	if ready_only:
+		# The next visitor has not learned it yet.
+		adrenaline_known = false
 	burst_left = 0.0
 	burst_amount = 0
 	freeze_ticks = 0
@@ -564,15 +567,10 @@ func toggle_screen() -> void:
 
 ## F2: the three difficulties, then developer mode on festival rules (so that is what is saved).
 func cycle_mode() -> void:
-	if dev_mode:
-		dev_mode = false
-		dev_safe = false
-		set_mode(0)
-	elif mode == MODES.size() - 1:
-		dev_mode = true
-		set_mode(FESTIVAL)
-	else:
-		set_mode(mode + 1)
+	# F2: practice, festival, wild. Challenge is left out; developer mode is Ctrl+F9.
+	dev_mode = false
+	dev_safe = false
+	set_mode({0: FESTIVAL, FESTIVAL: MODES.size() - 1}.get(mode, 0 if wild() else MODES.size() - 1))
 
 func wild() -> bool:
 	return MODES[mode].has("wild")
@@ -1055,10 +1053,12 @@ func _on_player_adrenaline_activated() -> void:
 	if not session.is_playing() or paused:
 		return
 	adrenaline_count += 1
+	# Large the first time only; after that the gauge under the feet says it.
+	if not adrenaline_known:
+		adrenaline_shout = ADRENALINE_SHOUT
 	adrenaline_known = true
-	adrenaline_shout = ADRENALINE_SHOUT
 	_play_cue(&"permission_ok")
-	_spawn_ring(player.get_body_center(), SignalFX.GOLD, 165, "")
+	_spawn_ring(player.get_body_center(), SignalFX.ORANGE, 165, "")
 	freeze(FREEZE_ADRENALINE)
 
 func _on_player_heavy_skill_impact(action_id: int, impact_pos: Vector2, radius: float, damage: int) -> void:
@@ -1260,6 +1260,7 @@ func _on_boss_state_changed(new_state: int, _pattern_name: String, _hint_text: S
 func _on_session_state_changed(new_state: int, _reason: String) -> void:
 	if new_state == GameSession.State.PLAYING:
 		return
+	player.adrenaline_buff_timer = 0.0
 	player.set_controls_enabled(false)
 	boss.set_active_enabled(false)
 	_stop_boss_audio()
@@ -1484,7 +1485,8 @@ func _final_rush() -> void:
 func _draw_floor_hazards(canvas: CanvasItem) -> void:
 	if session.is_playing():
 		rage.floor_layer(canvas)
-		SignalFX.adrenaline_floor(canvas, player, boss)
+		if not adrenaline_known:
+			SignalFX.adrenaline_floor(canvas, player, boss)
 		SignalFX.beam_residue(canvas,beam_traces)
 		if cross_trace_left > 0.0 and boss.cross_lanes.is_empty():
 			CrossFX.residue(canvas,cross_trace,cross_trace_left)

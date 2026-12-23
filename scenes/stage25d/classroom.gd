@@ -248,7 +248,6 @@ static func _floor(root: Node3D, refs: Dictionary) -> void:
 	floor_mesh.mesh = plane
 	var floor_mat := ShaderMaterial.new()
 	floor_mat.shader = FLOOR_SHADER
-	floor_mat.set_shader_parameter("sigil_center", px(960, 600))
 	floor_mat.set_shader_parameter("floor_squash", View.FLOOR)
 	# The fight floor (player bounds plus a margin) gets its own mat and edge.
 	var a := px(130, 236)

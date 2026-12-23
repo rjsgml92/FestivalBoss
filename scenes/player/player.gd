@@ -771,7 +771,7 @@ func _draw() -> void:
 	draw_set_transform(Vector2.ZERO, 0, Vector2(1.5 if flat else 1.0,0.44))
 	draw_circle(Vector2.ZERO, 46, Color("0c1539a8"))
 	draw_set_transform(Vector2.ZERO, 0, Vector2(1,0.44))
-	draw_arc(Vector2.ZERO, 42, 0, TAU, 28, Color("ffbe3d" if is_adrenaline_active() else "48fce4", 0.45 if beat >= 0 else 1.0), 6 if is_adrenaline_active() else 5)
+	draw_arc(Vector2.ZERO, 42, 0, TAU, 28, Color("ff8f3a" if is_adrenaline_active() else "48fce4", 0.45 if beat >= 0 else 1.0), 6 if is_adrenaline_active() else 5)
 	if is_adrenaline_active():
 		var pulse := 0.5 + 0.5 * sin(anim_time * 18.0)
 		draw_arc(Vector2.ZERO, 54.0 + pulse * 10.0, 0, TAU, 28, Color(1.0, 0.58, 0.16, 0.72), 4)
@@ -813,7 +813,7 @@ func _draw() -> void:
 		attack_lean = 0.0
 	var tone := Color("ff7570") if hurt_flash_timer > 0 and beat < 0 else Color.WHITE
 	if is_adrenaline_active() and tone == Color.WHITE:
-		tone = Color.WHITE.lerp(Color("ffcf5a"), 0.35 + 0.25 * sin(anim_time * 9.0))
+		tone = Color.WHITE.lerp(Color("ffae6b"), 0.35 + 0.25 * sin(anim_time * 9.0))
 	# Blink at 10 Hz while the getting-up grace lasts, so its end is visible.
 	# With reduced flashing the body stays evenly faded instead.
 	if rise_grace > 0.0 and beat < 0:

@@ -12,6 +12,7 @@ const SHEAR := View.SHEAR
 
 const RED := Color(1.0, 0.13, 0.2)
 const HOT := Color(1.0, 0.55, 0.45)
+const ORANGE := Color("ff8f3a")
 const GOLD := Color(1.0, 0.78, 0.3)
 const VIOLET := Color(0.7, 0.42, 1.0)
 const MINT := Color(0.3, 1.0, 0.85)
@@ -635,8 +636,8 @@ func _on_adrenaline_activated() -> void:
 	var pos := at(player.get_body_center(), player.position.y)
 	screen_flash(0.22)
 	kick(0.75)
-	light(pos, GOLD, 9.5, 5.5, 0.55)
-	burst(pos, GOLD, true, Vector3.UP, 140.0)
+	light(pos, ORANGE, 9.5, 5.5, 0.55)
+	burst(pos, ORANGE, true, Vector3.UP, 140.0)
 	player_white = 1.0
 
 func _on_heavy_slam_resolved(world_pos: Vector2, hit: bool, interrupted: bool) -> void:
@@ -761,7 +762,7 @@ func _process(delta: float) -> void:
 		hand_light.position = at(boss.position + boss.rig.glow_spot(), boss.position.y)
 		hand_light.light_color = GOLD if boss.rig.tone == TeacherRig.GOLD else RED
 		hand_light.light_energy = magic * (0.8 if boss.phase == 1 else 0.5)
-	boss_fade = move_toward(boss_fade, 0.38 if boss.covers_player() else 1.0, delta * 6.0)
+	boss_fade = move_toward(boss_fade, 0.68 if boss.covers_player() else 1.0, delta * 6.0)
 	stage.actor_cards[boss].material_override.set_shader_parameter("fade", boss_fade)
 	stage.grade.set_shader_parameter("flash", flash * flash)
 	stage.grade.set_shader_parameter("danger", danger * (0.5 if calm else 1.0))

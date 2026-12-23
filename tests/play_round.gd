@@ -56,7 +56,7 @@ func play() -> void:
 	change_scene_to_file("res://arena.tscn")
 	await scene_changed
 	game = current_scene
-	game.set_mode(3 if wild else 2)
+	game.set_mode(3 if wild else (1 if OS.get_cmdline_user_args().has("--festival") else 2))
 	var pilot := Autopilot.new(game)
 	game.pause_on_focus_loss = false
 	boss = game.boss

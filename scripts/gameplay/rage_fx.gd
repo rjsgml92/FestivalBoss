@@ -31,7 +31,6 @@ var combo := 0
 var best_combo := 0
 var combo_left := 0.0
 var combo_pop := 0.0
-var rank_pop := 0.0
 var ghost_clock := 0.0
 var beam_clock := 0.0
 var arc_clock := 0.0
@@ -58,7 +57,6 @@ func reset() -> void:
 	best_combo = 0
 	combo_left = 0.0
 	combo_pop = 0.0
-	rank_pop = 0.0
 
 static func _hash(i: int, salt: int = 0) -> float:
 	return fposmod(sin(i * 12.9898 + salt * 78.233) * 43758.5453, 1.0)
@@ -123,16 +121,14 @@ func swing(origin: Vector2, dir: Vector2, variant: int, landed: bool) -> void:
 	var hit := body.move_toward(origin, 40.0)
 	var r := rank()
 	if r > before:
-		rank_pop = 1.0
 		ring(game.player.position, 420.0, RANKS[r][2], 0.6, 30.0)
 		for i in 6:
 			pillar(game.player.position + Vector2.from_angle(i * TAU / 6.0) * Vector2(150, 90), 330.0, RANKS[r][2], 0.7, 26.0)
-	for i in (5 if heavy else 2) + r:
+	# Cracks, thorn rings and most of the lightning are kept for parries, slams and FIX.
+	for i in (3 if heavy else 1) + mini(r, 1):
 		bolt(hit, hit + dir.rotated(randf_range(-1.1, 1.1)) * randf_range(150.0, 330.0 if heavy else 230.0), tones[2 if i % 2 else 1], randf_range(0.18, 0.32), 14.0 if heavy else 9.0)
 	spray(hit, tones[2], 16 if heavy else 7, 720.0 if heavy else 480.0, dir)
 	if heavy:
-		ring(game.boss.position, 330.0, GOLD, 0.42, 26.0)
-		crack(game.boss.position + dir * 40.0, 230.0, 11)
 		pillar(game.boss.position, 520.0, GOLD, 0.4, 52.0)
 
 func _on_dash() -> void:
@@ -251,7 +247,6 @@ func step(delta: float) -> void:
 		bit.at += bit.go * delta
 		bit.go += Vector2(0, 1500.0 * delta)
 	combo_pop = move_toward(combo_pop, 0.0, delta * 5.0)
-	rank_pop = move_toward(rank_pop, 0.0, delta * 1.1)
 	if combo > 0:
 		combo_left -= delta
 		if combo_left <= 0.0:
@@ -392,16 +387,18 @@ func floor_layer(c: CanvasItem) -> void:
 	var tone := RED if boss.phase == 1 else VIOLET
 	var p := boss.position
 	var hot := 0.52 if boss.state == BossController.State.TELEGRAPH else 0.30
-	for i in 2:
-		var pts := PackedVector2Array()
-		for k in 4:
-			pts.append(p + Vector2.from_angle(k * TAU / 3.0 + time * 0.8 + i * PI / 3.0) * 128.0)
-		c.draw_polyline(pts, Color(tone, hot), 5)
-	c.draw_arc(p, 128, 0, TAU, 48, Color(tone, hot), 6)
-	c.draw_arc(p, 148, 0, TAU, 48, Color(tone, hot * 0.6), 3)
-	for i in 12:
-		var way := Vector2.from_angle(i * TAU / 12.0 - time * 0.5)
-		c.draw_line(p + way * 134.0, p + way * 146.0, Color(HOT, hot + 0.2), 8)
+	# Never a mark where the hidden teacher used to stand.
+	if not boss.is_vanished() and boss.state != BossController.State.TRANSITION:
+		for i in 2:
+			var pts := PackedVector2Array()
+			for k in 4:
+				pts.append(p + Vector2.from_angle(k * TAU / 3.0 + time * 0.8 + i * PI / 3.0) * 128.0)
+			c.draw_polyline(pts, Color(tone, hot), 5)
+		c.draw_arc(p, 128, 0, TAU, 48, Color(tone, hot), 6)
+		c.draw_arc(p, 148, 0, TAU, 48, Color(tone, hot * 0.6), 3)
+		for i in 12:
+			var way := Vector2.from_angle(i * TAU / 12.0 - time * 0.5)
+			c.draw_line(p + way * 134.0, p + way * 146.0, Color(HOT, hot + 0.2), 8)
 	var r := rank()
 	if r > 0:
 		var q: Vector2 = game.player.position
@@ -413,9 +410,9 @@ func upper_layer(c: CanvasItem) -> void:
 	if not on():
 		return
 	if session_on():
-		_embers(c)
 		var night: bool = game.boss.phase == 1
-		_aura(c, game.boss.position, 96.0, 250.0, [Color("4d0a2c"), RED, HOT] if night else [Color("2a0d5e"), VIOLET, Color("ff7ad9")], 0.5)
+		if not game.boss.is_vanished():
+			_aura(c, game.boss.position, 96.0, 250.0, [Color("4d0a2c"), RED, HOT] if night else [Color("2a0d5e"), VIOLET, Color("ff7ad9")], 0.5)
 		var r := rank()
 		if r > 0 and game.player.state != PlayerController.State.DOWN:
 			_aura(c, game.player.position, 44.0, 110.0 + 45.0 * r, BLADE[r - 1], 0.42)
@@ -451,20 +448,12 @@ func _aura(c: CanvasItem, foot: Vector2, half: float, tall: float, tones: Array,
 		BladeFX.shard(c, at, way, 34.0 * size, 9.0 * size, Color(tones[1], strength * 1.5))
 		BladeFX.shard(c, at + Vector2(0, 6), way, 17.0 * size, 4.0 * size, Color(tones[2], strength * 1.8))
 
-func _embers(c: CanvasItem) -> void:
-	var tones := [RED, HOT, GOLD] if game.boss.phase == 1 else [VIOLET, CYAN, WHITE]
-	for i in 60:
-		var v := fposmod(time * (0.10 + 0.20 * _hash(i, 71)) + _hash(i, 72), 1.0)
-		var x := 130.0 + 1660.0 * _hash(i, 73) + sin(time * 1.4 + i) * 26.0
-		var s := 4.0 + 4.0 * floorf(_hash(i, 74) * 3.0)
-		c.draw_rect(Rect2(_snap(Vector2(x, 1000.0 - 900.0 * v)), Vector2(s, s)), Color(tones[i % 3], sin(PI * v) * 0.85))
-
-## Under the HUD bars: burning picture edges, the hit counter and the rank call.
+## Under the HUD bars: burning picture edges and the hit counter.
 func screen(c: CanvasItem) -> void:
 	if not on() or not session_on():
 		return
 	var tones := [Color("5c0a20"), RED, HOT] if game.boss.phase == 1 else [Color("301066"), VIOLET, Color("ff86dd")]
-	for i in 44:
+	for i in 22:
 		var left := i % 2 == 0
 		var v := fposmod(time * (0.5 + 0.4 * _hash(i, 81)) + _hash(i, 82), 1.0)
 		var at := Vector2(0.0 if left else 1920.0, 1000.0 - 860.0 * v)
@@ -484,14 +473,6 @@ func screen(c: CanvasItem) -> void:
 		c.draw_rect(Rect2(-110, 78, 220 * clampf(combo_left / COMBO_TIME, 0.0, 1.0), 10), tone)
 		if r > 0:
 			_word(c, RANKS[r][1], Vector2(0, 142), 52, tone)
-		c.draw_set_transform(Vector2.ZERO)
-	if rank_pop > 0.0 and r > 0:
-		var u := 1.0 - rank_pop
-		var slam := 1.0 + 1.2 * (1.0 - smoothstep(0.0, 0.12, u))
-		var fade := 1.0 - smoothstep(0.55, 0.95, u)
-		c.draw_colored_polygon(PackedVector2Array([Vector2(0, 236), Vector2(1920, 190), Vector2(1920, 330), Vector2(0, 376)]), Color(INK, 0.6 * fade))
-		c.draw_set_transform(Vector2(960, 326), -0.024, Vector2(slam, slam))
-		_word(c, String(RANKS[r][1]) + "!", Vector2.ZERO, 120, Color(RANKS[r][2], fade))
 		c.draw_set_transform(Vector2.ZERO)
 
 static func _word(c: CanvasItem, words: String, at: Vector2, size: int, tone: Color) -> void:

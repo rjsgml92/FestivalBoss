@@ -10,6 +10,7 @@ const TRACK := Color("363956")
 const RUBY := Color("ef1542")
 const ROSE := Color("ff526a")
 const MINT := Color("49f6d1")
+const ORANGE := Color("ff8f3a")
 const GOLD := Color("ffdb67")
 const PALE := Color("fff5dc")
 const MUTED := Color("abb7d9")
@@ -262,13 +263,10 @@ func _combat() -> void:
 		_box(122+2.35*heal_from,1041,2.35*(life-heal_from),17,PALE if blink else MINT)
 	for i in range(1,4):
 		_box(121+i*59,1041,4,17,NIGHT)
-	_meter(392, "SPACE 대시", player.get_dash_ready_ratio(), MINT, true, 152)
+	_meter(400, "SPACE 대시", player.get_dash_ready_ratio(), MINT, true, 310)
 	if dash_flash>0:
-		_box(392,1044,152,12,Color(PALE,dash_flash/0.23))
-	_meter(566, "우클릭 패링", player.get_parry_ready_ratio(), GOLD, player.can_start_parry(), 152)
-	_meter(740, "좌클릭 공격", 1.0 - player.attack_cooldown_timer / player.get_attack_cooldown(), GOLD if player.is_adrenaline_active() else PALE, true, 152)
-	var lit := player.is_adrenaline_active()
-	_meter(914, "강타 준비!" if player.slam_ready and lit else "아드레날린", player.get_adrenaline_ratio(), GOLD, true, 158, GOLD if lit else Color("ff8f3a"))
+		_box(400,1044,310,12,Color(PALE,dash_flash/0.23))
+	_meter(748, "우클릭 패링", player.get_parry_ready_ratio(), GOLD, player.can_start_parry(), 310)
 	_box(1096,1004,3,57,TRACK)
 	_instruction()
 	_adrenaline_gauge()
@@ -285,7 +283,8 @@ func _combat() -> void:
 		_box(685,105,550,67,NIGHT)
 		_box(685,166,550,6,MINT)
 		_txt(960,151,"ACCESS GRANTED",39,MINT,true)
-	_mode_label(1888,118)
+	if game.dev_mode:
+		_mode_label(1888,118)
 	if game.muted:
 		_box(1861,15,50,48,PLUM)
 		_txt(1886,47,"M",24,ROSE,true)
@@ -371,7 +370,7 @@ func _tag(pos: Vector2, msg: String, tone: Color, size: int = 30) -> void:
 
 ## Under the student's feet, clear of the teacher: the gauge, why it is filling, and what it does once full.
 func _adrenaline_gauge() -> void:
-	if player.state == PlayerController.State.DEFEATED or boss.state == BossController.State.TRANSITION:
+	if not session.is_playing() or boss.state == BossController.State.TRANSITION:
 		return
 	var lit := player.is_adrenaline_active()
 	var ratio := player.get_adrenaline_ratio()
@@ -381,25 +380,29 @@ func _adrenaline_gauge() -> void:
 	var w := 168.0
 	var x := roundf(at.x - w * 0.5)
 	var y := roundf(minf(at.y, 925.0))
-	var tone := GOLD if lit else Color("ff8f3a")
+	# Orange is adrenaline, gold is parry, red is danger.
+	var tone := ORANGE
 	_box(x - 6, y - 6, w + 12, 30, NIGHT)
-	_box(x - 3, y - 3, w + 6, 24, GOLD if lit or player.adrenaline_filling else TRACK)
+	_box(x - 3, y - 3, w + 6, 24, ORANGE if lit or player.adrenaline_filling else TRACK)
 	_box(x, y, w, 18, NIGHT)
 	_box(x, y, roundf(w * ratio), 18, tone)
 	_box(x, y, roundf(w * ratio), 5, PALE if lit else Color("ffc27a"))
 	# The parry words need this spot more.
 	if boss.parry_contact_time() <= 0.5:
 		return
-	var msg := "아드레날린"
+	# Words only while they teach something, or call for the slam.
+	var msg := ""
 	if lit:
-		msg = "공격 %d배!" % roundi(player.adrenaline_power() * player.attack_pace())
+		msg = "다음 한 방은 강타!" if player.slam_ready else ""
 	elif not game.adrenaline_known and boss.phase == 1:
 		msg = "보스 옆에 있으면 차오른다!" if player.adrenaline_filling else "보스에게 붙으세요!"
-	var size := 32 if lit or not game.adrenaline_known else 24
+	if msg == "":
+		return
+	var size := 32
 	draw_string_outline(FONT, Vector2(roundf(at.x - FONT.get_string_size(msg, HORIZONTAL_ALIGNMENT_LEFT, -1, size).x * 0.5), y + 22 + size), msg, HORIZONTAL_ALIGNMENT_LEFT, -1, size, 8, NIGHT)
-	_txt(at.x, y + 22 + size, msg, size, tone if not lit else GOLD, true)
+	_txt(at.x, y + 22 + size, msg, size, tone, true)
 
-## "아드레날린!" across the screen the moment it goes off.
+## "아드레날린!" across the screen, the first time a visitor sets it off.
 func _adrenaline_shout() -> void:
 	if game.adrenaline_shout <= 0.0:
 		return
@@ -410,10 +413,10 @@ func _adrenaline_shout() -> void:
 	var w := FONT.get_string_size(msg, HORIZONTAL_ALIGNMENT_LEFT, -1, size).x
 	# Low on the screen, over a dark band: the teacher stays in sight.
 	_box(0, 772, 1920, 196, Color(NIGHT, 0.72 * alpha))
-	_box(0, 772, 1920, 5, Color(GOLD, alpha))
+	_box(0, 772, 1920, 5, Color(ORANGE, alpha))
 	var pos := Vector2(roundf(960 - w * 0.5), 890)
 	draw_string_outline(FONT, pos, msg, HORIZONTAL_ALIGNMENT_LEFT, -1, size, 20, Color("3a1508", alpha))
-	draw_string(FONT, pos, msg, HORIZONTAL_ALIGNMENT_LEFT, -1, size, Color(GOLD, alpha))
+	draw_string(FONT, pos, msg, HORIZONTAL_ALIGNMENT_LEFT, -1, size, Color(ORANGE, alpha))
 	_txt(960, 944, "공격이 빨라지고 강해진다  ·  다음 한 방은 강타!", 36, Color(PALE, alpha), true)
 
 func _meter(x: int,title: String,ratio: float,tone: Color,enabled: bool = true,w: int = 183,filling: Color = MUTED) -> void:
@@ -558,14 +561,15 @@ func _results() -> void:
 	if win:
 		_draw_rank_badge(Vector2(1420, 294), game.rank())
 	var tenths := roundi(session.get_elapsed_time() * 10)
-	_txt(960,529,"%02d:%02d.%d    반사 %d회    회피 %d회    FIX %d회    피격 %d회" % [tenths/600,tenths/10%60,tenths%10,game.parries,game.dodges,game.fixes,game.hits],36,MUTED,true)
+	_txt(960,529,"%02d:%02d.%d      반사 %d회      피격 %d회" % [tenths/600,tenths/10%60,tenths%10,game.parries,game.hits],36,MUTED,true)
 	_box(430,575,1060,3,TRACK)
-	var detail := "남은 체력  %d   /   100" % life
+	var detail := ""
 	if not win:
 		var cause: String = game.last_hit if seconds > 0 else "제한 시간 03:00"
 		detail = "%s     /     %s 체력  %d%% 깎음" % [cause,"보스" if boss.phase == 1 else "OVERRIDE",cut_percent()]
 		_progress_bar()
-	_txt(960,654,detail,39,tone,true)
+	if not win:
+		_txt(960,654,detail,39,tone,true)
 	if win:
 		var place: int = game.ranking.find(("%.1f" % session.get_elapsed_time()).to_float()) + 1
 		if game.continues > 0:
@@ -577,17 +581,17 @@ func _results() -> void:
 			grade = "내 코드를 나한테 돌려줄 줄은 몰랐는데."
 		elif game.fixes > 0:
 			grade = "거기서 오류를 찾아냈구나. 잘했다."
-		var portrait_y := 675.0+10.0*(1.0-smoothstep(0,0.28,result_elapsed))
+		var portrait_y := 632.0+10.0*(1.0-smoothstep(0,0.28,result_elapsed))
 		_box(515,portrait_y-7,56,56,PLUM)
 		draw_texture_rect_region(PORTRAIT,Rect2(518,portrait_y-4,50,50),Rect2(304,121,407,407))
 		var glint := sin(PI*clampf((result_elapsed-0.16)/0.29,0,1))
 		if glint>0.06:
 			draw_line(Vector2(555,portrait_y+15),Vector2(562,portrait_y+9),Color(PALE,glint),3)
-		_txt(594,710,grade,31,PALE)
+		_txt(594,667,grade,31,PALE)
 	if not win:
 		var tip: String = PATTERNS.get(game.last_pattern, ["","가까이서 보스 조준 + 좌클릭 유지"])[1]
 		if seconds == 0:
-			tip = "민트색 FIX를 밟으면 최대 %d 피해!" % boss.dealt(boss.FIX_DAMAGE)
+			tip = "민트색 FIX를 밟으면 최대 %d 피해!" % boss.dealt(boss.FIX_DAMAGE) if boss.phase == 1 else "보스 옆에 붙어 아드레날린을 터뜨리세요!"
 		_txt(960,699,"다음 도전 팁    ·    " + tip,30,PALE,true)
 	menu.button(RETRY_BUTTON,"ENTER","2페이즈부터 다시" if game.can_resume() else "다시 도전",tone,true)
 	menu.button(BoothMenu.RESULT_TITLE,"T","처음으로",MINT)

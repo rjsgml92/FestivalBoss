@@ -94,7 +94,7 @@ static func prologue(c: CanvasItem, age: float) -> void:
 			break
 		var words: String = beat[2]
 		var teacher: bool = beat[1] == Story.TEACHER
-		var y := 330.0 + i * 104.0
+		var y := 430.0 + i * 116.0
 		if teacher:
 			c.draw_rect(Rect2(388, y - 48, 7, 66), Color(RED, out))
 		line_text(c, Vector2(420, y), words.substr(0, int(t / 0.03) + 1), 48 if teacher else 42, Color(RED if teacher else CREAM, out))

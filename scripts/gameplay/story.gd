@@ -8,13 +8,11 @@ const TEACHER := &"정보실의 절대자"
 
 ## Before the first fight: [second, speaker, line]. Enter or a click skips it.
 const PROLOGUE := [
-	[0.2, NARRATOR, "3년 전, 정보실 첫 수업."],
-	[1.3, NARRATOR, "내 첫 코드는 오류투성이였다."],
-	[2.4, NARRATOR, "지우려던 내 손을, 선생님이 막았다."],
-	[3.7, TEACHER, "지우지 마라. 언젠가 네가 고칠 거다."],
-	[5.3, NARRATOR, "그리고 오늘 밤, 그 코드가 시험 문제로 나왔다."],
+	[0.2, NARRATOR, "3년 전 첫 수업, 오류투성이 코드를 지우려 했다."],
+	[1.7, TEACHER, "지우지 마라. 언젠가 네가 고칠 거다."],
+	[3.1, NARRATOR, "그리고 오늘 밤, 그 코드가 시험 문제로 나왔다."],
 ]
-const PROLOGUE_TIME := 7.6
+const PROLOGUE_TIME := 5.2
 
 ## Said during the fight, once a round each. The fight never waits for them.
 const BARKS := {

@@ -40,8 +40,8 @@ static func ribbon(c: CanvasItem,p: Vector2,a: float,b: float,r: float,width: fl
 	outer.append_array(inner)
 	c.draw_colored_polygon(outer,col)
 
-static func sweep(c: CanvasItem,p: Vector2,a: float,b: float,r: float,t: float,ruby: bool = false,gold: bool = false) -> void:
-	if not ruby and not gold:
+static func sweep(c: CanvasItem,p: Vector2,a: float,b: float,r: float,t: float,ruby: bool = false,gold: bool = false,orange: bool = false) -> void:
+	if not ruby and not gold and not orange:
 		student_edge(c,p,a,b,r,t)
 		return
 	var ink := Color("59320a") if gold else Color("4b123d")
@@ -49,6 +49,12 @@ static func sweep(c: CanvasItem,p: Vector2,a: float,b: float,r: float,t: float,r
 	var mid := Color("ffbf26") if gold else FIRE
 	var glow := SUN if gold else Color("ff9349")
 	var cap := Color("fffdf0") if gold else Color("fff5bb")
+	if orange:
+		ink = Color("4a1a08")
+		deep = Color("b8430c")
+		mid = Color("ff7a24")
+		glow = Color("ff9f5a")
+		cap = Color("fff0e2")
 	var span := b-a
 	var power := 1.0-smoothstep(0.52,1.0,t)
 	if power < 0.01: return
@@ -148,7 +154,7 @@ static func draw_student(c: PlayerController,flip: float) -> void:
 			turn = 0.48 + 0.52*smoothstep(0.0,0.58,u)
 		var angle := from+2*c.ATTACK_HALF_ANGLE_RAD*side*turn
 		axis = Vector2.from_angle(angle)
-		sweep(c,point,from,angle,c.ATTACK_RANGE,u,false,c.is_adrenaline_active())
+		sweep(c,point,from,angle,c.ATTACK_RANGE,u,false,false,c.is_adrenaline_active())
 		# The hand crosses the body, then the blade follows through beyond the wrist.
 		hand = Vector2(0,-36)+Vector2(axis.x*49,axis.y*30)
 		if variant == 2:

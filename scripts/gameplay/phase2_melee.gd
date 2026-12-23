@@ -17,6 +17,7 @@ const COMBO_BEAT_3_WINDUP := 0.82
 const COMBO_BEAT_3_START := 1.34
 const COMBO_BEAT_3_END := 1.54
 const COMBO_SLASH_HALF_ARC := deg_to_rad(78.0)
+const STAND_OFF := 100.0
 const COMBO_THRUST_LEN := 660.0
 const COMBO_THRUST_HALF_W := 60.0
 
@@ -81,8 +82,12 @@ static func make_combo(boss_pos: Vector2, player_pos: Vector2, reach: float) -> 
 	m.origin = boss_pos
 	m.start = boss_pos
 	m.facing = _safe_dir(boss_pos, player_pos, Vector2.DOWN)
-	m.finish = (boss_pos + m.facing * 110.0).clamp(LOW, HIGH)
+	m.finish = _lunge(boss_pos, player_pos, m.facing, 110.0)
 	return m
+
+## A step toward the student that stops an arm short: never through them, never hidden by them.
+static func _lunge(from: Vector2, to: Vector2, dir: Vector2, most: float) -> Vector2:
+	return (from + dir * clampf(from.distance_to(to) - STAND_OFF, 0.0, most)).clamp(LOW, HIGH)
 
 static func make_shadow(boss_pos: Vector2, player_pos: Vector2, player_facing: Vector2, reach: float) -> Phase2Melee:
 	var m := Phase2Melee.new()
@@ -207,12 +212,12 @@ func advance_active(new_age: float, boss_pos: Vector2, player_pos: Vector2, play
 				if fire_once(&"beat2_preview"):
 					start = boss_pos
 					facing = _safe_dir(boss_pos, player_pos, facing)
-					finish = (boss_pos + facing * 120.0).clamp(LOW, HIGH)
+					finish = _lunge(boss_pos, player_pos, facing, 120.0)
 				stage = 2
 				origin = boss_pos
 				if age < COMBO_BEAT_2_START - 0.10:
 					facing = _safe_dir(boss_pos, player_pos, facing)
-					finish = (boss_pos + facing * 120.0).clamp(LOW, HIGH)
+					finish = _lunge(boss_pos, player_pos, facing, 120.0)
 			elif age < COMBO_BEAT_2_END:
 				stage = 3
 				result["action_offset"] = 1
@@ -231,13 +236,13 @@ func advance_active(new_age: float, boss_pos: Vector2, player_pos: Vector2, play
 				if fire_once(&"beat3_windup"):
 					start = boss_pos
 					facing = _safe_dir(boss_pos, player_pos, facing)
-					finish = (boss_pos + facing * 170.0).clamp(LOW, HIGH)
+					finish = _lunge(boss_pos, player_pos, facing, 170.0)
 					result["cue"] = &"boss_rush_plant"
 				stage = 4
 				origin = boss_pos
 				if age < COMBO_BEAT_3_START - 0.12:
 					facing = _safe_dir(boss_pos, player_pos, facing)
-					finish = (boss_pos + facing * 170.0).clamp(LOW, HIGH)
+					finish = _lunge(boss_pos, player_pos, facing, 170.0)
 			else:
 				stage = 5
 				result["action_offset"] = 2

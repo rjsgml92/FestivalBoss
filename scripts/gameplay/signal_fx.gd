@@ -6,6 +6,7 @@ const PACKET_TEXT := ["404", "ERR", "500"]
 const INK := Color("461436")
 const RED := Color("ff214d")
 const AMBER := Color("ffad55")
+const ORANGE := Color("ff8f3a")
 const GOLD := Color("ffe86a")
 const WHITE := Color("fffbe7")
 const MINT := Color("58ffe3")
@@ -264,24 +265,18 @@ static func _rush_floor(c: CanvasItem, rush: RedShift, t: float, live: bool) -> 
 			BladeFX.shard(c,at,d,22*settling,3,Color("a75244",settling*0.66))
 	var ring := rush.sector(rush.radius)
 	var hit := rush.age >= RedShift.CUT
-	c.draw_circle(rush.finish, rush.radius, Color("ee174a58") if hit else Color("f526522f"))
+	# One parry stops the charge and this circle, so it is gold too.
+	c.draw_circle(rush.finish, rush.radius, Color(GOLD, 0.34 if hit else 0.13))
 	c.draw_polyline(ring, INK, 7)
-	c.draw_polyline(ring, WHITE if hit else RED, 3)
+	c.draw_polyline(ring, WHITE if hit else GOLD, 4)
 	if hit and rush.age < RedShift.CUT+0.11:
 		# Full 360-degree circular slash burst around the boss, matching exact hit radius.
 		var energy := 1.0-(rush.age-RedShift.CUT)/0.11
-		c.draw_circle(rush.finish, rush.radius, Color(1.0,0.24,0.12,energy*0.30))
+		c.draw_circle(rush.finish, rush.radius, Color(1.0,0.78,0.2,energy*0.30))
 		c.draw_arc(rush.finish,rush.radius*lerpf(0.45,1.04,1.0-energy),0,TAU,48,Color(WHITE,energy*0.9),7)
 		for i in 16:
 			var ray := rush.facing.rotated(i * TAU / 16.0)
 			BladeFX.shard(c,rush.finish+ray*rush.radius*0.64,ray,rush.radius*0.35,4.5*energy,Color(WHITE,energy*0.88))
-	if not hit:
-		var advance := lerpf(0.12,0.46,t) if not live else lerpf(0.46,1.0,rush.age / RedShift.CUT)
-		c.draw_arc(rush.finish, rush.radius * advance, 0, TAU, 48, Color("ff623fbb"), 6)
-	for i in 12:
-		var v := rush.facing.rotated(i * TAU / 12.0)
-		var rim := rush.finish + v * (rush.radius - 14)
-		c.draw_rect(Rect2(rim-Vector2(6,6),Vector2(12,12)), WHITE if hit else RED)
 
 static func _rush_cut(c: CanvasItem, rush: RedShift, t: float, live: bool, body: Vector2) -> void:
 	if not live:
@@ -320,7 +315,7 @@ static func _melee_floor(c: CanvasItem, m: Phase2Melee, t: float, live: bool) ->
 				c.draw_polyline(arc, WHITE if hit else RED, 4)
 				if not hit and m.age < Phase2Melee.SHADOW_SLASH_TIME:
 					var fill_p := clampf((m.age - Phase2Melee.SHADOW_VANISH_TIME) / (Phase2Melee.SHADOW_SLASH_TIME - Phase2Melee.SHADOW_VANISH_TIME), 0.0, 1.0)
-					c.draw_polyline(Phase2Melee.arc_polygon(m.finish, m.facing, m.radius * fill_p, Phase2Melee.SHADOW_HALF_ARC), AMBER, 6)
+					c.draw_polyline(Phase2Melee.arc_polygon(m.finish, m.facing, m.radius * fill_p, Phase2Melee.SHADOW_HALF_ARC), WHITE, 6)
 				elif hit:
 					for i in 15:
 						var ray := m.facing.rotated(lerpf(-Phase2Melee.SHADOW_HALF_ARC, Phase2Melee.SHADOW_HALF_ARC, float(i) / 14.0))
@@ -399,14 +394,14 @@ static func _melee_floor(c: CanvasItem, m: Phase2Melee, t: float, live: bool) ->
 			c.draw_arc(m.finish, m.radius, 0, TAU, 48, WHITE if slam_hot else RED, 4)
 			if not slammed:
 				# 3-second countdown fill ring + sharp + homing crosshair right under feet
-				c.draw_arc(m.finish, m.radius * landing_prog, 0, TAU, 44, WHITE if t >= m.lock else AMBER, 6)
+				c.draw_arc(m.finish, m.radius * landing_prog, 0, TAU, 44, WHITE if t >= m.lock else RED, 6)
 				for dir in fixed_dirs:
 					var end_pt := m.finish + dir * Phase2Melee.LEAP_WAVE_LEN
 					var side := dir.orthogonal() * Phase2Melee.LEAP_WAVE_HALF_W
 					c.draw_line(m.finish, end_pt, Color("f5265226"), Phase2Melee.LEAP_WAVE_HALF_W * 1.85)
 					for s in [-1, 1]:
 						c.draw_line(m.finish + side * s, end_pt + side * s, INK, 6)
-						c.draw_line(m.finish + side * s, end_pt + side * s, WHITE if t >= m.lock else AMBER, 3)
+						c.draw_line(m.finish + side * s, end_pt + side * s, WHITE if t >= m.lock else RED, 3)
 					c.draw_line(m.finish, m.finish + dir * (m.radius * 1.25), WHITE if t >= m.lock else RED, 5)
 			else:
 				# Cracked ground crater + faint persistent fixed + lanes between waves
@@ -511,7 +506,7 @@ static func _melee_upper(c: CanvasItem, m: Phase2Melee, _t: float, live: bool, b
 							c.draw_circle(base_pt, 24.0 * w_power * pillar_scale, Color(1.0, 0.15, 0.35, 0.45 * w_power))
 							BladeFX.glint(c, base_pt, dir, 26.0 * w_power * pillar_scale, GOLD if overcharged else RED, w_power)
 
-## Beside the teacher the gauge fills: a gold circle round the teacher shows how near, and
+## Beside the teacher the gauge fills: an orange circle round the teacher shows how near, and
 ## light runs from the teacher to the student while it does.
 static func adrenaline_floor(c: CanvasItem, p: PlayerController, b: BossController) -> void:
 	if b.is_vanished() or b.state in [BossController.State.TRANSITION, BossController.State.DEFEATED] or p.is_adrenaline_active():
@@ -520,7 +515,7 @@ static func adrenaline_floor(c: CanvasItem, p: PlayerController, b: BossControll
 	var turn := p.anim_time * 0.35
 	for i in 24:
 		var a := turn + i * TAU / 24.0
-		c.draw_arc(b.position, p.EASY_ZONE, a, a + TAU / 40.0, 4, Color(GOLD, power * 0.8), 5)
+		c.draw_arc(b.position, p.EASY_ZONE, a, a + TAU / 40.0, 4, Color(ORANGE, power * 0.8), 5)
 	if not p.adrenaline_filling:
 		return
 	var from := b.get_body_center()
@@ -531,7 +526,7 @@ static func adrenaline_floor(c: CanvasItem, p: PlayerController, b: BossControll
 		var side := (1.0 if i % 2 == 0 else -1.0) * (26.0 + 9.0 * (i % 3))
 		var at := from.lerp(to, u) + bow * side * sin(PI * u)
 		var size := 5.0 + 5.0 * u
-		c.draw_rect(Rect2((at - Vector2(size, size) * 0.5).snapped(Vector2(3, 3)), Vector2(size, size)), Color(GOLD.lerp(WHITE, u * 0.6), minf(1.0, u * 4.0)))
+		c.draw_rect(Rect2((at - Vector2(size, size) * 0.5).snapped(Vector2(3, 3)), Vector2(size, size)), Color(ORANGE.lerp(WHITE, u * 0.6), minf(1.0, u * 4.0)))
 
 ## Three golden cuts. Each is an outline with a front running out to its edge: when it gets
 ## there, the blade is there.

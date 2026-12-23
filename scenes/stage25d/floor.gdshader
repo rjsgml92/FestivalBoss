@@ -1,8 +1,8 @@
 shader_type spatial;
 render_mode diffuse_toon, specular_toon;
 // Lab vinyl tiles: two tones, darker grout, glossy enough to mirror monitor and beam light.
-// Phase 2 swaps tile by tile to the white AI floor with glowing circuit traces and the
-// </> sigil ring, using the same global wipe as room.gdshader.
+// Phase 2 swaps tile by tile to the white AI floor with glowing circuit traces,
+// using the same global wipe as room.gdshader.
 uniform vec3 tile_a : source_color = vec3(0.30, 0.31, 0.35);
 uniform vec3 tile_b : source_color = vec3(0.265, 0.275, 0.315);
 uniform vec3 grout : source_color = vec3(0.12, 0.13, 0.17);
@@ -10,7 +10,6 @@ uniform vec3 ai_a : source_color = vec3(0.80, 0.86, 0.94);
 uniform vec3 ai_b : source_color = vec3(0.74, 0.81, 0.91);
 uniform vec3 ai_grout : source_color = vec3(0.56, 0.66, 0.80);
 uniform vec3 trace : source_color = vec3(0.35, 0.85, 1.0);
-uniform vec3 sigil_center = vec3(0.0, 0.0, 0.0);
 uniform float tile_size = 0.72;
 uniform float wet = 0.0;
 uniform float time_s = 0.0;
@@ -61,11 +60,7 @@ void fragment() {
 		float lane_y = step(0.75, hash(vec2(5.0, id.y))) * (1.0 - smoothstep(0.0, 0.03, f.y));
 		float pulse = 0.55 + 0.45 * sin(time_s * 3.0 - (room.x + room.y) * 1.7);
 		float node = step(0.86, h) * (1.0 - step(0.09, length(f - 0.5)));
-		vec2 c = room - vec2(sigil_center.x, sigil_center.z);
-		float r = length(c);
-		float ring = (1.0 - step(0.035, abs(r - 2.3))) + (1.0 - step(0.022, abs(r - 2.62)))
-			+ (1.0 - step(0.018, abs(r - 1.2))) * step(0.0, sin(atan(c.y, c.x) * 12.0 + time_s));
-		glow = trace * (max(lane_x, lane_y) * pulse * 2.4 + node * 3.0 + ring * 2.2);
+		glow = trace * (max(lane_x, lane_y) * pulse * 2.4 + node * 3.0);
 	}
 	ALBEDO = mix(night, ai, on);
 	float seam = on * (1.0 - step(0.25, w)) * step(0.001, ai_wipe) * step(ai_wipe, 0.999);
