@@ -18,7 +18,7 @@ const START_BUTTON := Rect2(108,682,633,104)
 const RETRY_BUTTON := Rect2(620,723,680,95)
 const PATTERNS := {
 	&"red_shift": ["코드 절단", "우클릭 패링 또는 원 밖으로"],
-	&"combo_slash": ["연속 참격", "원이 하얘지면 우클릭"],
+	&"combo_slash": ["연속 참격", "원이 노래지면 우클릭"],
 	&"shadow_step": ["배후 습격", "느낌표가 뜬 곳에서 멀리 대시"],
 	&"afterimage_rend": ["잔상 폭파", "우클릭 패링 또는 줄 밖으로"],
 	&"leap_slam": ["도약 강타", "원과 십자 밖으로 이동"],
@@ -340,22 +340,22 @@ func _player_hint() -> void:
 	_parry_sign()
 	var pos := _screen(player.get_body_center())
 	var eta := boss.parry_contact_time()
-	# White means press: a big swing accepts it this early.
+	# Gold means press: a big swing accepts it this early.
 	var press := player.PARRY_WINDOW_DURATION
 	if boss.current_pattern != null and boss.current_pattern.pattern_id != &"code_transmission":
 		press = player.HEAVY_PARRY_EARLY
-	if eta <= press + 0.21 and player.can_start_parry() and not player.is_parrying():
+	if eta <= press + 0.34 and player.can_start_parry() and not player.is_parrying():
 		var zoom := (_screen(Vector2(100.0, 0.0)) - _screen(Vector2.ZERO)).x / 100.0
 		var radius := (player.get_parry_radius() + 185.0 * eta) * zoom
 		draw_arc(pos, radius, 0, TAU, 24, NIGHT, 11)
-		draw_arc(pos, radius, 0, TAU, 24, GOLD if eta > press else PALE, 5)
+		draw_arc(pos, radius, 0, TAU, 24, PALE if eta > press else GOLD, 5 if eta > press else 9)
 		var now := eta <= press
 		if boss.teaching_parry() and boss.current_pattern.pattern_id == &"code_transmission":
 			# The slow first volley: the same ring, much louder.
-			draw_arc(pos, radius + 9.0, 0, TAU, 24, Color(PALE if now else GOLD, 0.55), 7)
-			_tag(pos, "우클릭!" if now else "원이 하얘지면 우클릭", GOLD, 60 if now else 40)
+			draw_arc(pos, radius + 9.0, 0, TAU, 24, Color(GOLD if now else PALE, 0.55), 7)
+			_tag(pos, "우클릭!" if now else "원이 노래지면 우클릭", GOLD if now else PALE, 60 if now else 40)
 		else:
-			_tag(pos, "우클릭!" if now else "패링 준비", GOLD)
+			_tag(pos, "우클릭!" if now else "패링 준비", GOLD if now else PALE)
 	elif game.aim_hint_time > 0 and boss.state in [BossController.State.IDLE, BossController.State.RECOVER, BossController.State.STUNNED]:
 		_tag(pos, game.aim_hint, MINT)
 

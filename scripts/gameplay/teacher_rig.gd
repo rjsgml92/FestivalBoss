@@ -39,6 +39,7 @@ var tone := RED
 var heat := 0.0
 var was_live := false
 var went_off := 0
+var blows := 0
 
 static func _hash(i: int, salt: int = 0) -> float:
 	return fposmod(sin(i * 12.9898 + salt * 78.233) * 43758.5453, 1.0)
@@ -105,12 +106,22 @@ func step(delta: float, boss: BossController) -> void:
 				al = 1.0
 				ar = 1.0
 			&"combo_slash":
-				# The blade hand up before each cut, out with it.
-				tone = GOLD
-				r = 3 if not live or boss.melee == null or boss.melee.stage in [2, 4] else 2
-				ar = 1.0
+				# Up, a short hold, down through the student on the beat.
+				if boss.melee != null:
+					var q := boss.melee.beat_clock()
+					var arm := 1
+					if boss.melee.beat_index() == 2:
+						# The thrust: drawn in, then straight out.
+						arm = 2 if q >= -2.0 * RAISE and q < 0.20 else 1
+					elif q >= -0.50 and q < 0.14:
+						arm = 3 if q < -LOWER else 2
+					if boss.melee.hand_right():
+						r = arm
+					else:
+						l = arm
+					if arm == 3:
+						lift = 1
 			&"afterimage_rend":
-				tone = GOLD
 				r = 2
 				ar = 1.0
 			&"shadow_step":
@@ -119,6 +130,17 @@ func step(delta: float, boss: BossController) -> void:
 				al = 1.0
 				ar = 1.0
 				eyes = 3
+				if live and boss.melee != null and boss.melee.age > 1.2:
+					# Out of the floor with the blade hand already up.
+					var arm := 3 if boss.melee.beat_clock() < -LOWER else 2
+					al = 0.0
+					ar = 0.0
+					if boss.melee.hand_right():
+						r = arm
+						l = 1
+					else:
+						l = arm
+						r = 1
 			&"leap_slam":
 				l = 3 if not live else 2
 				r = l
@@ -154,6 +176,15 @@ func step(delta: float, boss: BossController) -> void:
 	# The weight drops one pixel for a moment as the attack goes off.
 	var fired := live and not was_live and boss.current_pattern.pattern_id != &"error_zone"
 	was_live = live
+	# Each cut of the combo and the ambush has its own weight.
+	var passed := 0
+	if live and boss.melee != null:
+		if boss.melee.kind == &"combo_slash":
+			passed = 1 + int(boss.melee.age >= Phase2Melee.COMBO_BEAT_2_START) + int(boss.melee.age >= Phase2Melee.COMBO_BEAT_3_START)
+		elif boss.melee.kind == &"shadow_step":
+			passed = int(boss.melee.age >= Phase2Melee.SHADOW_SLASH_TIME)
+	fired = fired or passed > blows
+	blows = passed
 	var burning := 0
 	for zone in boss.error_zones:
 		burning += int(zone.timer >= zone.telegraph)
@@ -206,6 +237,10 @@ func _part(c: CanvasItem, cel: int, row: int, rows: int, shift: Vector2, tint: C
 	c.draw_texture_rect_region(SHEET, Rect2(shift + Vector2(-96, (row - 60) * PX), Vector2(192, rows * PX)), Rect2(cel * 64, row, 64, rows), tint)
 
 ## Two small burning points where the pupils are, over the beam: the glasses stay glasses.
+## The hand that holds the blade, in the boss's own space.
+func grip(right_hand: bool) -> Vector2:
+	return spot(hand(right if right_hand else left, 1.0 if right_hand else -1.0)) + Vector2(0, -lift * PX)
+
 static func eyes_burning(c: CanvasItem, foot: Vector2, power: float) -> void:
 	for p in PUPILS:
 		var at := foot + spot(p)

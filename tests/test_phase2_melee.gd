@@ -75,7 +75,7 @@ func run() -> void:
 	boss._activate_current_pattern()
 	step(10) # Beat 1 hits (-25)
 	verify(player.hp == 75, "beat 1 hits when unparried before beat 2 parry test")
-	step(30) # right before Beat 2 (0.62s), past the hitstop
+	step(38) # right before Beat 2 (0.76s), past the hitstop
 	player.trigger_test_parry()
 	step(7) # Beat 2 parried cleanly!
 	verify(boss.state == BossController.State.STUNNED and player.hp == 87, "beat 2 can be parried cleanly even after beat 1 hit (+12 parry heal)")
@@ -86,7 +86,7 @@ func run() -> void:
 	player.global_position = Vector2(960, 950) # outside Beat 1 & 2, directly along Beat 3 lock line
 	boss.force_pattern_for_test(&"combo_slash")
 	boss._activate_current_pattern()
-	step(78) # age ~1.30s: Beat 3 locked straight DOWN; 50px sideways is still inside the thrust
+	step(93) # age ~1.55s: Beat 3 locked straight DOWN; 50px sideways is still inside the thrust
 	player.global_position = Vector2(960 + 50, 950)
 	player.trigger_test_parry()
 	step(4) # Beat 3 thrust parried!
@@ -104,9 +104,9 @@ func run() -> void:
 	verify(player.hp == 75, "gap between beat 1 and beat 2 has no hit")
 	# Move to 950 (500px away from boss at ~450): outside 310px beat 2 even after 120px step, inside 660px beat 3 thrust
 	player.global_position = Vector2(960, 950)
-	step(26) # Beat 2 misses at long range
+	step(34) # Beat 2 misses at long range
 	verify(player.hp == 75, "combo beat 2 misses at long range")
-	step(48) # Beat 3 thrust strikes at 1.34s -> hits at long range (-25)
+	step(56) # Beat 3 thrust strikes at 1.60s -> hits at long range (-25)
 	verify(player.hp == 50, "combo beat 3 long thrust hits (-25)")
 
 	# A press just after the blow has landed still turns it back.
@@ -120,6 +120,31 @@ func run() -> void:
 	player.trigger_test_parry()
 	step(1)
 	verify(player.hp == 100 and boss.state == BossController.State.STUNNED, "a late parry counts")
+
+	# Holding attack after an early press must not take the parry away.
+	enter_p2()
+	boss.global_position = Vector2(960, 420)
+	player.global_position = Vector2(960, 620)
+	boss.force_pattern_for_test(&"combo_slash")
+	while boss.state_timer > 0.24:
+		step(1)
+	verify(boss.press_now(), "the floor is gold when a press works")
+	player.trigger_test_parry()
+	step(11)
+	player.state = PlayerController.State.ATTACK
+	player.state_timer = 0.2
+	step(6)
+	verify(player.hp == 100 and boss.state == BossController.State.STUNNED, "attack held after the press still parries")
+	# The blade crosses the student on the beat, and the teacher has already arrived.
+	enter_p2()
+	boss.global_position = Vector2(960, 380)
+	player.global_position = Vector2(960, 620)
+	boss.force_pattern_for_test(&"combo_slash")
+	verify(not boss.press_now(), "red until then")
+	while boss.state == BossController.State.TELEGRAPH:
+		step(1)
+	step(1)
+	verify(absf(angle_difference(boss.melee.blade_angle(), PI * 0.5)) < 0.5 and boss.global_position.distance_to(boss.melee.finish) < 1.0, "blade, step and blow meet")
 
 	# The festival: seven attacks, none of them from the night lab; one leap wave; an early mark.
 	game.set_mode(1)

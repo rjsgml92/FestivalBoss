@@ -11,11 +11,19 @@ const HIGH := RedShift.HIGH
 
 # Pattern #5: combo_slash (Golden parryable 3-hit combo with readable beat gaps)
 const COMBO_BEAT_1_END := 0.16
-const COMBO_BEAT_2_START := 0.62
-const COMBO_BEAT_2_END := 0.78
-const COMBO_BEAT_3_WINDUP := 0.82
-const COMBO_BEAT_3_START := 1.34
-const COMBO_BEAT_3_END := 1.54
+const COMBO_BEAT_2_START := 0.76
+const COMBO_BEAT_2_END := 0.92
+const COMBO_BEAT_3_START := 1.60
+const COMBO_BEAT_3_END := 1.80
+const COMBO_BEATS: Array[float] = [0.0, COMBO_BEAT_2_START, COMBO_BEAT_3_START]
+## One moment for everything: the step has arrived, the arm is out, the blade crosses the
+## student and the parry circle closes exactly on the beat. So all of them set off before it.
+const COMBO_STEP := 0.14
+const COMBO_LOCK := 0.16
+const COMBO_SWING := 0.086
+const SHADOW_SWING := 0.10
+const BLADE := 185.0
+const BLADE_REACH := 285.0
 const COMBO_SLASH_HALF_ARC := deg_to_rad(78.0)
 const STAND_OFF := 100.0
 const COMBO_THRUST_LEN := 660.0
@@ -56,6 +64,8 @@ const LEAP_WAVE_3_HALF_W := 78.0
 
 var kind: StringName = &""
 var age: float = 0.0
+## Seconds since the warning ended; negative while it runs.
+var clock := -10.0
 var radius: float = 260.0
 var start: Vector2 = Vector2.ZERO
 var finish: Vector2 = Vector2.ZERO
@@ -157,6 +167,8 @@ func step_telegraph(progress: float, boss_pos: Vector2, player_pos: Vector2, pla
 	visual_air_height = 0.0
 	visual_alpha = 1.0
 	match kind:
+		&"combo_slash":
+			origin = _stepping(0.0)
 		&"shadow_step":
 			# Stand completely still for 2 seconds while crimson glitch shards whirl around boss.
 			visual_alpha = 1.0
@@ -197,8 +209,7 @@ func advance_active(new_age: float, boss_pos: Vector2, player_pos: Vector2, play
 			if age < COMBO_BEAT_1_END:
 				stage = 1
 				result["action_offset"] = 0
-				var step_t := smoothstep(0.0, 0.14, age)
-				result["boss_pos"] = start.lerp(finish, step_t)
+				result["boss_pos"] = finish
 				origin = result["boss_pos"]
 				if fire_once(&"beat1"):
 					result["cue"] = &"boss_rush_slice"
@@ -208,21 +219,21 @@ func advance_active(new_age: float, boss_pos: Vector2, player_pos: Vector2, play
 					result["hit"] = true
 					result["parryable"] = true
 			elif age < COMBO_BEAT_2_START:
-				# Crisp readable pause + Beat 2 golden preview (locks 0.10s before strike)
+				# Crisp readable pause + Beat 2 golden preview (locks before the step)
 				if fire_once(&"beat2_preview"):
 					start = boss_pos
 					facing = _safe_dir(boss_pos, player_pos, facing)
 					finish = _lunge(boss_pos, player_pos, facing, 120.0)
 				stage = 2
-				origin = boss_pos
-				if age < COMBO_BEAT_2_START - 0.10:
+				result["boss_pos"] = _stepping(COMBO_BEAT_2_START)
+				origin = result["boss_pos"]
+				if age < COMBO_BEAT_2_START - COMBO_LOCK:
 					facing = _safe_dir(boss_pos, player_pos, facing)
 					finish = _lunge(boss_pos, player_pos, facing, 120.0)
 			elif age < COMBO_BEAT_2_END:
 				stage = 3
 				result["action_offset"] = 1
-				var local_t := age - COMBO_BEAT_2_START
-				result["boss_pos"] = start.lerp(finish, smoothstep(0.0, 0.14, local_t))
+				result["boss_pos"] = finish
 				origin = result["boss_pos"]
 				if fire_once(&"beat2"):
 					result["cue"] = &"boss_rush_slice"
@@ -232,22 +243,22 @@ func advance_active(new_age: float, boss_pos: Vector2, player_pos: Vector2, play
 					result["hit"] = true
 					result["parryable"] = true
 			elif age < COMBO_BEAT_3_START:
-				# Crisp thrust windup + golden corridor preview (locks 0.12s before strike)
+				# Crisp thrust windup + golden corridor preview (locks before the step)
 				if fire_once(&"beat3_windup"):
 					start = boss_pos
 					facing = _safe_dir(boss_pos, player_pos, facing)
 					finish = _lunge(boss_pos, player_pos, facing, 170.0)
 					result["cue"] = &"boss_rush_plant"
 				stage = 4
-				origin = boss_pos
-				if age < COMBO_BEAT_3_START - 0.12:
+				result["boss_pos"] = _stepping(COMBO_BEAT_3_START)
+				origin = result["boss_pos"]
+				if age < COMBO_BEAT_3_START - COMBO_LOCK:
 					facing = _safe_dir(boss_pos, player_pos, facing)
 					finish = _lunge(boss_pos, player_pos, facing, 170.0)
 			else:
 				stage = 5
 				result["action_offset"] = 2
-				var local_t := age - COMBO_BEAT_3_START
-				result["boss_pos"] = start.lerp(finish, smoothstep(0.0, 0.14, local_t))
+				result["boss_pos"] = finish
 				origin = result["boss_pos"]
 				if fire_once(&"beat3"):
 					result["cue"] = &"boss_rush_drive"
@@ -396,6 +407,58 @@ func advance_active(new_age: float, boss_pos: Vector2, player_pos: Vector2, play
 
 	return result
 
+func _stepping(beat: float) -> Vector2:
+	return start.lerp(finish, smoothstep(-COMBO_STEP, 0.0, clock - beat))
+
+## The cut being wound up or just made.
+func beat_index() -> int:
+	for i in COMBO_BEATS.size():
+		if clock < COMBO_BEATS[i] + 0.24:
+			return i
+	return COMBO_BEATS.size() - 1
+
+## Seconds to (negative) or since the blow being drawn.
+func beat_clock() -> float:
+	return clock - (SHADOW_SLASH_TIME if kind == &"shadow_step" else COMBO_BEATS[beat_index()])
+
+## 0 to 1 while the blade goes round; it is halfway, over the student, on the beat.
+func swing() -> float:
+	var early := SHADOW_SWING if kind == &"shadow_step" else COMBO_SWING
+	return smoothstep(-early, early, beat_clock())
+
+## The blade in the teacher's hand: up at one side, round, and it stays where the cut ended.
+func blade_angle() -> float:
+	var way := facing.angle()
+	if kind == &"shadow_step":
+		return way + SHADOW_HALF_ARC * lerpf(-1.0, 1.0, swing())
+	var i := beat_index()
+	var q := beat_clock()
+	if i == 2:
+		return way + COMBO_SLASH_HALF_ARC * -1.0 * (1.0 - smoothstep(-0.50, -0.25, q))
+	var turn := 1.0 if i == 0 else -1.0
+	var out := way + COMBO_SLASH_HALF_ARC * turn * lerpf(-1.0, 1.0, swing())
+	if i == 0 and q < -0.28:
+		return lerp_angle(PI * 0.5, out, smoothstep(-0.55, -0.28, q))
+	return out
+
+## The hand on the side the cut starts from. The way back starts where the first cut ended, so
+## the other hand takes the blade there; the thrust comes from the first hand again.
+func hand_right(i: int = beat_index()) -> bool:
+	if kind == &"shadow_step":
+		return facing.rotated(-SHADOW_HALF_ARC).x >= -0.01
+	return facing.rotated(COMBO_SLASH_HALF_ARC * (1.0 if i == 1 else -1.0)).x >= -0.01
+
+## Where the point of the blade is, given the hand holding it. During a cut it reaches out over the floor.
+func blade_tip(grip: Vector2) -> Vector2:
+	var way := Vector2.from_angle(blade_angle())
+	var q := beat_clock()
+	if kind == &"combo_slash" and beat_index() == 2:
+		var far := finish + facing * COMBO_THRUST_LEN
+		return (grip + way * BLADE).lerp(far, smoothstep(-0.05, 0.02, q) * (1.0 - smoothstep(0.18, 0.24, q)))
+	var target := origin + way * radius * 0.92
+	var most := grip + grip.direction_to(target) * minf(BLADE_REACH, grip.distance_to(target))
+	return (grip + way * BLADE).lerp(most, smoothstep(-0.12, -0.03, q) * (1.0 - smoothstep(0.12, 0.22, q)))
+
 ## The student can wait for the mark: nothing in the ambush moves after it.
 func marked() -> bool:
 	return kind == &"shadow_step" and stage == 0 and events_fired.has(&"mark")
@@ -421,7 +484,7 @@ func contact_time(foot: Vector2, wait: float, now: float) -> float:
 		if due < 0.0:
 			continue
 		if int(beat[1]) == 5:
-			return due if _point_seg_dist(foot, origin, origin + facing * COMBO_THRUST_LEN) <= COMBO_THRUST_HALF_W else INF
+			return due if _point_seg_dist(foot, start, finish + facing * COMBO_THRUST_LEN) <= COMBO_THRUST_HALF_W else INF
 		return due if _in_arc(foot, finish, facing, radius, COMBO_SLASH_HALF_ARC) else INF
 	return INF
 

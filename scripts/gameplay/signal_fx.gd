@@ -39,13 +39,13 @@ static func floor_marks(c: CanvasItem, b: BossController) -> void:
 	var origin := b.get_glasses_pos()
 	match b.current_pattern.pattern_id:
 		&"red_shift":
-			_rush_floor(c,b.rush,t,live)
+			_rush_floor(c,b.rush,live,b.press_now())
 			if live and b.rush.age < RedShift.RUN:
 				var foot := b.rush.at(b.rush.age)
 				BladeFX.jet(c,foot,b.rush.direction,minf(b.rush.age*840,170),true,true)
 		&"combo_slash", &"shadow_step", &"afterimage_rend", &"leap_slam":
 			if b.melee != null:
-				_melee_floor(c, b.melee, t, live)
+				_melee_floor(c, b.melee, t, live, b.press_now())
 		&"red_compile":
 			_compile_lanes(c,b,t,live)
 		&"glasses_beam":
@@ -162,7 +162,7 @@ static func upper(c: CanvasItem,b: BossController) -> void:
 			_rush_cut(c,b.rush,t,live,b.get_body_center())
 		&"combo_slash", &"shadow_step", &"afterimage_rend", &"leap_slam":
 			if b.melee != null:
-				_melee_upper(c, b.melee, t, live, b.get_body_center())
+				_melee_upper(c, b, b.melee, live)
 		&"red_compile":
 			_compile_packets(c,b,t,live)
 		&"error_zone":
@@ -201,62 +201,9 @@ static func upper(c: CanvasItem,b: BossController) -> void:
 				diamond(c,pos,14,INK,INK)
 				spark(c,pos,10,WHITE)
 
-static func _rush_floor(c: CanvasItem, rush: RedShift, t: float, live: bool) -> void:
+static func _rush_floor(c: CanvasItem, rush: RedShift, live: bool, press: bool) -> void:
 	if rush.age < RedShift.RUN:
-		# 2x-wide golden dash lane that progressively fills up (0 -> 100%) to telegraph exact parry timing!
-		var gold_ink := Color("59320a")
-		var base := rush.at(rush.age)
-		var side := rush.direction.orthogonal()
-		var hw := rush.WIDTH
-		if not live:
-			var locked := t >= 0.86
-			var fill_end := rush.start.lerp(rush.finish, t)
-			# 1) Translucent guide lane across the full 2x-wide corridor
-			c.draw_line(rush.start, rush.finish, Color("ffd43b24"), hw * 2.0)
-			# 2) Progressive golden fill rising from start -> finish AND swelling inward toward full width
-			c.draw_line(rush.start, fill_end, Color(1.0, 0.86, 0.25, lerpf(0.28, 0.70, t)), hw * 2.0)
-			c.draw_line(rush.start, rush.finish, Color(1.0, 0.90, 0.35, 0.18 + 0.34 * t), lerpf(16.0, hw * 1.85, t))
-			# 3) Outer golden rails & end bars
-			for sign_x in [-1, 1]:
-				var out := side * float(sign_x) * hw
-				c.draw_line(rush.start + out, rush.finish + out, gold_ink, 10)
-				c.draw_line(rush.start + out, rush.finish + out, WHITE if locked else GOLD, 5)
-			c.draw_line(rush.finish - side * hw, rush.finish + side * hw, gold_ink, 10)
-			c.draw_line(rush.finish - side * hw, rush.finish + side * hw, WHITE if locked else GOLD, 5)
-			c.draw_line(rush.start - side * hw, rush.start + side * hw, gold_ink, 8)
-			c.draw_line(rush.start - side * hw, rush.start + side * hw, WHITE if locked else GOLD, 4)
-			# 4) Rising front charge bar showing exact launch timing (reaches finish at 100% -> PARRY!)
-			c.draw_line(fill_end - side * hw, fill_end + side * hw, gold_ink, 12)
-			c.draw_line(fill_end - side * hw, fill_end + side * hw, WHITE if t >= 0.78 else GOLD, 5)
-			for i in 5:
-				var frac := (float(i) + 0.5) / 5.0
-				if frac > t:
-					continue
-				var p := rush.start.lerp(rush.finish, frac)
-				for k in [-1, 1]:
-					var a: Vector2 = p - rush.direction * 38.0 + side * (58.0 * k)
-					c.draw_line(a, p, gold_ink, 12)
-					c.draw_line(a, p, WHITE if locked else GOLD, 5)
-			if locked:
-				c.draw_line(rush.start, rush.finish, Color(1.0, 0.98, 0.85, 0.42), hw * 1.65)
-				BladeFX.glint(c, rush.start, rush.direction, 34.0, GOLD, 0.98)
-				BladeFX.glint(c, rush.finish, rush.direction, 28.0, WHITE, 0.95)
-		else:
-			c.draw_line(base, rush.finish, Color("ffd43b70"), hw * 2.0)
-			c.draw_line(rush.finish - side * hw, rush.finish + side * hw, gold_ink, 10)
-			c.draw_line(rush.finish - side * hw, rush.finish + side * hw, WHITE, 5)
-			c.draw_line(base - side * hw, base + side * hw, gold_ink, 8)
-			c.draw_line(base - side * hw, base + side * hw, WHITE, 4)
-			for sign_x in [-1, 1]:
-				var out := side * float(sign_x) * hw
-				c.draw_line(base + out, rush.finish + out, gold_ink, 10)
-				c.draw_line(base + out, rush.finish + out, GOLD, 5)
-			for i in 5:
-				var p := base.lerp(rush.finish, (i + fposmod(t * 3.0, 1.0)) / 5.0)
-				for k in [-1, 1]:
-					var a: Vector2 = p - rush.direction * 38.0 + side * (58.0 * k)
-					c.draw_line(a, p, gold_ink, 12)
-					c.draw_line(a, p, WHITE, 5)
+		_lane(c, rush.at(rush.age), rush.finish, rush.WIDTH, press, live)
 	if live and rush.age >= RedShift.RUN and rush.age < RedShift.RUN+0.22:
 		var settling := 1.0-(rush.age-RedShift.RUN)/0.22
 		for i in 9:
@@ -265,14 +212,15 @@ static func _rush_floor(c: CanvasItem, rush: RedShift, t: float, live: bool) -> 
 			BladeFX.shard(c,at,d,22*settling,3,Color("a75244",settling*0.66))
 	var ring := rush.sector(rush.radius)
 	var hit := rush.age >= RedShift.CUT
-	# One parry stops the charge and this circle, so it is gold too.
-	c.draw_circle(rush.finish, rush.radius, Color(GOLD, 0.34 if hit else 0.13))
+	# One parry stops the charge and this circle, so they change colour together.
+	var tone := GOLD if press else RED
+	c.draw_circle(rush.finish, rush.radius, Color(tone, 0.34 if hit or press else 0.13))
 	c.draw_polyline(ring, INK, 7)
-	c.draw_polyline(ring, WHITE if hit else GOLD, 4)
+	c.draw_polyline(ring, WHITE if hit else tone, 4)
 	if hit and rush.age < RedShift.CUT+0.11:
 		# Full 360-degree circular slash burst around the boss, matching exact hit radius.
 		var energy := 1.0-(rush.age-RedShift.CUT)/0.11
-		c.draw_circle(rush.finish, rush.radius, Color(1.0,0.78,0.2,energy*0.30))
+		c.draw_circle(rush.finish, rush.radius, Color(1.0,0.2,0.32,energy*0.30))
 		c.draw_arc(rush.finish,rush.radius*lerpf(0.45,1.04,1.0-energy),0,TAU,48,Color(WHITE,energy*0.9),7)
 		for i in 16:
 			var ray := rush.facing.rotated(i * TAU / 16.0)
@@ -287,10 +235,10 @@ static func _rush_cut(c: CanvasItem, rush: RedShift, t: float, live: bool, body:
 		BladeFX.glint(c,center+Vector2(18,0),Vector2.RIGHT,12+12*t,RED)
 	BladeFX.teacher_arm(c,body,rush,live,t)
 
-static func _melee_floor(c: CanvasItem, m: Phase2Melee, t: float, live: bool) -> void:
+static func _melee_floor(c: CanvasItem, m: Phase2Melee, t: float, live: bool, press: bool) -> void:
 	match m.kind:
 		&"combo_slash":
-			_combo_floor(c, m, t, live)
+			_combo_floor(c, m, live, press)
 		&"shadow_step":
 			if not live:
 				# 2s stationary glitch charge: crimson shards & static bars whirl around the boss
@@ -315,51 +263,17 @@ static func _melee_floor(c: CanvasItem, m: Phase2Melee, t: float, live: bool) ->
 				c.draw_polyline(arc, WHITE if hit else RED, 4)
 				if not hit and m.age < Phase2Melee.SHADOW_SLASH_TIME:
 					var fill_p := clampf((m.age - Phase2Melee.SHADOW_VANISH_TIME) / (Phase2Melee.SHADOW_SLASH_TIME - Phase2Melee.SHADOW_VANISH_TIME), 0.0, 1.0)
-					c.draw_polyline(Phase2Melee.arc_polygon(m.finish, m.facing, m.radius * fill_p, Phase2Melee.SHADOW_HALF_ARC), WHITE, 6)
+					c.draw_polyline(Phase2Melee.arc_polygon(m.finish, m.facing, m.radius * fill_p, Phase2Melee.SHADOW_HALF_ARC), RED, 6)
 				elif hit:
 					for i in 15:
 						var ray := m.facing.rotated(lerpf(-Phase2Melee.SHADOW_HALF_ARC, Phase2Melee.SHADOW_HALF_ARC, float(i) / 14.0))
 						BladeFX.shard(c, m.finish + ray * m.radius * 0.65, ray, m.radius * 0.35, 6.0, Color(WHITE, 0.9))
 		&"afterimage_rend":
 			var side := m.facing.orthogonal()
-			var gold_ink := Color("59320a")
 			if not live:
-				# 2s GOLDEN homing trajectory that smoothly fills up (0 -> 100%) to telegraph exact parry timing!
-				var hw := Phase2Melee.REND_DIRECT_HALF_W
-				var locked := t >= 0.94
-				var fill_end := m.start.lerp(m.finish, t)
-				# 1) Translucent guide lane across the full trajectory
-				c.draw_line(m.start, m.finish, Color("ffd43b24"), hw * 2.0)
-				# 2) Progressive golden fill rising from start -> finish AND swelling inward toward full width
-				c.draw_line(m.start, fill_end, Color(1.0, 0.86, 0.25, lerpf(0.28, 0.70, t)), hw * 2.0)
-				c.draw_line(m.start, m.finish, Color(1.0, 0.90, 0.35, 0.18 + 0.34 * t), lerpf(10.0, hw * 1.85, t))
-				# 3) Outer golden lane rails + end cap
-				for s in [-1, 1]:
-					c.draw_line(m.start + side * hw * s, m.finish + side * hw * s, gold_ink, 9)
-					c.draw_line(m.start + side * hw * s, m.finish + side * hw * s, WHITE if locked else GOLD, 4)
-				c.draw_line(m.finish - side * hw, m.finish + side * hw, gold_ink, 9)
-				c.draw_line(m.finish - side * hw, m.finish + side * hw, WHITE if locked else GOLD, 4)
-				# 4) Crisp rising front bar showing exact charge progress toward launch (hits finish at 100% -> PARRY!)
-				c.draw_line(fill_end - side * hw, fill_end + side * hw, gold_ink, 11)
-				c.draw_line(fill_end - side * hw, fill_end + side * hw, WHITE if t >= 0.82 else GOLD, 5)
-				for i in 5:
-					var frac := (float(i) + 0.5) / 5.0
-					if frac > t:
-						continue
-					var p := m.start.lerp(m.finish, frac)
-					for k in [-1, 1]:
-						var wing: Vector2 = p - m.facing * 24.0 + side * (28.0 * k)
-						c.draw_line(wing, p, gold_ink, 10)
-						c.draw_line(wing, p, WHITE if locked else GOLD, 4)
-				if locked:
-					# Final parry-timing flash right before launch!
-					c.draw_line(m.start, m.finish, Color(1.0, 0.98, 0.85, 0.45), hw * 1.65)
-					BladeFX.glint(c, m.start, m.facing, 34.0, GOLD, 0.98)
-					BladeFX.glint(c, m.finish, m.facing, 28.0, WHITE, 0.95)
+				_lane(c, m.start, m.finish, Phase2Melee.REND_DIRECT_HALF_W, press, false)
 			elif m.stage == 1:
-				var hw := Phase2Melee.REND_DIRECT_HALF_W
-				c.draw_line(m.start, m.origin, Color("ffd43baa"), hw * 2.0)
-				c.draw_line(m.start, m.origin, WHITE, 14)
+				_lane(c, m.start, m.finish, Phase2Melee.REND_DIRECT_HALF_W, press, true)
 				BladeFX.jet(c, m.origin, m.facing, 230.0, true, true)
 			elif m.stage == 2:
 				var charge := clampf((m.age - Phase2Melee.REND_DASH_TIME) / (Phase2Melee.REND_DETONATE_TIME - Phase2Melee.REND_DASH_TIME), 0.0, 1.0)
@@ -394,7 +308,7 @@ static func _melee_floor(c: CanvasItem, m: Phase2Melee, t: float, live: bool) ->
 			c.draw_arc(m.finish, m.radius, 0, TAU, 48, WHITE if slam_hot else RED, 4)
 			if not slammed:
 				# 3-second countdown fill ring + sharp + homing crosshair right under feet
-				c.draw_arc(m.finish, m.radius * landing_prog, 0, TAU, 44, WHITE if t >= m.lock else RED, 6)
+				c.draw_arc(m.finish, m.radius * landing_prog, 0, TAU, 44, RED, 9 if t >= m.lock else 6)
 				for dir in fixed_dirs:
 					var end_pt := m.finish + dir * Phase2Melee.LEAP_WAVE_LEN
 					var side := dir.orthogonal() * Phase2Melee.LEAP_WAVE_HALF_W
@@ -437,33 +351,13 @@ static func _melee_floor(c: CanvasItem, m: Phase2Melee, t: float, live: bool) ->
 						_crimson_bolt(c, m.finish + side * (w_hw * 0.42), end_pt + side * (w_hw * 0.36), 7.0, w_power * 0.9, flicker + d_idx * 47 + 9, overcharged)
 						_crimson_bolt(c, m.finish - side * (w_hw * 0.42), end_pt - side * (w_hw * 0.36), 7.0, w_power * 0.9, flicker + d_idx * 61 + 19, overcharged)
 
-static func _melee_upper(c: CanvasItem, m: Phase2Melee, _t: float, live: bool, body: Vector2) -> void:
+static func _melee_upper(c: CanvasItem, b: BossController, m: Phase2Melee, live: bool) -> void:
 	_ambush_mark(c, m)
+	if m.kind == &"combo_slash" or (m.kind == &"shadow_step" and m.stage > 0):
+		_melee_blade(c, b, m)
 	if not live:
 		return
 	match m.kind:
-		&"combo_slash":
-			# Blazing GOLDEN parryable sword sweeps & thrust!
-			if m.stage == 1 and m.age <= 0.22:
-				var u := clampf(m.age / 0.22, 0.0, 1.0)
-				var a := m.facing.angle() - Phase2Melee.COMBO_SLASH_HALF_ARC
-				var b := m.facing.angle() + Phase2Melee.COMBO_SLASH_HALF_ARC
-				BladeFX.sweep(c, m.origin, a, lerpf(a, b, smoothstep(0.0, 0.78, u)), m.radius, u, false, true)
-			elif m.stage == 3 and (m.age - Phase2Melee.COMBO_BEAT_2_START) <= 0.22:
-				var u := clampf((m.age - Phase2Melee.COMBO_BEAT_2_START) / 0.22, 0.0, 1.0)
-				var a := m.facing.angle() + Phase2Melee.COMBO_SLASH_HALF_ARC
-				var b := m.facing.angle() - Phase2Melee.COMBO_SLASH_HALF_ARC
-				BladeFX.sweep(c, m.origin, a, lerpf(a, b, smoothstep(0.0, 0.78, u)), m.radius, u, false, true)
-			elif m.stage == 5 and (m.age - Phase2Melee.COMBO_BEAT_3_START) <= 0.28:
-				var u := clampf((m.age - Phase2Melee.COMBO_BEAT_3_START) / 0.28, 0.0, 1.0)
-				var tip := body + m.facing * lerpf(160.0, Phase2Melee.COMBO_THRUST_LEN, smoothstep(0.0, 0.42, u))
-				BladeFX.gold_blade(c, body, tip, true)
-		&"shadow_step":
-			if m.stage == 2 and (m.age - Phase2Melee.SHADOW_SLASH_TIME) <= 0.28:
-				var u := clampf((m.age - Phase2Melee.SHADOW_SLASH_TIME) / 0.28, 0.0, 1.0)
-				var a := m.facing.angle() - Phase2Melee.SHADOW_HALF_ARC
-				var b := m.facing.angle() + Phase2Melee.SHADOW_HALF_ARC
-				BladeFX.sweep(c, m.finish, a, lerpf(a, b, smoothstep(0.0, 0.72, u)), m.radius, u, true)
 		&"leap_slam":
 			# Dramatic landing shock ring + flying ground debris shards shooting upward on impact!
 			if m.age >= Phase2Melee.LEAP_LAND_TIME and m.age <= Phase2Melee.LEAP_LAND_TIME + 0.42:
@@ -528,46 +422,68 @@ static func adrenaline_floor(c: CanvasItem, p: PlayerController, b: BossControll
 		var size := 5.0 + 5.0 * u
 		c.draw_rect(Rect2((at - Vector2(size, size) * 0.5).snapped(Vector2(3, 3)), Vector2(size, size)), Color(ORANGE.lerp(WHITE, u * 0.6), minf(1.0, u * 4.0)))
 
-## Three golden cuts. Each is an outline with a front running out to its edge: when it gets
-## there, the blade is there.
-static func _combo_floor(c: CanvasItem, m: Phase2Melee, t: float, live: bool) -> void:
+## The blade in the teacher's hand from the first moment of the warning, and the red it leaves
+## behind when it goes round.
+static func _melee_blade(c: CanvasItem, b: BossController, m: Phase2Melee) -> void:
+	var q := m.beat_clock()
+	var thrust := m.kind == &"combo_slash" and m.beat_index() == 2
+	var early := Phase2Melee.SHADOW_SWING if m.kind == &"shadow_step" else Phase2Melee.COMBO_SWING
+	var half := Phase2Melee.SHADOW_HALF_ARC if m.kind == &"shadow_step" else Phase2Melee.COMBO_SLASH_HALF_ARC
+	var u := (q + early) / 0.36
+	if not thrust and u > 0.02 and u < 1.0:
+		var turn := -1.0 if m.kind == &"combo_slash" and m.beat_index() == 1 else 1.0
+		var from := m.facing.angle() - half * turn
+		var to := m.blade_angle()
+		if absf(to - from) > 0.05:
+			var fan := PackedVector2Array()
+			for i in 25:
+				fan.append(m.origin + Vector2.from_angle(lerpf(from, to, i / 24.0)) * m.radius * 0.94)
+			for i in 25:
+				fan.append(m.origin + Vector2.from_angle(lerpf(to, from, i / 24.0)) * 62.0)
+			c.draw_colored_polygon(fan, Color(0.72, 0.03, 0.22, 0.42 * (1.0 - smoothstep(0.45, 1.0, u))))
+			BladeFX.sweep(c, m.origin, from, to, m.radius, u, true)
+	var grip := b.rig.grip(m.hand_right())
+	if m.kind == &"combo_slash" and m.beat_index() > 0:
+		grip = b.rig.grip(m.hand_right(m.beat_index() - 1)).lerp(grip, smoothstep(-0.52, -0.40, q))
+	grip += b.position
+	var tip := m.blade_tip(grip)
+	# It grows out of the hand as the warning starts.
+	if m.kind == &"combo_slash" and m.clock < 0.0:
+		tip = grip.lerp(tip, clampf(0.45 + b.get_state_progress() * 3.0, 0.0, 1.0))
+	if b.press_now():
+		BladeFX.gold_blade(c, grip, tip, true)
+	else:
+		BladeFX.red_blade(c, grip, tip, absf(q) < 0.2)
+
+## Three cuts: red is where the blade will go, and it turns gold only while a press turns it back.
+static func _combo_floor(c: CanvasItem, m: Phase2Melee, live: bool, press: bool) -> void:
 	var M := Phase2Melee
-	var fill := t
-	var thrust := m.stage >= 4
 	var hot := live and m.stage in [1, 3, 5]
-	if live and m.stage == 2:
-		fill = (m.age - M.COMBO_BEAT_1_END) / (M.COMBO_BEAT_2_START - M.COMBO_BEAT_1_END)
-	elif m.stage == 4:
-		fill = (m.age - M.COMBO_BEAT_2_END) / (M.COMBO_BEAT_3_START - M.COMBO_BEAT_2_END)
-	fill = clampf(fill, 0.0, 1.0)
-	var ink := Color("59320a")
-	var edge := WHITE if hot or fill > 0.8 else GOLD
-	if not thrust:
+	var tone := GOLD if press else RED
+	if m.stage < 4:
 		if live and m.stage == 3 and m.age > M.COMBO_BEAT_2_END:
 			return
-		var arc := M.arc_polygon(m.origin, m.facing, m.radius, M.COMBO_SLASH_HALF_ARC)
-		c.draw_colored_polygon(arc, Color(GOLD, 0.30 if hot else 0.10))
-		c.draw_polyline(arc, ink, 8)
-		c.draw_polyline(arc, edge, 4)
-		if not hot:
-			var a := m.facing.angle()
-			var r := m.radius * maxf(0.08, fill)
-			c.draw_arc(m.origin, r, a - M.COMBO_SLASH_HALF_ARC, a + M.COMBO_SLASH_HALF_ARC, 28, ink, 13)
-			c.draw_arc(m.origin, r, a - M.COMBO_SLASH_HALF_ARC, a + M.COMBO_SLASH_HALF_ARC, 28, edge, 7)
-		return
-	if m.stage == 5 and m.age > M.COMBO_BEAT_3_END:
-		return
-	var from := m.start if m.stage == 5 else m.origin
-	var tip := m.origin + m.facing * M.COMBO_THRUST_LEN
-	var side := m.facing.orthogonal() * M.COMBO_THRUST_HALF_W
-	c.draw_line(from, tip, Color(GOLD, 0.34 if hot else 0.12), M.COMBO_THRUST_HALF_W * 2.0)
-	for s: float in [-1.0, 1.0]:
-		c.draw_line(from + side * s, tip + side * s, ink, 8)
-		c.draw_line(from + side * s, tip + side * s, edge, 4)
-	if not hot:
-		var front := from.lerp(tip, fill)
-		c.draw_line(front - side, front + side, ink, 13)
-		c.draw_line(front - side, front + side, edge, 7)
+		var arc := M.arc_polygon(m.finish, m.facing, m.radius, M.COMBO_SLASH_HALF_ARC)
+		c.draw_colored_polygon(arc, Color(tone, 0.30 if press or hot else 0.16))
+		c.draw_polyline(arc, Color("59320a") if press else INK, 11 if press else 8)
+		c.draw_polyline(arc, tone, 7 if press else 4)
+	elif m.stage == 4 or m.age <= M.COMBO_BEAT_3_END:
+		_lane(c, m.start, m.finish + m.facing * M.COMBO_THRUST_LEN, M.COMBO_THRUST_HALF_W, press, hot)
+
+## A straight path of a blade or a charge: red, gold only while a press turns it back.
+static func _lane(c: CanvasItem, from: Vector2, to: Vector2, hw: float, press: bool, hot: bool) -> void:
+	var tone := GOLD if press else RED
+	var ink := Color("59320a") if press else INK
+	var way := from.direction_to(to)
+	var side := way.orthogonal() * hw
+	c.draw_line(from, to, Color(tone, 0.30 if press or hot else 0.16), hw * 2.0)
+	for wide: bool in [true, false]:
+		var hue := ink if wide else tone
+		var w := (11.0 if press else 8.0) if wide else (7.0 if press else 4.0)
+		c.draw_polyline(PackedVector2Array([from - side, to - side, to + side, from + side]), hue, w)
+		for i in 4:
+			var p := from.lerp(to, (i + 0.7) / 4.4)
+			c.draw_polyline(PackedVector2Array([p - way * 30.0 - side * 0.45, p, p - way * 30.0 + side * 0.45]), hue, w)
 
 ## The hidden teacher: a red shadow sliding after the student, then "!" where it will rise.
 static func _ambush_floor(c: CanvasItem, m: Phase2Melee) -> void:

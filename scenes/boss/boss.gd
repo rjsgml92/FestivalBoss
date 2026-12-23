@@ -792,7 +792,10 @@ func _update_telegraph() -> void:
 	if current_pattern == null:
 		return
 	if melee != null and target_player != null:
+		melee.clock = -state_timer
 		melee.step_telegraph(get_state_progress(), global_position, target_player.global_position, target_player.facing)
+		if melee.kind == &"combo_slash":
+			global_position = melee.origin
 		return
 	if current_pattern.pattern_id == &"code_transmission" and state_timer > 0.16 and target_player != null:
 		var delta_vec := target_player.get_body_center() - get_glasses_pos()
@@ -862,7 +865,7 @@ func _heavy_contact_time() -> float:
 			if state == State.TELEGRAPH and foot.distance_to(get_body_center()) <= mic_radius():
 				return wait
 		&"red_shift":
-			if rush == null or rush.age >= RedShift.CUT:
+			if rush == null or rush.age >= RedShift.CUT or target_player.hit_action_ids.has(current_action_id):
 				return INF
 			# Run the charge ahead: its body may arrive before the blade does.
 			var tick := 1.0 / Engine.physics_ticks_per_second
@@ -895,6 +898,10 @@ func _heavy_contact_time() -> float:
 						best = minf(best, wait + due)
 			return best
 	return INF
+
+## A press now would turn the coming blow back: the one thing gold on the floor means.
+func press_now() -> bool:
+	return target_player != null and parry_contact_time() <= target_player.HEAVY_PARRY_EARLY and (target_player.can_start_parry() or target_player.can_block_heavy())
 
 func parry_contact_time() -> float:
 	if not parryable():
@@ -1048,6 +1055,7 @@ func _update_active_pattern(delta: float) -> void:
 					_enter_recover()
 				return
 			var previous_melee_pos := global_position
+			melee.clock = state_duration - state_timer
 			var res := melee.advance_active(state_duration - state_timer, global_position, target_player.global_position, target_player.facing)
 			global_position = res["boss_pos"]
 			var cue: StringName = res["cue"]

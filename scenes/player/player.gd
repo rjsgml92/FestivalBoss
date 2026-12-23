@@ -45,7 +45,7 @@ const ATTACK_COOLDOWN: float = 0.20
 const PARRY_WINDOW_DURATION: float = 0.15
 const PARRY_COOLDOWN: float = 0.46
 ## The big swings (blade, roar, red packets) also accept a press this early.
-const HEAVY_PARRY_EARLY := 0.22
+const HEAVY_PARRY_EARLY := 0.26
 const PARRY_RADIUS: float = 56.0
 const PARRY_GRACE_DURATION: float = 0.05
 const PARRY_INVULN_DURATION: float = 0.35
@@ -599,7 +599,7 @@ func is_parrying() -> bool:
 	return (state == State.PARRY and state_timer > 0.0) or parry_grace_timer > 0.0
 
 func can_block_heavy() -> bool:
-	return is_parrying() or (since_parry <= HEAVY_PARRY_EARLY and state == State.MOVE)
+	return is_parrying() or (since_parry <= HEAVY_PARRY_EARLY and state in [State.MOVE, State.ATTACK])
 
 func on_parry_success() -> void:
 	since_parry = 99.0

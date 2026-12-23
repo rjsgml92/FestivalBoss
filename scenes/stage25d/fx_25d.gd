@@ -508,8 +508,8 @@ func _on_melee_impact(world_pos: Vector2, kind: StringName) -> void:
 		&"combo_slash", &"combo_thrust":
 			kick(0.75 if kind == &"combo_thrust" else 0.55)
 			screen_flash(0.10 if kind == &"combo_thrust" else 0.05)
-			light(stage.to_3d(world_pos, 0.5), GOLD, 7.5, 5.2, 0.26)
-			burst(stage.to_3d(world_pos, 0.35), GOLD, kind == &"combo_thrust", Vector3.UP, 110.0)
+			light(stage.to_3d(world_pos, 0.5), RED, 7.5, 5.2, 0.26)
+			burst(stage.to_3d(world_pos, 0.35), HOT, kind == &"combo_thrust", Vector3.UP, 110.0)
 		&"shadow_vanish":
 			kick(0.45)
 			light(stage.to_3d(world_pos, 0.4), RED, 5.5, 4.0, 0.25)
