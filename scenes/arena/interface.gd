@@ -360,13 +360,19 @@ func _player_hint() -> void:
 		_tag(pos, game.aim_hint, MINT)
 
 func _tag(pos: Vector2, msg: String, tone: Color, size: int = 30) -> void:
-	var y := pos.y + 142 if pos.y < 805 else pos.y - 112
+	var low := pos.y < 805 and not _teacher_below()
+	var y := pos.y + 142 if low else pos.y - (150 if _teacher_below() else 112)
 	msg = Pad.words(msg)
 	var width := FONT.get_string_size(msg,HORIZONTAL_ALIGNMENT_LEFT,-1,size).x + 36
-	if pos.y < 805:
+	if low:
 		y += size - 30
 	_box(pos.x-width/2,y-size-5,width,size+19,NIGHT)
 	_txt(pos.x,y,msg,size,tone,true)
+
+## The teacher stands right below the student: words go over the student's head instead of over the teacher.
+func _teacher_below() -> bool:
+	var gap := boss.global_position - player.global_position
+	return absf(gap.x) < 150.0 and gap.y > 0.0 and gap.y < 260.0
 
 ## Under the student's feet, clear of the teacher: the gauge, why it is filling, and what it does once full.
 func _adrenaline_gauge() -> void:
@@ -380,6 +386,8 @@ func _adrenaline_gauge() -> void:
 	var w := 168.0
 	var x := roundf(at.x - w * 0.5)
 	var y := roundf(minf(at.y, 925.0))
+	if _teacher_below():
+		y = roundf(_screen(player.get_body_center()).y - 118.0)
 	# Orange is adrenaline, gold is parry, red is danger.
 	var tone := ORANGE
 	_box(x - 6, y - 6, w + 12, 30, NIGHT)

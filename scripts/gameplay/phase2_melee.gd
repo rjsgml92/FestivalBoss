@@ -23,6 +23,7 @@ const COMBO_LOCK := 0.16
 const COMBO_SWING := 0.086
 const SHADOW_SWING := 0.10
 const BLADE := 185.0
+const PAST := deg_to_rad(40.0)
 const BLADE_REACH := 285.0
 const COMBO_SLASH_HALF_ARC := deg_to_rad(78.0)
 const STAND_OFF := 100.0
@@ -426,20 +427,29 @@ func swing() -> float:
 	var early := SHADOW_SWING if kind == &"shadow_step" else COMBO_SWING
 	return smoothstep(-early, early, beat_clock())
 
-## The blade in the teacher's hand: up at one side, round, and it stays where the cut ended.
+## The red it leaves runs the whole way round.
+func trail_angle() -> float:
+	var half := SHADOW_HALF_ARC if kind == &"shadow_step" else COMBO_SLASH_HALF_ARC
+	return facing.angle() + half * _turn() * lerpf(-1.0, 1.0, swing())
+
+func _turn() -> float:
+	return -1.0 if kind == &"combo_slash" and beat_index() == 1 else 1.0
+
+## The blade itself stops a little past the student, where the arm still holds it.
 func blade_angle() -> float:
 	var way := facing.angle()
+	var half := SHADOW_HALF_ARC if kind == &"shadow_step" else COMBO_SLASH_HALF_ARC
+	var u := swing()
+	var out := way + _turn() * (lerpf(-half, 0.0, u * 2.0) if u < 0.5 else lerpf(0.0, PAST, u * 2.0 - 1.0))
 	if kind == &"shadow_step":
-		return way + SHADOW_HALF_ARC * lerpf(-1.0, 1.0, swing())
+		return out
 	var i := beat_index()
-	var q := beat_clock()
-	if i == 2:
-		return way + COMBO_SLASH_HALF_ARC * -1.0 * (1.0 - smoothstep(-0.50, -0.25, q))
-	var turn := 1.0 if i == 0 else -1.0
-	var out := way + COMBO_SLASH_HALF_ARC * turn * lerpf(-1.0, 1.0, swing())
-	if i == 0 and q < -0.28:
-		return lerp_angle(PI * 0.5, out, smoothstep(-0.55, -0.28, q))
-	return out
+	var ready := smoothstep(-0.52, -0.28, beat_clock())
+	if i == 0:
+		return out if ready >= 1.0 else lerp_angle(PI * 0.5, out, ready)
+	if i == 1:
+		return lerpf(way + PAST, out, ready)
+	return way - PAST * (1.0 - ready)
 
 ## The hand on the side the cut starts from. The way back starts where the first cut ended, so
 ## the other hand takes the blade there; the thrust comes from the first hand again.

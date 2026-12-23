@@ -507,9 +507,8 @@ func _on_melee_impact(world_pos: Vector2, kind: StringName) -> void:
 			boss_white = 1.0
 		&"combo_slash", &"combo_thrust":
 			kick(0.75 if kind == &"combo_thrust" else 0.55)
-			screen_flash(0.10 if kind == &"combo_thrust" else 0.05)
-			light(stage.to_3d(world_pos, 0.5), RED, 7.5, 5.2, 0.26)
-			burst(stage.to_3d(world_pos, 0.35), HOT, kind == &"combo_thrust", Vector3.UP, 110.0)
+			# No glow here: it washed the blade out on the very moment it lands.
+			light(stage.to_3d(world_pos, 0.5), RED, 1.4, 4.0, 0.2)
 		&"shadow_vanish":
 			kick(0.45)
 			light(stage.to_3d(world_pos, 0.4), RED, 5.5, 4.0, 0.25)
@@ -521,9 +520,7 @@ func _on_melee_impact(world_pos: Vector2, kind: StringName) -> void:
 			puff(stage.to_3d(world_pos, 0.1), 0.75)
 		&"shadow_step":
 			kick(1.35)
-			screen_flash(0.20)
-			light(stage.to_3d(world_pos, 0.55), Color(1, 0.18, 0.32), 10.0, 7.0, 0.40)
-			burst(stage.to_3d(world_pos, 0.4), HOT, true, Vector3.UP, 160.0)
+			light(stage.to_3d(world_pos, 0.55), Color(1, 0.18, 0.32), 1.8, 5.0, 0.3)
 		&"rend_launch":
 			kick(0.85)
 			light(stage.to_3d(world_pos, 0.45), HOT, 8.0, 5.5, 0.26)

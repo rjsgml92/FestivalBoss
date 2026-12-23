@@ -159,7 +159,7 @@ static func upper(c: CanvasItem,b: BossController) -> void:
 	var live := b.state == BossController.State.ACTIVE
 	match b.current_pattern.pattern_id:
 		&"red_shift":
-			_rush_cut(c,b.rush,t,live,b.get_body_center())
+			_rush_cut(c,b.rush,t,live,b.get_body_center(),b.press_now())
 		&"combo_slash", &"shadow_step", &"afterimage_rend", &"leap_slam":
 			if b.melee != null:
 				_melee_upper(c, b, b.melee, live)
@@ -226,14 +226,14 @@ static func _rush_floor(c: CanvasItem, rush: RedShift, live: bool, press: bool) 
 			var ray := rush.facing.rotated(i * TAU / 16.0)
 			BladeFX.shard(c,rush.finish+ray*rush.radius*0.64,ray,rush.radius*0.35,4.5*energy,Color(WHITE,energy*0.88))
 
-static func _rush_cut(c: CanvasItem, rush: RedShift, t: float, live: bool, body: Vector2) -> void:
+static func _rush_cut(c: CanvasItem, rush: RedShift, t: float, live: bool, body: Vector2, press: bool) -> void:
 	if not live:
 		var center := body + Vector2(0,-52)
 		for i in 6:
 			var pos := center + Vector2.from_angle(t*1.4 + i*TAU/6) * (127-89*t)
 			c.draw_rect(Rect2(pos-Vector2(6,6),Vector2(12,12)),RED)
 		BladeFX.glint(c,center+Vector2(18,0),Vector2.RIGHT,12+12*t,RED)
-	BladeFX.teacher_arm(c,body,rush,live,t)
+	BladeFX.teacher_arm(c,body,rush,live,t,press)
 
 static func _melee_floor(c: CanvasItem, m: Phase2Melee, t: float, live: bool, press: bool) -> void:
 	match m.kind:
@@ -433,7 +433,7 @@ static func _melee_blade(c: CanvasItem, b: BossController, m: Phase2Melee) -> vo
 	if not thrust and u > 0.02 and u < 1.0:
 		var turn := -1.0 if m.kind == &"combo_slash" and m.beat_index() == 1 else 1.0
 		var from := m.facing.angle() - half * turn
-		var to := m.blade_angle()
+		var to := m.trail_angle()
 		if absf(to - from) > 0.05:
 			var fan := PackedVector2Array()
 			for i in 25:
@@ -511,6 +511,9 @@ static func _ambush_mark(c: CanvasItem, m: Phase2Melee) -> void:
 	var age := m.age - (Phase2Melee.SHADOW_VANISH_TIME - m.lead)
 	var pop := 1.0 + 0.9 * (1.0 - smoothstep(0.0, 0.12, age))
 	var foot := m.finish + Vector2(0, -120.0 if m.stage == 0 else -205.0)
+	if m.facing.y < -0.4:
+		# The student stands right behind this spot and would cover it.
+		foot = m.finish + Vector2(125.0, -70.0)
 	var tall := 92.0 * pop
 	for pass_ink: bool in [true, false]:
 		var grow := 9.0 if pass_ink else 0.0

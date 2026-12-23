@@ -233,7 +233,7 @@ static func gold_blade(c: CanvasItem,grip: Vector2,tip: Vector2,hot: bool) -> vo
 	glint(c,a,side,22,SUN)
 	if hot: glint(c,tip,v,30,SUN)
 
-static func teacher_arm(c: CanvasItem,body: Vector2,rush: RedShift,live: bool,t: float) -> void:
+static func teacher_arm(c: CanvasItem,body: Vector2,rush: RedShift,live: bool,t: float,press: bool = false) -> void:
 	var sweeping := live and rush.age>=RedShift.CUT
 	var u := clampf((rush.age-RedShift.CUT)/0.21,0,1)
 	var start := rush.facing.angle()-RedShift.HALF_ARC
@@ -241,12 +241,18 @@ static func teacher_arm(c: CanvasItem,body: Vector2,rush: RedShift,live: bool,t:
 	var outward := Vector2.from_angle(angle)
 	var sign_x := signf(outward.x)
 	if sign_x == 0: sign_x = 1.0
+	if not live and t > 0.72:
+		# Swung forward before it leaves.
+		angle = lerp_angle(start,rush.direction.angle(),smoothstep(0.72,0.95,t))
+		outward = Vector2.from_angle(angle)
+		sign_x = 1.0 if outward.x >= 0.0 else -1.0
 	var hand := body + Vector2(sign_x*39+outward.x*36,clampf(outward.y*40,-16,28)-9)
 	var tip := rush.finish + Vector2.from_angle(angle)*(rush.radius-6)
 	if not sweeping:
 		var drawn := t if not live else 1.0
 		if live and rush.age<RedShift.RUN:
-			angle = rush.direction.angle()+2.68
+			# The point goes first: it is the blade that arrives.
+			angle = rush.direction.angle()
 			hand = body+Vector2.from_angle(angle)*64
 		tip = hand + Vector2.from_angle(angle)*(94+drawn*59)
 	else:
@@ -255,7 +261,8 @@ static func teacher_arm(c: CanvasItem,body: Vector2,rush: RedShift,live: bool,t:
 	c.draw_line(shoulder,hand,DARK,34)
 	c.draw_line(shoulder,hand,Color("383052"),24)
 	c.draw_line(shoulder+Vector2(0,7),hand+Vector2(0,7),FIRE,4)
-	red_blade(c,hand,tip,sweeping)
+	if press: gold_blade(c,hand,tip,true)
+	else: red_blade(c,hand,tip,sweeping)
 	c.draw_circle(hand,14,DARK,8)
 	c.draw_circle(hand,10,Color("ffb4a1"),8)
 	c.draw_line(hand+Vector2(-5,-5),hand+Vector2(5,-5),Color("fff1d8"),6)
