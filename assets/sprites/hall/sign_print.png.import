@@ -2,16 +2,16 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://w2q5i4lqo82y"
-path="res://.godot/imported/poster_fest.png-dc4b62fddd0e8708ba334fe781265b87.ctex"
+uid="uid://bxc35yclnmt4m"
+path="res://.godot/imported/sign_print.png-79f6c0eed7298eecd7a805e0b0c7e997.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://assets/sprites/hall/poster_fest.png"
-dest_files=["res://.godot/imported/poster_fest.png-dc4b62fddd0e8708ba334fe781265b87.ctex"]
+source_file="res://assets/sprites/hall/sign_print.png"
+dest_files=["res://.godot/imported/sign_print.png-79f6c0eed7298eecd7a805e0b0c7e997.ctex"]
 
 [params]
 

@@ -99,30 +99,35 @@ func _build(view: SubViewport) -> void:
 		elif mesh.name.begins_with("ShooterFace"):
 			face = mesh
 	var plane := PlaneMesh.new()
-	plane.size = Vector2(LENGTH * View.S + 1.0, 9.0)
+	plane.size = Vector2(LENGTH * View.S + 1.0, 11.0)
 	var ground := MeshInstance3D.new()
 	ground.mesh = plane
 	var tiles := ShaderMaterial.new()
 	tiles.shader = FLOOR_SHADER
-	tiles.set_shader_parameter("tile_a", Color("8f8b80"))
-	tiles.set_shader_parameter("tile_b", Color("868277"))
-	tiles.set_shader_parameter("grout", Color("5b584f"))
+	tiles.set_shader_parameter("tile_a", Color("8d887c"))
+	tiles.set_shader_parameter("tile_b", Color("8a8579"))
+	tiles.set_shader_parameter("grout", Color("6f6b61"))
+	tiles.set_shader_parameter("tile_size", 0.6)
+	tiles.set_shader_parameter("uneven", 0.2)
 	tiles.set_shader_parameter("floor_squash", View.FLOOR)
 	tiles.set_shader_parameter("arena_min", Vector2(-1000, -1000))
 	tiles.set_shader_parameter("arena_max", Vector2(1000, 1000))
 	ground.material_override = tiles
-	ground.position = View.SHEAR * (spot(LENGTH * 0.5, BACK) + Vector3(0, 0, 4.5))
+	ground.position = View.SHEAR * (spot(LENGTH * 0.5, BACK) + Vector3(0, 0, 3.5))
 	root.add_child(ground)
-	# Few, colored lights with dark between them: the exit sign, the fire lamps, the windows.
+	# White tubes with dark between them; color only where it means something:
+	# the way out, the fire lamps, and the lab.
 	for lamp: Array in [
-			[390, 560, 1.9, "8fb4ff", 1.5, 4.6], [864, 580, 1.9, "35ff94", 0.9, 4.2],
-			[1130, 540, 1.3, "ff5050", 0.5, 2.8], [1370, 590, 2.2, "9fd8ff", 1.0, 3.6], [1780, 610, 2.3, "bfe0ff", 1.8, 4.6],
-			[2660, 520, 2.4, "ffc58a", 1.6, 4.2], [3760, 560, 2.4, "ffb48a", 1.5, 3.8], [3340, 540, 2.0, "86a8ff", 1.9, 4.6],
-			[4080, 540, 2.0, "86a8ff", 1.8, 4.6], [4500, 540, 1.9, "9ff0d8", 1.7, 4.6],
-			[4890, 540, 1.8, "b8ffe0", 1.6, 3.6], [5330, 500, 1.9, "ffb060", 2.2, 3.8]]:
+			[380, 640, 2.4, "b9ccff", 1.7, 5.4], [1340, 620, 2.3, "cfdcff", 2.2, 5.4],
+			[2260, 620, 2.3, "d8dcf0", 2.2, 5.6], [3190, 620, 2.3, "cfdcff", 2.0, 5.4],
+			[2740, 620, 2.3, "d8dcf0", 1.4, 4.2],
+			[3990, 420, 1.0, "7f9cff", 0.7, 2.6], [4550, 620, 2.3, "c4dcff", 2.2, 5.4],
+			[5220, 620, 2.3, "c4dcff", 1.7, 4.8],
+			[1490, 560, 1.9, "35ff94", 0.5, 2.4], [820, 520, 1.5, "ff5050", 0.3, 1.8],
+			[5748, 520, 1.8, "ffb060", 1.3, 3.0]]:
 		var l := Classroom.omni(root, spot(lamp[0], lamp[1], lamp[2]), Color(lamp[3]), lamp[4], lamp[5])
 		l.set_meta("energy", float(lamp[4]))
-		if lamp[0] in [1780, 4500]:
+		if lamp[0] in [1340, 4550]:
 			flicker.append(l)
 	student_light = Classroom.omni(root, spot(0, 600, 1.7), Color("cfdcff"), 1.5, 4.4)
 	shooter_light = Classroom.omni(root, spot(SHOOTER.x, SHOOTER.y + 50, 1.0), GOLD, 0.0, 3.2)
@@ -134,6 +139,16 @@ func _material(key: String, source: Material) -> Material:
 	if kind == "glow":
 		return Classroom.glow_mat(Color(rest), 2.4)
 	var m := StandardMaterial3D.new()
+	if kind in ["shade", "moon", "gleam"]:
+		# Painted light and shadow on the floor and under the door heads.
+		m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		m.disable_fog = true
+		m.albedo_color = Color.WHITE if kind == "gleam" else Color(Color("05070f") if kind == "shade" else Color("9db8ff"), float(rest))
+		if kind == "gleam":
+			m.albedo_texture = load(PICTURES % rest)
+			m.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST
+		return m
 	m.diffuse_mode = BaseMaterial3D.DIFFUSE_TOON
 	m.specular_mode = BaseMaterial3D.SPECULAR_TOON
 	m.roughness = 0.8
@@ -142,18 +157,16 @@ func _material(key: String, source: Material) -> Material:
 		return m
 	m.albedo_texture = load(PICTURES % rest)
 	m.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST
-	if rest == "sign_welcome":
-		m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA_SCISSOR
 	if kind == "lit":
 		m.emission_enabled = true
 		m.emission_texture = m.albedo_texture
-		m.emission_energy_multiplier = {"exit": 0.8, "lab_window": 1.1, "deer": 0.55, "night": 0.7}.get(rest, 0.22)
+		m.emission_energy_multiplier = {"exit": 0.8, "lab_window": 1.1, "night": 0.6}.get(rest, 0.10)
 	return m
 
 ## Called by the stage each frame, after the lab's own lights were set.
 func light(env: Environment, now: float) -> void:
-	env.ambient_light_color = Color("3c4c86")
-	env.ambient_light_energy = 0.8
+	env.ambient_light_color = Color("46527e")
+	env.ambient_light_energy = 0.75
 	env.volumetric_fog_density = 0.004
 	var p: Vector2 = game.player.position
 	student_light.position = View.SHEAR * spot(p.x, p.y + 30.0, 1.7)
@@ -166,9 +179,12 @@ func light(env: Environment, now: float) -> void:
 	face.visible = step_now <= PARRY and fmod(now, 2.6) > 0.12
 	var open := clampf(leave / 0.45, 0.0, 1.0)
 	door_light.light_energy = 2.0 + 0.4 * sin(now * 2.0) + 5.0 * open
+	# The leaves swing inward: seen from the front they narrow toward their hinges.
+	var narrow := lerpf(1.0, 0.12, smoothstep(0.0, 1.0, open))
 	for door in doors:
-		var left := door.name.begins_with("DoorL")
-		door.position.x = (-1.12 if left else 1.12) * smoothstep(0.0, 1.0, open)
+		var hinge := 54.0 if door.name.begins_with("DoorL") else 56.4
+		door.scale.x = narrow
+		door.position.x = hinge * (1.0 - narrow)
 
 # ------------------------------------------------------------------ flow
 func begin() -> void:
@@ -394,11 +410,10 @@ func floor_layer(c: CanvasItem) -> void:
 	for i in STRIPS.size():
 		if absf(STRIPS[i].x - x) > 1500.0:
 			continue
-		var safe := i < strips_done or step_now > DASH
-		var r := Rect2(STRIPS[i].x, 470.0, STRIPS[i].y - STRIPS[i].x, 490.0)
-		c.draw_rect(r, Color(RED, 0.10 if safe else 0.34))
-		if safe:
+		if i < strips_done or step_now > DASH:
 			continue
+		var r := Rect2(STRIPS[i].x, 470.0, STRIPS[i].y - STRIPS[i].x, 490.0)
+		c.draw_rect(r, Color(RED, 0.34))
 		for edge in [r.position.x, r.end.x - 8.0]:
 			c.draw_rect(Rect2(edge, 470.0, 8.0, 490.0), RED)
 		for k in 3:

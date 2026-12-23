@@ -2,16 +2,16 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://c4p5xo8rvyfiv"
-path="res://.godot/imported/sign_welcome.png-b1d3853019ba1523d153ad097fd0bbfa.ctex"
+uid="uid://0s3dtxx06w8m"
+path="res://.godot/imported/glass_plain.png-771ba8e14b943419ddfb6840f34284d6.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://assets/sprites/hall/sign_welcome.png"
-dest_files=["res://.godot/imported/sign_welcome.png-b1d3853019ba1523d153ad097fd0bbfa.ctex"]
+source_file="res://assets/sprites/hall/glass_plain.png"
+dest_files=["res://.godot/imported/glass_plain.png-771ba8e14b943419ddfb6840f34284d6.ctex"]
 
 [params]
 

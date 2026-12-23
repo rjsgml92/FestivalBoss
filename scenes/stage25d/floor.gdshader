@@ -12,6 +12,8 @@ uniform vec3 ai_grout : source_color = vec3(0.56, 0.66, 0.80);
 uniform vec3 trace : source_color = vec3(0.35, 0.85, 1.0);
 uniform float tile_size = 0.72;
 uniform float wet = 0.0;
+// How differently the tiles shine: 1 = worn lab vinyl, 0 = evenly polished stone.
+uniform float uneven = 1.0;
 uniform float time_s = 0.0;
 // Screen squeeze of floor depth (view_25d.gd FLOOR): tiles are square in the room.
 uniform float floor_squash = 1.0;
@@ -37,7 +39,7 @@ void fragment() {
 	float checker = step(0.5, mod(id.x + id.y, 2.0));
 	float edge = min(min(f.x, 1.0 - f.x), min(f.y, 1.0 - f.y));
 	float gr = 1.0 - smoothstep(0.0, 0.035, edge);
-	vec3 night = mix(mix(tile_a, tile_b, checker) * (0.9 + 0.2 * h), grout, gr);
+	vec3 night = mix(mix(tile_a, tile_b, checker) * (1.0 + 0.2 * (h - 0.5) * uneven), grout, gr);
 	vec2 inside_d = min(room - arena_min, arena_max - room);
 	float inside = step(0.0, min(inside_d.x, inside_d.y));
 	night *= mix(0.78, 1.0, inside);
@@ -65,6 +67,6 @@ void fragment() {
 	ALBEDO = mix(night, ai, on);
 	float seam = on * (1.0 - step(0.25, w)) * step(0.001, ai_wipe) * step(ai_wipe, 0.999);
 	EMISSION = glow + vec3(1.0, 0.1, 0.25) * 3.5 * seam;
-	ROUGHNESS = mix(mix(0.18, 0.42, h) + gr * 0.4 - wet * 0.1, 0.12 + gr * 0.3, on);
+	ROUGHNESS = mix(mix(0.18, 0.42, mix(0.6, h, uneven)) + gr * 0.4 - wet * 0.1, 0.12 + gr * 0.3, on);
 	SPECULAR = mix(0.55, 0.7, on);
 }

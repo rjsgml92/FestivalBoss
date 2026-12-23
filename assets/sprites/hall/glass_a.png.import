@@ -2,16 +2,16 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://67dqin1fese"
-path="res://.godot/imported/deer.png-6345e2c67ace1ff486828ca65110010c.ctex"
+uid="uid://nr6i14sg0e0r"
+path="res://.godot/imported/glass_a.png-d07bc88f77f116c3bd1f4de541485598.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://assets/sprites/hall/deer.png"
-dest_files=["res://.godot/imported/deer.png-6345e2c67ace1ff486828ca65110010c.ctex"]
+source_file="res://assets/sprites/hall/glass_a.png"
+dest_files=["res://.godot/imported/glass_a.png-d07bc88f77f116c3bd1f4de541485598.ctex"]
 
 [params]
 

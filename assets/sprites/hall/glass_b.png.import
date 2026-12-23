@@ -2,16 +2,16 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://0obwss4elgsa"
-path="res://.godot/imported/poster_code.png-ecd0f0f75a50dc53925403db149e4091.ctex"
+uid="uid://dhymnty3shqtp"
+path="res://.godot/imported/glass_b.png-75d3b3221fdd37f8d9697f8c4b385c49.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://assets/sprites/hall/poster_code.png"
-dest_files=["res://.godot/imported/poster_code.png-ecd0f0f75a50dc53925403db149e4091.ctex"]
+source_file="res://assets/sprites/hall/glass_b.png"
+dest_files=["res://.godot/imported/glass_b.png-75d3b3221fdd37f8d9697f8c4b385c49.ctex"]
 
 [params]
 
