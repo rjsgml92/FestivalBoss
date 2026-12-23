@@ -287,9 +287,17 @@ func run() -> void:
 	verify(r_b["grade"] == "B" and r_c["grade"] == "C" and r_d["grade"] == "D" and r_f["grade"] == "F", "B/C/D/F victory grades map cleanly across score bands")
 	verify(float(r_tech_high["score"]) > float(r_tech_low["score"]) + 10.0, "Parries, R-interrupts, and Adrenaline meaningfully raise precision rank score")
 
-	# 8. Reset clears melee state cleanly
+	# 8. Reset clears melee state cleanly & pressing 1 bursts boss straight into Phase 2
 	game.reset_round()
 	verify(boss.melee == null and boss.phase == 1 and game.r_interrupts == 0 and game.adrenaline_count == 0, "reset clears phase 2 melee and rank metrics")
+	var key1 := InputEventKey.new()
+	key1.physical_keycode = KEY_1
+	key1.keycode = KEY_1
+	key1.pressed = true
+	game._unhandled_input(key1)
+	verify(boss.phase == 2 and boss.state == BossController.State.TRANSITION and boss.hp == boss.PHASE_THRESHOLD, "pressing 1 deals big burst damage and enters Phase 2 immediately")
+	game._unhandled_input(key1)
+	verify(boss.hp == boss.PHASE_THRESHOLD, "pressing 1 again in Phase 2 does not deal extra damage")
 
 	print("Phase 2 melee checks ", checks, ", failed ", failures)
 	game.queue_free()

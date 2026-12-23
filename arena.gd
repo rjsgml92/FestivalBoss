@@ -269,6 +269,19 @@ func _unhandled_input(event: InputEvent) -> void:
 		hud.menu.handle(event)
 	elif event.is_action_pressed("pause_round"):
 		_set_paused(true)
+	elif event is InputEventKey and event.pressed and not event.echo and (event.physical_keycode == KEY_1 or event.keycode == KEY_1 or event.physical_keycode == KEY_KP_1):
+		_trigger_phase2_burst()
+
+func _trigger_phase2_burst() -> void:
+	if intro_left > 0.0 or boss.phase != 1 or boss.state in [BossController.State.TRANSITION, BossController.State.DEFEATED]:
+		return
+	var before := boss.hp
+	var burst := maxi(boss.PHASE_THRESHOLD, boss.hp - boss.PHASE_THRESHOLD)
+	if boss.apply_damage(burst, -1):
+		var dealt := before - boss.hp
+		_play_cue(&"strike_3")
+		_spawn_ring(boss.get_body_center(), SignalFX.GOLD, 220, "-%d" % dealt)
+		impact_rings.back()["accent"] = true
 
 func toggle_screen() -> void:
 	var mode := DisplayServer.window_get_mode()
