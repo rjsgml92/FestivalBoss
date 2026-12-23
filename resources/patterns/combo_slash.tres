@@ -1,0 +1,15 @@
+[gd_resource type="Resource" script_class="BossPatternData" load_steps=2 format=3]
+
+[ext_resource type="Script" path="res://resources/patterns/boss_pattern_data.gd" id="1"]
+
+[resource]
+script = ExtResource("1")
+pattern_id = &"combo_slash"
+display_name = "연속 참격"
+counterplay_hint = "노란 참격에 우클릭 패링!"
+damage = 25
+telegraph_duration = 0.62
+active_duration = 1.48
+recover_duration = 0.92
+phase = 2
+radius = 310.0

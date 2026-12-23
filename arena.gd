@@ -93,6 +93,8 @@ const MUSIC_SILENT_DB := -80.0
 const PARRY_HEAL := 12
 const FIX_HEAL := 25
 
+signal heavy_slam_resolved(world_pos: Vector2, hit: bool, interrupted: bool)
+
 @onready var session: GameSession = $GameSession
 @onready var night_material: ShaderMaterial = $NightLab.material
 @onready var night_music: AudioStreamPlayer = $NightMusic
@@ -118,6 +120,8 @@ var music_duck_remaining := 0.0
 var parries := 0
 var hits := 0
 var fixes := 0
+var r_interrupts := 0
+var adrenaline_count := 0
 var burst_from := Vector2.ZERO
 var burst_amount := 0
 var burst_left := 0.0
@@ -163,6 +167,9 @@ func _ready() -> void:
 	boss.reflected_hit.connect(_on_reflected_hit)
 	player.defeated.connect(func(): session.finish_defeat("체력 소진"))
 	player.attack_swing.connect(_on_player_attack_swing)
+	player.adrenaline_activated.connect(_on_player_adrenaline_activated)
+	player.heavy_skill_started.connect(func(): _play_cue(&"rush"))
+	player.heavy_skill_impact.connect(_on_player_heavy_skill_impact)
 	player.parry_succeeded.connect(_on_player_parry_succeeded)
 	player.knocked_down.connect(_on_player_knocked_down)
 	player.hit_floor.connect(func(_at: Vector2): _play_cue(&"down_thud"))
@@ -194,6 +201,8 @@ func reset_round(ready_only: bool = false) -> void:
 	parries = 0
 	hits = 0
 	fixes = 0
+	r_interrupts = 0
+	adrenaline_count = 0
 	burst_left = 0.0
 	burst_amount = 0
 	burst_from = Vector2.ZERO
@@ -260,6 +269,19 @@ func _unhandled_input(event: InputEvent) -> void:
 		hud.menu.handle(event)
 	elif event.is_action_pressed("pause_round"):
 		_set_paused(true)
+	elif event is InputEventKey and event.pressed and not event.echo and (event.physical_keycode == KEY_1 or event.keycode == KEY_1 or event.physical_keycode == KEY_KP_1):
+		_trigger_phase2_burst()
+
+func _trigger_phase2_burst() -> void:
+	if intro_left > 0.0 or boss.phase != 1 or boss.state in [BossController.State.TRANSITION, BossController.State.DEFEATED]:
+		return
+	var before := boss.hp
+	var burst := maxi(boss.PHASE_THRESHOLD, boss.hp - boss.PHASE_THRESHOLD)
+	if boss.apply_damage(burst, -1):
+		var dealt := before - boss.hp
+		_play_cue(&"strike_3")
+		_spawn_ring(boss.get_body_center(), SignalFX.GOLD, 220, "-%d" % dealt)
+		impact_rings.back()["accent"] = true
 
 func toggle_screen() -> void:
 	var mode := DisplayServer.window_get_mode()
@@ -460,14 +482,44 @@ func _on_player_attack_swing(action_id: int, origin: Vector2, direction: Vector2
 		impact_rings.back()["contact"] = boss.get_body_center().move_toward(origin,48.0)
 		if strikes % 3 == 0:
 			impact_rings.back()["accent"] = true
-	elif boss.state != BossController.State.TRANSITION:
+	elif boss.state != BossController.State.TRANSITION and not boss.is_vanished():
 		missed_swings += 1
 		if missed_swings >= 2:
 			aim_hint = "더 가까이!" if origin.distance_to(boss.get_body_center()) > attack_range + boss.HURTBOX_RADIUS else "보스를 조준!"
 			aim_hint_time = 0.65
 
-func _on_boss_damage_player_requested(amount: int, action_id: int, source_pattern: StringName) -> void:
+func _on_player_adrenaline_activated() -> void:
 	if not session.is_playing() or paused:
+		return
+	adrenaline_count += 1
+	_play_cue(&"permission_ok")
+	_spawn_ring(player.get_body_center(), SignalFX.GOLD, 165, "아드레날린! 10초")
+
+func _on_player_heavy_skill_impact(action_id: int, impact_pos: Vector2, radius: float, damage: int) -> void:
+	if not session.is_playing() or paused:
+		return
+	_play_cue(&"boss_data_land")
+	var res := boss.receive_heavy_skill_hit(action_id, impact_pos, radius, damage)
+	var hit := bool(res["hit"])
+	var interrupted := bool(res["interrupted"])
+	heavy_slam_resolved.emit(boss.get_body_center() if hit else impact_pos, hit, interrupted)
+	if not session.is_playing():
+		return
+	if hit:
+		_play_cue(&"boss_mic_impact")
+		_play_cue(&"strike_3")
+		if interrupted:
+			r_interrupts += 1
+			_play_cue(&"boss_reflect_arrival")
+			_spawn_ring(boss.get_body_center(), SignalFX.GOLD, 220, "스킬 차단! -%d (1.3초 기절)" % damage)
+		else:
+			_spawn_ring(boss.get_body_center(), SignalFX.MINT, 200, "강타! -%d" % damage)
+		impact_rings.back()["accent"] = true
+	else:
+		_spawn_ring(impact_pos, SignalFX.MINT, 150)
+
+func _on_boss_damage_player_requested(amount: int, action_id: int, source_pattern: StringName) -> void:
+	if not session.is_playing() or paused or player.is_parry_protected():
 		return
 	if player.apply_damage(amount, action_id):
 		last_pattern = source_pattern
@@ -590,6 +642,9 @@ func _on_boss_state_changed(new_state: int, _pattern_name: String, _hint_text: S
 		match id:
 			&"glasses_beam": _play_cue(&"boss_lens_prime")
 			&"red_shift": _play_cue(&"lock_on")
+			&"combo_slash", &"afterimage_rend": _play_cue(&"lock_on")
+			&"shadow_step": _play_cue(&"pulse")
+			&"leap_slam": _play_cue(&"fall")
 			&"data_drop": _play_cue(&"fall")
 			&"mic_shockwave": _play_cue(&"pulse")
 			&"red_compile": _play_cue(&"typing")

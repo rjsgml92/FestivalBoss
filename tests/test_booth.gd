@@ -140,35 +140,35 @@ func test_rush() -> void:
 	var end := r.finish
 	var original := r.start
 	var aim := r.facing
-	player.position = Vector2(654,773)
-	for i in 56:
+	player.position = Vector2(560,773)
+	for i in 32:
 		boss._physics_process(DT)
 	check(r.finish == end and r.facing == aim and boss.position == original, "heading locked")
 	check(player.hp == 100 and boss.state == boss.State.TELEGRAPH, "fair warning")
-	for i in 73:
+	for i in 42:
 		boss._physics_process(DT)
 	check(player.hp == 100 and boss.state == boss.State.RECOVER and boss.position == end, "step aside and counter")
-	check(boss.state_timer >= 1.0 and boss.rush == null, "recovery available")
+	check(boss.state_timer >= 0.65 and boss.rush == null, "recovery available")
 	stage()
 	player.position = boss.rush.start.lerp(boss.rush.finish, 0.5)
 	boss._activate_current_pattern()
-	for i in 59:
+	for i in 34:
 		player._physics_process(DT)
 		boss._physics_process(DT)
 	check(player.hp == 70 and game.hits == 1, "charge hits once and does not push victim away")
 	stage()
 	boss._activate_current_pattern()
-	for i in 43:
+	for i in 19:
 		boss._physics_process(DT)
 	check(player.hp == 100 and boss.position == boss.rush.finish, "outside charge, slash still winding up")
 	boss._physics_process(DT)
 	check(player.hp == 70 and game.hits == 1, "first cut tick")
-	for i in 15:
+	for i in 12:
 		boss._physics_process(DT)
 	check(player.hp == 70, "no second hit")
 	stage()
 	boss._activate_current_pattern()
-	for i in 9:
+	for i in 4:
 		boss._physics_process(DT)
 	key(&"pause_round")
 	var before := boss.position
@@ -178,9 +178,9 @@ func test_rush() -> void:
 	check(boss.rush == null and boss.position == game.BOSS_SPAWN and boss.phase == 1,"reset clears moving attack")
 	for start in [RedShift.LOW, RedShift.HIGH,Vector2(1586,340), Vector2(334,814),Vector2(960,588)]:
 		for target in [player.ARENA_MIN,player.ARENA_MAX,Vector2(1762,244),Vector2(158,960),start]:
-			var attack := RedShift.new(start,target,254)
-			check(attack.finish == attack.finish.clamp(RedShift.LOW, RedShift.HIGH) and attack.finish.distance_to(start) >= 200,"edge charge")
-			check(attack.in_fan(attack.finish + attack.facing*253) and not attack.in_fan(attack.finish + attack.facing*255) and not attack.in_fan(attack.finish - attack.facing*90),"arc boundary")
+			var attack := RedShift.new(start,target,318)
+			check(attack.finish == attack.finish.clamp(RedShift.LOW, RedShift.HIGH) and attack.finish.distance_to(start) >= 250,"edge charge")
+			check(attack.in_fan(attack.finish + attack.facing*317) and attack.in_fan(attack.finish - attack.facing*317) and attack.in_fan(attack.finish + attack.facing.orthogonal()*317) and not attack.in_fan(attack.finish + attack.facing*319),"360 circle boundary")
 
 func test_keys() -> void:
 	for feet in [Vector2(158,244),Vector2(1762,960),Vector2(1762,244),Vector2(158,960),Vector2(543,615),Vector2(1220,800)]:
