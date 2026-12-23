@@ -130,6 +130,8 @@ func modes() -> void:
 	check(game.mode == 2, "nor while it is paused")
 	game.reset_round(true)
 	game._unhandled_input(f2)
+	check(game.dev_mode and game.mode == game.FESTIVAL, "F2 on the title: after the wild mode comes developer mode")
+	game.cycle_mode()
 	check(not game.dev_mode and game.mode == 0 and is_equal_approx(boss.damage_scale, 1.0 / 0.65), "F2 on the title changes the mode")
 
 func first_looks() -> void:
@@ -303,6 +305,20 @@ func developer() -> void:
 	game.set_mode(game.FESTIVAL)
 	dev_key(KEY_F2)
 	check(game.wild() and not game.dev_mode, "after the festival: wild mode")
+	dev_key(KEY_F2)
+	check(game.dev_mode and game.mode == game.FESTIVAL, "then developer mode, on festival rules")
+	game.hall_wanted = true
+	game.start_requested = true
+	step(2)
+	check(game.hall.on, "it starts on the way to the lab")
+	dev_key(KEY_1)
+	check(not game.hall.on and game.intro_left > 1.0, "1: the entrance")
+	dev_key(KEY_1)
+	check(game.intro_left <= game.INTRO_SKIP_TO and game.dev_used, "1: the fight, unrecorded")
+	step(40)
+	check(game.intro_left == 0.0 and boss.visible and boss.forming == 1.0 and boss.active_enabled and boss.hp == boss.MAX_HP, "with a whole teacher")
+	game.hall_wanted = false
+	game.reset_round(true)
 	dev_key(KEY_F2)
 	check(game.mode == 0 and not game.dev_mode, "then practice")
 	dev_key(KEY_F2)

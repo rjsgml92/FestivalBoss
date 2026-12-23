@@ -286,7 +286,7 @@ func _process(delta: float) -> void:
 		var card: Sprite3D = actor_cards[actor]
 		card.position = to_3d(foot, 0.0)
 		var blob: MeshInstance3D = shadows[actor]
-		var wide := 1.5 if actor == arena.boss else 0.95
+		var wide := 1.5 * smoothstep(0.1, 1.0, arena.boss.forming) if actor == arena.boss else 0.95
 		var actor_hidden := false
 		if actor == arena.boss and arena.boss.melee != null and arena.boss.state in [BossController.State.TELEGRAPH, BossController.State.ACTIVE]:
 			var m_alpha: float = arena.boss.melee.visual_alpha
@@ -298,7 +298,8 @@ func _process(delta: float) -> void:
 	var intro_age := -1.0
 	if arena.intro_left > 0.0:
 		intro_age = arena.INTRO_DURATION - arena.intro_left
-	room["boot"] = intro_age
+	# Dark while the student looks about; the screens wake as the teacher forms.
+	room["boot"] = maxf(0.0, intro_age - 0.85) if intro_age >= 0.0 else -1.0
 	room["ai"] = _ai_reveal()
 	RenderingServer.global_shader_parameter_set("ai_wipe", room["ai"])
 	if arena.boss.state in [BossController.State.TRANSITION, BossController.State.DEFEATED] or room["ai"] <= 0.0:

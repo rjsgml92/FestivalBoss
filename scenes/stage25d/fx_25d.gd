@@ -790,8 +790,11 @@ func _intro_beats() -> void:
 	if age < 0.0:
 		intro_seen = -1.0
 		return
+	if intro_seen < arena.Cinematic.INTRO_GATHER and age >= arena.Cinematic.INTRO_GATHER and age < arena.Cinematic.INTRO_APPEAR:
+		light(at(boss.get_body_center(), boss.position.y) + Vector3(0, 0, 0.6), RED, 4.0, 5.0, 0.8)
 	if intro_seen < arena.Cinematic.INTRO_APPEAR and age >= arena.Cinematic.INTRO_APPEAR:
-		# Out of nowhere, in front of the lit screen.
+		# The last pixel is in place: what was left over flies off.
+		burst(at(boss.get_body_center(), boss.position.y), RED, true)
 		screen_flash(0.35)
 		kick(0.8)
 		blink(boss.position)

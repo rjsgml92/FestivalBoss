@@ -142,8 +142,10 @@ func run() -> void:
 	check(game.stage.cam_focus.distance_to(seen) < 2.0, "and the picture does not jump when the fight room takes over")
 	check(player.led == Vector2.ZERO and player.pace == 1.0 and game.stage.slide.length() < 5000.0, "nothing keeps leading the student")
 	check(game.intro_left > 0.0 and not game.boss.visible and player.position == game.PLAYER_SPAWN, "nobody is there")
-	check(await until(func(): return game.boss.visible, 60) and game.boss.position == game.BOSS_SPAWN, "then the teacher is")
-	check(await until(func(): return player.cinematic_lift > 12.0, 30), "and the student starts")
+	check(player.facing == Vector2.RIGHT and not game.night_music.playing, "the student stands as they walked, in silence")
+	check(await until(func(): return game.boss.visible, 60) and player.facing == Vector2.DOWN and game.boss.forming < 0.2 and game.boss.position == game.BOSS_SPAWN, "then the teacher forms behind the student's back")
+	check(await until(func(): return player.cinematic_lift > 12.0, 80) and game.boss.forming == 1.0 and game.boss.cinematic_pose >= 6, "typing; and the student starts")
+	check(await until(func(): return player.facing == Vector2.UP, 20), "and turns round")
 	check(player.obstacle == game.boss and player.area_max == PlayerController.ARENA_MAX, "the lab rules are back")
 	game.intro_left = 0.02
 	await ticks(5)

@@ -57,7 +57,7 @@ const LAB := Vector2(3445.0, -1536.0)
 const PAST_DESKS := Vector2(330.0, 606.0)
 const WALK_IN := 0.64
 ## A breath in the quiet room before anything happens.
-const SETTLE := 0.45
+const SETTLE := 0.25
 const SKIP_HOLD := 0.7
 ## Left alone this long, the game goes back to the title for the next visitor.
 const IDLE_LIMIT := 45.0
@@ -444,7 +444,7 @@ func _walk_in(delta: float, player: PlayerController) -> void:
 			player.position = goal
 			player.led = Vector2.ZERO
 			player.set_controls_enabled(false)
-			player.facing = Vector2.UP
+			player.facing = Vector2.RIGHT
 		return
 	settled += delta
 	if settled >= SETTLE:

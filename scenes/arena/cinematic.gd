@@ -9,12 +9,16 @@ const RED := Color("ff365b")
 const CREAM := Color("fff2dc")
 const MINT := Color("60ffe3")
 const TEACHER_NAME := "정보 선생님"
-## The entrance clock starts with the student in the middle of the dark lab: the monitors
-## crackle, the teacher is there, two lines, then the title card slams in.
-const INTRO_APPEAR := 0.7
-const INTRO_TITLE := 4.6
+## The entrance clock starts with the student in the middle of the lab as the lights go out.
+## They look about; behind their back pixels gather into the teacher, typing. The student
+## starts, turns round, two lines, then the title card slams in and the health bar fills.
+const INTRO_GATHER := 0.8
+const INTRO_APPEAR := 1.6
+const INTRO_TURN := 1.86
+const INTRO_TYPED := 2.55
+const INTRO_TITLE := 5.95
 ## [from, to, words] in seconds.
-const ENTRANCE := [[1.5, 2.75, "도전하러 왔나?"], [2.75, 4.5, "문제는 하나다. 나를 이겨 봐."]]
+const ENTRANCE := [[2.85, 4.1, "도전하러 왔나?"], [4.1, 5.85, "문제는 하나다. 나를 이겨 봐."]]
 ## On the beat clock, as the teacher stands up again.
 const DOMAIN_LINE := [2.42, 3.25, "이제부터 실전이다!"]
 

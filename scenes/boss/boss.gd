@@ -62,9 +62,12 @@ var golden_hit := {}
 var phase := 1
 var transition_from_fix := false
 var anim_time := 0.0
+var _blocks: Array[Vector2i] = []
 var rig := TeacherRig.new()
 ## Sheet column forced by cutscenes while the boss is idle; -1 lets the fight decide.
 var cinematic_pose := -1
+## Below 1 the teacher is still coming together out of loose pixels.
+var forming := 1.0
 var cross_lanes: Array[Rect2] = []
 var drop_points: Array[Vector2] = []
 var volley_parried := false
@@ -1360,6 +1363,32 @@ func charging() -> bool:
 			return true
 	return false
 
+## Blocks of 2 x 2 sprite pixels fly in, glowing, and settle from the shoes up.
+func _draw_forming(frame: int) -> void:
+	if _blocks.is_empty():
+		var art := SHEET.get_image()
+		if art.is_compressed():
+			art.decompress()
+		for y in range(0, 64, 2):
+			for x in range(0, 64, 2):
+				if art.get_pixel(6 * 64 + x, y).a > 0.5 or art.get_pixel(6 * 64 + x + 1, y + 1).a > 0.5:
+					_blocks.append(Vector2i(x, y))
+	for i in _blocks.size():
+		var cell := _blocks[i]
+		var start := 0.42 * (1.0 - cell.y / 64.0) + 0.16 * TeacherRig._hash(i, 1)
+		var u := clampf((forming - start) / 0.4, 0.0, 1.0)
+		if u <= 0.0:
+			continue
+		var home := Vector2(-96, -180) + Vector2(cell) * 3.0
+		var far := Vector2((TeacherRig._hash(i, 2) - 0.5) * 520.0, -40.0 - 230.0 * TeacherRig._hash(i, 3))
+		var left := pow(1.0 - u, 3.0)
+		var spot := (home + far * left).snapped(Vector2(3, 3))
+		if u < 0.85:
+			var big := 6.0 if i % 3 else 9.0
+			draw_rect(Rect2(spot, Vector2(big, big)), [Color("ff365b"), Color("60ffe3"), Color("fff2dc")][i % 3 if i % 9 else 2])
+		else:
+			draw_texture_rect_region(SHEET, Rect2(spot, Vector2(6, 6)), Rect2(frame * 64 + cell.x, cell.y, 2, 2))
+
 func _draw() -> void:
 	var vis_alpha := melee.visual_alpha if melee != null and state in [State.TELEGRAPH, State.ACTIVE] else 1.0
 	if vis_alpha <= 0.01:
@@ -1462,6 +1491,8 @@ func _draw() -> void:
 		var sag := smoothstep(0.05, 0.6, defeat_age)
 		draw_set_transform(Vector2(rattle, snappedf(24.0 * sag, 3.0)), -0.20 * sag, Vector2(1.0, 1.0 - 0.12 * sag))
 		draw_texture_rect_region(SHEET, Rect2(-96,-180,192,192), Rect2(frame*64,0,64,64), tint)
+	elif forming < 1.0:
+		_draw_forming(frame)
 	elif cinematic_pose >= 0 or frame == 4:
 		draw_texture_rect_region(SHEET, Rect2(-96+rattle,-180,192,192), Rect2(frame*64,0,64,64), tint)
 	elif melee != null and melee.kind == &"afterimage_rend" and state == State.ACTIVE and melee.stage == 1:

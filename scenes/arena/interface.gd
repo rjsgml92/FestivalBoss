@@ -13,6 +13,9 @@ const MINT := Color("49f6d1")
 const ORANGE := Color("ff8f3a")
 const GOLD := Color("ffdb67")
 const PALE := Color("fff5dc")
+## The student's own two bars: health is green and the dash blue, never the same.
+const GREEN := Color("6fe05a")
+const SKY := Color("57aeff")
 const MUTED := Color("abb7d9")
 const BAR := Rect2(436,24,1154,30)
 const LIFE := Rect2(121,1038,640,22)
@@ -123,6 +126,8 @@ func _draw_screen() -> void:
 		_results()
 	elif game.hall.on:
 		game.hall.screen(self)
+		if game.dev_mode:
+			_mode_label(1888,118)
 	elif session.state == GameSession.State.VICTORY and not game.ending_stamped():
 		Finale.screen(self,game.ending_age,game.finish_wait,_screen(boss.get_body_center()))
 	else:
@@ -135,6 +140,7 @@ func _draw_screen() -> void:
 			_ending()
 		if game.intro_left > 0.0:
 			game.Cinematic.intro(self,game.INTRO_DURATION-game.intro_left,game.INTRO_DURATION,_screen(player.get_body_center()))
+			_boss_entry(game.INTRO_DURATION-game.intro_left-game.Cinematic.INTRO_TITLE)
 		elif boss.state == BossController.State.TRANSITION:
 			game.Cinematic.domain(self,boss.domain_beat(),game.DOMAIN_PULSE)
 
@@ -194,38 +200,49 @@ func _title() -> void:
 	_txt(110,1010,"불편하면 설정에서 '섬광 줄이기'를 켜세요.",22,MUTED)
 	_mode_label(1888,46)
 
-func _combat() -> void:
+## With the title card the teacher's bar slides in and fills up.
+func _boss_entry(t: float) -> void:
+	if t < 0.0:
+		return
+	var filled := smoothstep(0.15,1.25,t)
+	draw_set_transform(Vector2(0,roundf(-82.0*(1.0-smoothstep(0.0,0.14,t)))))
+	_boss_row(filled,filled)
+	draw_set_transform(Vector2.ZERO)
+
+func _boss_row(bar: float, lag: float) -> void:
 	_box(0,0,1920,78,NIGHT)
 	_box(0,78,1920,4,TRACK)
 	_box(0,0,9,78,RUBY)
 	_box(20,0,96,78,PLUM)
 	draw_texture_rect_region(PORTRAIT,Rect2(20,0,96,78),Rect2(149,0,846,687))
 	_txt(137,50,boss.BOSS_DISPLAY_NAME,36,PALE)
-	var bar := boss_bar()
 	_box(BAR.position.x-5,19,BAR.size.x+10,40,Color("a4a9bd"))
 	draw_rect(BAR,Color("242439"))
-	_box(BAR.position.x,24,roundf(hp_lag*BAR.size.x),30,GOLD)
+	_box(BAR.position.x,24,roundf(lag*BAR.size.x),30,GOLD)
 	_box(BAR.position.x,24,roundf(bar*BAR.size.x),30,RUBY)
 	_box(BAR.position.x,24,roundf(bar*BAR.size.x),9,ROSE)
-	if boss.phase == 2 and _refill() < 1.0 and _refill() > 0.0:
-		# The new bar charging up: a white edge running ahead of the fill.
+	if bar > 0.0 and bar < 1.0 and (game.intro_left > 0.0 or boss.phase == 2 and _refill() < 1.0):
+		# A new bar charging up: a white edge running ahead of the fill.
 		_box(BAR.position.x+roundf(bar*BAR.size.x)-10,24,10,30,PALE)
 	_txt(1770,56,"%02d:%02d" % [seconds/60,seconds%60],48,ROSE if seconds<=30 else PALE,true)
+
+func _combat() -> void:
+	_boss_row(boss_bar(),hp_lag)
 	_box(0,988,1920,92,NIGHT)
 	_box(0,985,1920,3,TRACK)
-	_box(0,988,9,92,MINT)
+	_box(0,988,9,92,GREEN)
 	draw_texture_rect_region(SHEET,Rect2(19,982,96,96),Rect2(0,0,48,48))
 	var healing := heal_flash > 0.0
-	var life_color := MINT if life>35 else ROSE
-	_txt(LIFE.position.x,1026,"HP  %d" % life,30,MINT if healing else PALE)
+	var life_color := GREEN if life>35 else ROSE
+	_txt(LIFE.position.x,1026,"HP  %d" % life,30,GREEN if healing else PALE)
 	var cell := LIFE.size.x / 100.0
 	draw_rect(LIFE,TRACK)
 	_box(LIFE.position.x,LIFE.position.y,roundf(cell*life),LIFE.size.y,life_color)
 	if healing:
 		# The healed cells blink white, under 3 Hz.
 		var blink := int((HEAL_SHOW - heal_flash) * 5.0) % 2 == 0
-		_box(LIFE.position.x+cell*heal_from,LIFE.position.y,cell*(life-heal_from),LIFE.size.y,PALE if blink else MINT)
-	_meter(900, "SPACE 대시", player.get_dash_ready_ratio(), MINT, true, 440)
+		_box(LIFE.position.x+cell*heal_from,LIFE.position.y,cell*(life-heal_from),LIFE.size.y,PALE if blink else GREEN)
+	_meter(900, "SPACE 대시", player.get_dash_ready_ratio(), SKY, true, 440)
 	if dash_flash>0:
 		_box(900,1044,440,12,Color(PALE,dash_flash/0.23))
 	_meter(1420, "우클릭 패링", player.get_parry_ready_ratio(), GOLD, player.can_start_parry(), 440)
@@ -262,7 +279,7 @@ func _heal_popup() -> void:
 	var w := FONT.get_string_size(msg, HORIZONTAL_ALIGNMENT_LEFT, -1, size).x
 	var pos := Vector2(roundf(at.x - w * 0.5), roundf(at.y))
 	draw_string_outline(FONT, pos, msg, HORIZONTAL_ALIGNMENT_LEFT, -1, size, 9, Color("0b2a2a", alpha))
-	draw_string(FONT, pos, msg, HORIZONTAL_ALIGNMENT_LEFT, -1, size, Color(MINT.lerp(PALE, 0.5 * (1.0 - smoothstep(0.0, 0.12, u))), alpha))
+	draw_string(FONT, pos, msg, HORIZONTAL_ALIGNMENT_LEFT, -1, size, Color(GREEN.lerp(PALE, 0.5 * (1.0 - smoothstep(0.0, 0.12, u))), alpha))
 	_txt(pos.x + w + 8, pos.y - 4, "HP", 26, Color(PALE, alpha))
 
 ## The parry sign: a gold diamond by the teacher's head while the attack can be turned back.
@@ -271,7 +288,7 @@ func _parry_sign() -> void:
 	if not boss.parryable() or boss.volley_parried:
 		return
 	var p := _screen(boss.position) + Vector2(112, -168 + roundf(5.0 * sin(elapsed * 6.0)))
-	p.y = maxf(p.y, 136.0)
+	p.y = maxf(p.y, 200.0) # clear of the bar and the first hint
 	BladeFX.shard(self, p, Vector2.UP, 44, 30, NIGHT)
 	BladeFX.shard(self, p, Vector2.UP, 35, 23, GOLD)
 	BladeFX.shard(self, p, Vector2.UP, 20, 12, NIGHT)

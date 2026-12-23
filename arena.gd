@@ -1,7 +1,9 @@
 extends Node2D
 
-## Four bars of the night exam: the fight starts as its first full section does.
-const INTRO_DURATION := 7.5
+const INTRO_DURATION := 9.1
+## The night exam starts as the teacher stands there: four bars, so that the fight starts as
+## its first full section does.
+const INTRO_MUSIC := 7.5
 ## Pressing Enter or clicking during the opening jumps to its last beat.
 const INTRO_SKIP_TO := 0.45
 const SKIP_GUARD := 0.25
@@ -328,6 +330,7 @@ func reset_round(ready_only: bool = false) -> void:
 	hall.stop()
 	intro_left = 0.0
 	boss.visible = true
+	boss.forming = 1.0
 	boss.cinematic_pose = -1
 	domain_frozen = false
 	domain_pushed = false
@@ -444,8 +447,7 @@ func start_demo() -> void:
 	player.read_cursor = boss.get_body_center
 	player.set_controls_enabled(false)
 	boss.set_active_enabled(false)
-	intro_left = INTRO_DURATION
-	_play_cue(&"intro")
+	_begin_intro()
 
 func stop_demo() -> void:
 	demo.release()
@@ -513,12 +515,16 @@ func _dev_key(event: InputEvent) -> bool:
 		_: return false
 	return true
 
-## One huge blow, stopping at every stage: domain expansion, AI room, kill.
+## On to the next stage: entrance, fight, domain expansion, AI room, kill.
 func dev_next() -> void:
-	if not session.is_playing() or intro_left > 0.0 or hall.on:
+	if not session.is_playing():
 		return
 	dev_used = true
-	if boss.state == BossController.State.TRANSITION:
+	if hall.on:
+		leave_hall()
+	elif intro_left > 0.0:
+		_skip_intro()
+	elif boss.state == BossController.State.TRANSITION:
 		boss.state_timer = minf(boss.state_timer, 0.05)
 	elif boss.phase == 1:
 		boss.apply_damage(boss.MAX_HP, -1)
@@ -541,11 +547,17 @@ func toggle_screen() -> void:
 	DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_MAXIMIZED if mode == DisplayServer.WINDOW_MODE_FULLSCREEN else DisplayServer.WINDOW_MODE_FULLSCREEN)
 	hud.queue_redraw()
 
-## F2: practice, festival, wild. Developer mode is Ctrl+F9.
+## F2: practice, festival, wild, then developer mode on festival rules (so that is what is saved).
 func cycle_mode() -> void:
-	dev_mode = false
-	dev_safe = false
-	set_mode((mode + 1) % MODES.size())
+	if dev_mode:
+		dev_mode = false
+		dev_safe = false
+		set_mode(0)
+	elif mode == MODES.size() - 1:
+		dev_mode = true
+		set_mode(FESTIVAL)
+	else:
+		set_mode(mode + 1)
 
 func wild() -> bool:
 	return MODES[mode].has("wild")
@@ -699,14 +711,12 @@ func _physics_process(delta: float) -> void:
 				boss.resume_ai_room()
 				session.remaining_time = maxf(room_time, RESUME_TIME)
 			if from_title:
-				intro_left = INTRO_DURATION
 				player.set_controls_enabled(false)
 				boss.set_active_enabled(false)
 				if hall_wanted:
-					intro_left = 0.0
 					hall.begin()
 				else:
-					_play_cue(&"intro")
+					_begin_intro()
 			if consumed_click:
 				consume_click()
 		return
@@ -718,11 +728,14 @@ func _physics_process(delta: float) -> void:
 	if intro_left > 0.0:
 		var skip_click := Input.is_action_just_pressed("attack")
 		if intro_left > INTRO_SKIP_TO and intro_left < INTRO_DURATION - SKIP_GUARD and (skip_click or Input.is_action_just_pressed("restart")):
-			intro_left = INTRO_SKIP_TO
+			_skip_intro()
 			if skip_click:
 				consume_click()
+		var before := intro_left
 		intro_left = move_toward(intro_left,0.0,delta)
-		_pose_intro_boss(INTRO_DURATION-intro_left)
+		if before > INTRO_MUSIC and intro_left <= INTRO_MUSIC:
+			_start_night_music()
+		_pose_intro(INTRO_DURATION-before,INTRO_DURATION-intro_left)
 		if intro_left <= 0.0:
 			boss.cinematic_pose = -1
 			player.cinematic_lift = 0.0
@@ -766,15 +779,24 @@ func leave_hall() -> void:
 	var seen: Vector2 = stage.focus - Hall.LAB if hall.arrived() else stage.framing(PLAYER_SPAWN, BOSS_SPAWN)
 	hall.stop()
 	stage.focus = seen
-	boss.visible = false
 	freeze_ticks = 0
 	player.reset_for_round(PLAYER_SPAWN)
 	player.set_controls_enabled(false)
+	_begin_intro()
+
+func _begin_intro() -> void:
 	intro_left = INTRO_DURATION
+	night_music.stop()
+	_pose_intro(-1.0, 0.0)
+
+func _skip_intro() -> void:
+	intro_left = INTRO_SKIP_TO
+	_start_night_music()
+
+func _start_night_music() -> void:
 	if music_on:
 		music_envelope = MUSIC_SILENT_DB
-		night_music.play(0.0)
-	_play_cue(&"intro")
+		night_music.play(maxf(0.0, INTRO_MUSIC - intro_left))
 
 func ending_stamped() -> bool:
 	return ending_age >= (WIN_STAMP if session.state == GameSession.State.VICTORY else LOSS_STAMP)
@@ -860,15 +882,25 @@ func _update_dodge(delta: float) -> void:
 		_spawn_ring(player.get_body_center(), SignalFX.MINT, 110, "회피!")
 		_play_cue(&"dash_ready")
 
-## Opening beats: an empty room, the teacher all at once, the student's start.
-func _pose_intro_boss(age: float) -> void:
-	var here := age >= Cinematic.INTRO_APPEAR
-	if here and not boss.visible:
-		_play_cue(&"boss_error_arm")
-		_play_cue(&"boss_rush_plant")
-	boss.visible = here
-	boss.cinematic_pose = 0
-	player.cinematic_lift = snappedf(30.0 * sin(PI * clampf((age - Cinematic.INTRO_APPEAR - 0.1) / 0.24, 0.0, 1.0)), 3.0)
+## Opening beats (cinematic.gd): the student looks about, the teacher forms behind them out of
+## pixels and types on, the student starts and turns round.
+func _pose_intro(before: float, age: float) -> void:
+	for beat: Array in [[Cinematic.INTRO_GATHER, &"intro"], [Cinematic.INTRO_GATHER + 0.1, &"typing"], [Cinematic.INTRO_APPEAR, &"boss_rush_plant"], [Cinematic.INTRO_TYPED - 0.8, &"typing"]]:
+		if before < beat[0] and age >= beat[0] and age < beat[0] + 0.3:
+			_play_cue(beat[1])
+	boss.forming = clampf((age - Cinematic.INTRO_GATHER) / (Cinematic.INTRO_APPEAR - Cinematic.INTRO_GATHER), 0.0, 1.0)
+	boss.visible = boss.forming > 0.0
+	if age < Cinematic.INTRO_TYPED:
+		boss.cinematic_pose = 6 + int(maxf(age, 0.0) * 10.0) % 2
+	else:
+		boss.cinematic_pose = 1 if age < Cinematic.INTRO_TYPED + 0.14 else 0
+	if age < 0.3:
+		player.facing = Vector2.RIGHT
+	elif age < 0.8:
+		player.facing = Vector2.LEFT
+	else:
+		player.facing = Vector2.DOWN if age < Cinematic.INTRO_TURN else Vector2.UP
+	player.cinematic_lift = snappedf(30.0 * sin(PI * clampf((age - Cinematic.INTRO_TURN + 0.14) / 0.28, 0.0, 1.0)), 3.0)
 	boss.queue_redraw()
 
 func _update_attack_feedback(delta: float) -> void:
