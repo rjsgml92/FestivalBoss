@@ -6,10 +6,10 @@
 script = ExtResource("1")
 pattern_id = &"shadow_step"
 display_name = "배후 습격"
-counterplay_hint = "사라진 뒤 등 뒤 출현 즉시 대시!"
+counterplay_hint = "느낌표가 뜬 곳에서 세 번 피하기"
 damage = 30
-telegraph_duration = 2.00
-active_duration = 2.26
+telegraph_duration = 0.70
+active_duration = 3.00
 recover_duration = 0.92
 phase = 2
 radius = 430.0

@@ -27,11 +27,11 @@ signal fix_applied(from: Vector2, amount: int)
 const BOSS_DISPLAY_NAME: String = "정보실의 절대자"
 const MAX_HP: int = 12800
 const PHASE_THRESHOLD := MAX_HP / 2
-## The highlight takes its time: down, a second of quiet, close-up, up, gather, wave, and two
-## bars of the new song while the student flies, lies there and gets up.
-const TRANSITION_TIME := 8.1
+## The highlight takes its time: down, a second of quiet, close-up, up, gather, wave, and six
+## beats of the new song while the student flies, lies there and gets up.
+const TRANSITION_TIME := 7.3
 ## Real seconds against the beats all poses and effects are written in (wave at 3.94).
-const DOMAIN_MAP: Array[Vector2] = [Vector2(0, 0), Vector2(0.82, 0.82), Vector2(2.3, 2.02), Vector2(3.2, 2.76), Vector2(4.2, 3.3), Vector2(4.9, 3.94), Vector2(8.1, 7.14)]
+const DOMAIN_MAP: Array[Vector2] = [Vector2(0, 0), Vector2(0.82, 0.82), Vector2(2.3, 2.02), Vector2(3.2, 2.76), Vector2(4.2, 3.3), Vector2(4.9, 3.94), Vector2(7.3, 6.34)]
 ## Getting up, in real seconds: pushed off the floor, on one knee for a moment, then standing.
 const GET_UP := 2.3
 const KNEEL := 2.44
@@ -118,7 +118,7 @@ const AI_RESUME_IDLE := 1.4
 # OVERRIDE: after the domain expansion every attack is announced and recovered from faster,
 # and the night lab's own attacks come back wider.
 const AI_TELL := 0.82
-const AI_TELL_BY_PATTERN := {&"error_zone": 0.95, &"mic_shockwave": 1.2, &"red_shift": 1.0, &"combo_slash": 1.0, &"shadow_step": 0.6,
+const AI_TELL_BY_PATTERN := {&"error_zone": 0.95, &"mic_shockwave": 1.2, &"red_shift": 1.0, &"combo_slash": 1.0, &"shadow_step": 1.0,
 		&"afterimage_rend": 0.8}
 const AI_RECOVER := 0.80
 ## Share of the newcomers' longer first warning that is kept in the AI room.
@@ -509,7 +509,7 @@ func _start_pattern(chosen: BossPatternData) -> void:
 			melee = Phase2Melee.make_combo(global_position, target_player.global_position, current_pattern.radius)
 		&"shadow_step":
 			melee = Phase2Melee.make_shadow(global_position, target_player.global_position, target_player.facing, current_pattern.radius)
-			melee.lead = 0.30 if melee_only else 0.60
+			melee.lead = 0.45 if melee_only else 0.60
 		&"afterimage_rend":
 			melee = Phase2Melee.make_rend(global_position, target_player.global_position, current_pattern.radius)
 		&"glasses_beam":
@@ -972,7 +972,7 @@ func _update_active_pattern(delta: float) -> void:
 			if bool(res["parryable"]) and bool(res["hit"]):
 				_golden(melee_action_id)
 			elif bool(res["hit"]):
-				damage_player_requested.emit(current_pattern.damage, melee_action_id, current_pattern.pattern_id)
+				damage_player_requested.emit(roundi(current_pattern.damage * float(res["power"])), melee_action_id, current_pattern.pattern_id)
 		&"red_compile":
 			_update_compile()
 		&"matrix_cross", &"data_drop":
@@ -1260,7 +1260,7 @@ func _check_mic_shockwave_hit() -> void:
 func is_vanished() -> bool:
 	if melee == null or state not in [State.TELEGRAPH, State.ACTIVE]:
 		return false
-	if melee.kind == &"shadow_step" and state == State.ACTIVE and melee.age < Phase2Melee.SHADOW_VANISH_TIME:
+	if melee.kind == &"shadow_step" and state == State.ACTIVE and melee.stage == 0:
 		return true
 	return melee.visual_alpha <= 0.05
 

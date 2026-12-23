@@ -61,7 +61,7 @@ func run() -> void:
 			continue
 		game.player.restore(100)
 		game.boss.force_pattern_for_test(p)
-		lowest = minf(lowest, await measure("AI room " + p, 4.2 if p == &"shadow_step" else 2.6))
+		lowest = minf(lowest, await measure("AI room " + p, 4.4 if p == &"shadow_step" else 2.8))
 	game.boss.apply_damage(9999, 90002)
 	await measure("kill and ending", 9.0)
 	record.set_recording_active(false)

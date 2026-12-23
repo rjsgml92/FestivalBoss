@@ -24,7 +24,7 @@ const RETRY_BUTTON := Rect2(620,723,680,95)
 const PATTERNS := {
 	&"red_shift": ["코드 절단", "우클릭 패링 또는 원 밖으로"],
 	&"combo_slash": ["연속 참격", "원이 노래지면 우클릭"],
-	&"shadow_step": ["배후 습격", "느낌표가 뜬 곳에서 멀리 대시"],
+	&"shadow_step": ["배후 습격", "느낌표가 뜰 때마다 멀리 피하기"],
 	&"afterimage_rend": ["잔상 폭파", "우클릭 패링 또는 줄 밖으로"],
 	&"glasses_beam": ["안경 빔", "빔을 가로질러 대시"],
 	&"code_transmission": ["코드 전송", "금색이 닿을 때 우클릭"],

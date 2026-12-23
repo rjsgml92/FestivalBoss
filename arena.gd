@@ -12,7 +12,7 @@ const DOMAIN_PULSE := 3.94
 const DOMAIN_WAVE := 4.9
 const DOMAIN_SPEED := 1520.0
 ## How far the wave carries the student.
-const DOMAIN_CARRY := 440.0
+const DOMAIN_CARRY := 360.0
 const Cinematic := preload("res://scenes/arena/cinematic.gd")
 const Stage25D := preload("res://scenes/stage25d/stage_25d.gd")
 var stage: Node

@@ -17,10 +17,16 @@ const INTRO_APPEAR := 1.6
 const INTRO_TURN := 1.86
 const INTRO_TYPED := 2.55
 const INTRO_TITLE := 5.95
+const INTRO_ZOOM := 2.0
 ## [from, to, words] in seconds.
 const ENTRANCE := [[2.85, 4.1, "도전하러 왔나?"], [4.1, 5.85, "문제는 하나다. 나를 이겨 봐."]]
 ## On the beat clock, as the teacher stands up again.
 const DOMAIN_LINE := [2.42, 3.25, "이제부터 실전이다!"]
+
+## How far the camera has moved in on the teacher: 0 the fight's framing, 1 the close-up.
+## It waits until the student has been seen turning round.
+static func closeness(age: float) -> float:
+	return smoothstep(INTRO_TURN + 0.1, INTRO_TURN + 0.7, age) * (1.0 - smoothstep(INTRO_TITLE - 0.35, INTRO_TITLE, age))
 
 static func line_text(c: CanvasItem, at: Vector2, words: String, size: int, color: Color) -> void:
 	words = Pad.words(words)
@@ -28,17 +34,17 @@ static func line_text(c: CanvasItem, at: Vector2, words: String, size: int, colo
 	c.draw_string(FONT,at,words,HORIZONTAL_ALIGNMENT_LEFT,-1,size,color)
 
 ## What the teacher says, in the lower black bar.
-static func say(c: CanvasItem, age: float, line: Array, y: float = 966.0, already: int = 0) -> void:
+static func say(c: CanvasItem, age: float, line: Array, y: float = 950.0, already: int = 0) -> void:
 	if age < line[0] or age >= line[1]:
 		return
 	var words: String = line[2]
 	var shown := mini(words.length(), already + int((age - line[0]) / 0.03) + 1)
-	var wide := maxf(800.0, FONT.get_string_size(words, HORIZONTAL_ALIGNMENT_LEFT, -1, 40).x + 84.0)
+	var wide := maxf(800.0, FONT.get_string_size(words, HORIZONTAL_ALIGNMENT_LEFT, -1, 52).x + 84.0)
 	var x := roundf(960.0 - wide * 0.5)
-	c.draw_rect(Rect2(x, y, wide, 104), Color(INK, 0.94))
-	c.draw_rect(Rect2(x, y, 6, 104), RED)
-	line_text(c, Vector2(x + 38, y + 38), TEACHER_NAME, 24, RED)
-	line_text(c, Vector2(x + 38, y + 88), words.substr(0, shown), 40, CREAM)
+	c.draw_rect(Rect2(x, y, wide, 122), Color(INK, 0.94))
+	c.draw_rect(Rect2(x, y, 8, 122), RED)
+	line_text(c, Vector2(x + 38, y + 40), TEACHER_NAME, 26, RED)
+	line_text(c, Vector2(x + 38, y + 102), words.substr(0, shown), 52, CREAM)
 
 static func bars(c: CanvasItem, high: float) -> void:
 	c.draw_rect(Rect2(0, 0, 1920, high), Color("05050c"))

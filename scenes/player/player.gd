@@ -86,8 +86,8 @@ const DOWN_SKID_STEP := 80.0
 const BLOWN_FLY := 0.55
 const BLOWN_SKID := 0.30
 const BLOWN_RISE := 0.75
-const BLOWN_STIR := 0.40
-const BLOWN_LIFT := 132.0
+const BLOWN_STIR := 0.30
+const BLOWN_LIFT := 60.0
 const RISE_GRACE := 0.40
 ## Invulnerable, blinking, after taking a hit.
 const HIT_GRACE := 0.80

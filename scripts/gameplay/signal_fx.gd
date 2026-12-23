@@ -241,7 +241,7 @@ static func _melee_floor(c: CanvasItem, m: Phase2Melee, t: float, live: bool, pr
 			_combo_floor(c, m, live, press)
 		&"shadow_step":
 			if not live:
-				# 2s stationary glitch charge: crimson shards & static bars whirl around the boss
+				# A short glitch charge: crimson shards & static bars whirl around the boss
 				var center := m.start + Vector2(0.0, -78.0)
 				for i in 12:
 					var ang := i * TAU / 12.0 + t * 9.5
@@ -256,15 +256,27 @@ static func _melee_floor(c: CanvasItem, m: Phase2Melee, t: float, live: bool, pr
 			elif m.stage == 0:
 				_ambush_floor(c, m)
 			else:
-				var hit := m.age >= Phase2Melee.SHADOW_SLASH_TIME and m.age <= Phase2Melee.SHADOW_SLASH_END
+				var q := m.beat_clock()
+				var hit := q >= 0.0 and q <= Phase2Melee.SHADOW_HIT
+				var out: float = Phase2Melee.SHADOW_OUT[m.cut]
+				if q < -out + 0.12:
+					# So fast that only a red streak shows where the teacher came from.
+					# (Red: gold is kept for blows that can be turned back.)
+					var way := m.start.direction_to(m.finish)
+					var side := way.orthogonal()
+					var far := minf(m.start.distance_to(m.finish), 420.0)
+					for i in 7:
+						var lag := far * (0.45 + 0.09 * float((i * 5) % 7))
+						BladeFX.shard(c, m.finish - way * lag * 0.5 + side * (i - 3) * 15.0, way, lag * 0.5, 7.0 if i % 2 else 11.0, Color(RED, 0.85))
+				if q > Phase2Melee.SHADOW_HIT:
+					return
 				var arc := Phase2Melee.arc_polygon(m.finish, m.facing, m.radius, Phase2Melee.SHADOW_HALF_ARC)
 				c.draw_colored_polygon(arc, Color("ee174a74") if hit else Color("f5265238"))
 				c.draw_polyline(arc, INK, 8)
 				c.draw_polyline(arc, WHITE if hit else RED, 4)
-				if not hit and m.age < Phase2Melee.SHADOW_SLASH_TIME:
-					var fill_p := clampf((m.age - Phase2Melee.SHADOW_VANISH_TIME) / (Phase2Melee.SHADOW_SLASH_TIME - Phase2Melee.SHADOW_VANISH_TIME), 0.0, 1.0)
-					c.draw_polyline(Phase2Melee.arc_polygon(m.finish, m.facing, m.radius * fill_p, Phase2Melee.SHADOW_HALF_ARC), RED, 6)
-				elif hit:
+				if not hit:
+					c.draw_polyline(Phase2Melee.arc_polygon(m.finish, m.facing, m.radius * clampf(1.0 + q / out, 0.0, 1.0), Phase2Melee.SHADOW_HALF_ARC), RED, 6)
+				else:
 					for i in 15:
 						var ray := m.facing.rotated(lerpf(-Phase2Melee.SHADOW_HALF_ARC, Phase2Melee.SHADOW_HALF_ARC, float(i) / 14.0))
 						BladeFX.shard(c, m.finish + ray * m.radius * 0.65, ray, m.radius * 0.35, 6.0, Color(WHITE, 0.9))
@@ -411,7 +423,7 @@ static func _ambush_floor(c: CanvasItem, m: Phase2Melee) -> void:
 static func _ambush_mark(c: CanvasItem, m: Phase2Melee) -> void:
 	if not m.marked() and not (m.stage == 1 and m.kind == &"shadow_step"):
 		return
-	var age := m.age - (Phase2Melee.SHADOW_VANISH_TIME - m.lead)
+	var age := m.beat_clock() + m.lead
 	var pop := 1.0 + 0.9 * (1.0 - smoothstep(0.0, 0.12, age))
 	var foot := m.finish + Vector2(0, -120.0 if m.stage == 0 else -205.0)
 	if m.facing.y < -0.4:

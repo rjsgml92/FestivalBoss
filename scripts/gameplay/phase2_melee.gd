@@ -2,7 +2,7 @@ class_name Phase2Melee
 extends RefCounted
 ## Geometry and timing model for the three Phase 2 melee patterns:
 ## 1) combo_slash      (#5: parryable golden 3-hit combo with crisp gaps between slashes)
-## 2) shadow_step      (#6: 2s crimson glitch swirl -> 1.5s full invisibility -> reappear behind -> huge dash-required slash)
+## 2) shadow_step      (#6: gone, "!", out and a cut, three times over; the last one is huge)
 ## 3) afterimage_rend  (#7: 2s player-tracking floor trajectory -> boss rockets like a projectile -> huge scar detonation)
 
 const LOW := RedShift.LOW
@@ -18,6 +18,7 @@ const COMBO_BEATS: Array[float] = [0.0, COMBO_BEAT_2_START, COMBO_BEAT_3_START]
 ## One moment for everything: the step has arrived, the arm is out, the blade crosses the
 ## student and the parry circle closes exactly on the beat. So all of them set off before it.
 const COMBO_STEP := 0.14
+const COMBO_SWOOP := 0.24
 const COMBO_LOCK := 0.16
 const COMBO_SWING := 0.086
 const SHADOW_SWING := 0.10
@@ -31,10 +32,15 @@ const STAND_OFF := 100.0
 const COMBO_THRUST_LEN := 660.0
 const COMBO_THRUST_HALF_W := 60.0
 
-# Pattern #6: shadow_step (2s telegraph swirl -> 1.5s invisible -> reappear -> huge dash-required arc)
-const SHADOW_VANISH_TIME := 1.50
-const SHADOW_SLASH_TIME := 1.92
-const SHADOW_SLASH_END := 2.18
+# Pattern #6: shadow_step. Two quick cuts to walk away from, then the wide one.
+const SHADOW_CUTS: Array[float] = [0.85, 1.70, 2.65]
+## Out of the floor this long before each cut, and gone again this long after it.
+const SHADOW_OUT: Array[float] = [0.22, 0.22, 0.34]
+const SHADOW_LINGER := 0.22
+## Shorter than a dash, so a dash straight through the blade works.
+const SHADOW_HIT := 0.10
+const SHADOW_REACH: Array[float] = [0.7, 0.7, 0.93]
+const SHADOW_POWER: Array[float] = [0.6, 0.6, 1.0]
 const SHADOW_HALF_ARC := deg_to_rad(125.0) # 250-degree wide sweep
 const SHADOW_BEHIND_DIST := 165.0
 
@@ -61,8 +67,15 @@ var finish: Vector2 = Vector2.ZERO
 var origin: Vector2 = Vector2.ZERO
 var facing: Vector2 = Vector2.DOWN
 var stage: int = 0
-## The ambush: how long before coming out the spot is fixed and marked with "!".
-var lead := 0.30
+## The ambush: how long before each cut the spot is fixed and marked with "!".
+var lead := 0.45
+var cut := 0
+var full_radius := 430.0
+## The combo running round the student.
+var hub := Vector2.ZERO
+var swoop_from := Vector2.ZERO
+var swoop_at := 0.0
+var swoop_turn := 0.0
 var shadow_spot := Vector2.ZERO
 var visual_alpha: float = 1.0
 var events_fired: Dictionary = {}
@@ -84,7 +97,8 @@ static func _lunge(from: Vector2, to: Vector2, dir: Vector2, most: float) -> Vec
 static func make_shadow(boss_pos: Vector2, player_pos: Vector2, player_facing: Vector2, reach: float) -> Phase2Melee:
 	var m := Phase2Melee.new()
 	m.kind = &"shadow_step"
-	m.radius = reach
+	m.full_radius = reach
+	m.radius = reach * SHADOW_REACH[0]
 	m.start = boss_pos
 	m.origin = boss_pos
 	m.update_shadow_target(player_pos, player_facing)
@@ -99,13 +113,51 @@ static func make_rend(boss_pos: Vector2, player_pos: Vector2, blast_half_w: floa
 	m.update_rend_trajectory(boss_pos, player_pos)
 	return m
 
+## Behind the student, but never where the last cut came from, and never so that they are pinned
+## against a wall: whoever runs straight away from the mark must have the floor for it.
 func update_shadow_target(player_pos: Vector2, player_facing: Vector2) -> void:
-	var back_dir := -player_facing.normalized() if player_facing.length_squared() > 0.01 else Vector2.UP
-	var spot := (player_pos + back_dir * SHADOW_BEHIND_DIST).clamp(LOW, HIGH)
-	if spot.distance_to(player_pos) < 80.0:
-		spot = (player_pos - back_dir * SHADOW_BEHIND_DIST).clamp(LOW, HIGH)
-	finish = spot
+	var back := -player_facing.normalized() if player_facing.length_squared() > 0.01 else Vector2.UP
+	var best := -INF
+	for far: float in [SHADOW_BEHIND_DIST, SHADOW_BEHIND_DIST + 105.0]:
+		for turn: float in [0.0, PI * 0.5, -PI * 0.5, PI * 0.25, -PI * 0.25, PI * 0.75, -PI * 0.75, PI]:
+			var spot := (player_pos + back.rotated(turn) * far).clamp(LOW, HIGH)
+			var gap := spot.distance_to(player_pos)
+			if gap < 80.0:
+				continue
+			var end := RedShift._ray_to_box(player_pos, spot.direction_to(player_pos), 400.0, PlayerController.ARENA_MIN, PlayerController.ARENA_MAX)
+			var spare := minf(0.0, player_pos.distance_to(end) - (radius - gap + 25.0))
+			if spot.distance_to(start) < 200.0:
+				spare -= 60.0
+			if spare > best + 1.0:
+				best = spare
+				finish = spot
 	facing = _safe_dir(finish, player_pos, Vector2.DOWN)
+
+## Between two cuts of the combo: round the student to a new side, so no two come from one place.
+func _circle(boss_pos: Vector2, player_pos: Vector2, turn: float, far: float) -> void:
+	hub = player_pos
+	swoop_from = boss_pos
+	swoop_at = clock
+	var away := _safe_dir(player_pos, boss_pos, Vector2.UP)
+	# Someone who has got away stays away: the teacher goes round, not after them.
+	far = maxf(far, player_pos.distance_to(boss_pos) - 40.0)
+	turn *= minf(1.0, 330.0 / far)
+	var best := -1.0
+	for a: float in [turn, -turn, 0.6 * turn, -0.6 * turn]:
+		var spot := (player_pos + away.rotated(a) * far).clamp(LOW, HIGH)
+		var good := minf(spot.distance_to(player_pos), far * 0.8) + minf(spot.distance_to(boss_pos), 200.0)
+		if good > best + 1.0:
+			best = good
+			start = spot
+			swoop_turn = a
+	facing = _safe_dir(start, player_pos, facing)
+
+func _swoop(beat: float) -> Vector2:
+	var u := smoothstep(0.0, COMBO_SWOOP, clock - swoop_at)
+	if u >= 1.0:
+		return _stepping(beat)
+	var a := swoop_from - hub
+	return (hub + a.normalized().rotated(swoop_turn * u) * lerpf(a.length(), start.distance_to(hub), u)).clamp(LOW, HIGH).lerp(start, u * u * u)
 
 func update_rend_trajectory(boss_pos: Vector2, player_pos: Vector2) -> void:
 	start = boss_pos
@@ -140,7 +192,7 @@ func step_telegraph(progress: float, boss_pos: Vector2, player_pos: Vector2, pla
 		&"combo_slash":
 			origin = _stepping(0.0)
 		&"shadow_step":
-			# Stand completely still for 2 seconds while crimson glitch shards whirl around boss.
+			# Stands still for the short warning while red shards whirl round.
 			visual_alpha = 1.0
 			update_shadow_target(player_pos, player_facing)
 		&"afterimage_rend":
@@ -157,6 +209,7 @@ func advance_active(new_age: float, boss_pos: Vector2, player_pos: Vector2, play
 		"hit": false,
 		"parryable": false,
 		"action_offset": 0,
+		"power": 1.0,
 	}
 	age = new_age
 	visual_alpha = 1.0
@@ -178,15 +231,15 @@ func advance_active(new_age: float, boss_pos: Vector2, player_pos: Vector2, play
 			elif age < COMBO_BEAT_2_START:
 				# Crisp readable pause + Beat 2 golden preview (locks before the step)
 				if fire_once(&"beat2_preview"):
-					start = boss_pos
-					facing = _safe_dir(boss_pos, player_pos, facing)
-					finish = _lunge(boss_pos, player_pos, facing, 120.0)
+					_circle(boss_pos, player_pos, PI * 0.8, 200.0)
+					finish = _lunge(start, player_pos, facing, 120.0)
+					result["cue"] = &"dash_step"
 				stage = 2
-				result["boss_pos"] = _stepping(COMBO_BEAT_2_START)
+				result["boss_pos"] = _swoop(COMBO_BEAT_2_START)
 				origin = result["boss_pos"]
 				if age < COMBO_BEAT_2_START - COMBO_LOCK:
-					facing = _safe_dir(boss_pos, player_pos, facing)
-					finish = _lunge(boss_pos, player_pos, facing, 120.0)
+					facing = _safe_dir(start, player_pos, facing)
+					finish = _lunge(start, player_pos, facing, 120.0)
 			elif age < COMBO_BEAT_2_END:
 				stage = 3
 				result["action_offset"] = 1
@@ -202,16 +255,15 @@ func advance_active(new_age: float, boss_pos: Vector2, player_pos: Vector2, play
 			elif age < COMBO_BEAT_3_START:
 				# Crisp thrust windup + golden corridor preview (locks before the step)
 				if fire_once(&"beat3_windup"):
-					start = boss_pos
-					facing = _safe_dir(boss_pos, player_pos, facing)
-					finish = _lunge(boss_pos, player_pos, facing, 170.0)
+					_circle(boss_pos, player_pos, PI * 0.55, 330.0)
+					finish = _lunge(start, player_pos, facing, 170.0)
 					result["cue"] = &"boss_rush_plant"
 				stage = 4
-				result["boss_pos"] = _stepping(COMBO_BEAT_3_START)
+				result["boss_pos"] = _swoop(COMBO_BEAT_3_START)
 				origin = result["boss_pos"]
 				if age < COMBO_BEAT_3_START - COMBO_LOCK:
-					facing = _safe_dir(boss_pos, player_pos, facing)
-					finish = _lunge(boss_pos, player_pos, facing, 170.0)
+					facing = _safe_dir(start, player_pos, facing)
+					finish = _lunge(start, player_pos, facing, 170.0)
 			else:
 				stage = 5
 				result["action_offset"] = 2
@@ -228,45 +280,50 @@ func advance_active(new_age: float, boss_pos: Vector2, player_pos: Vector2, play
 						result["parryable"] = true
 
 		&"shadow_step":
-			if age < SHADOW_VANISH_TIME:
-				# 1.5s completely invisible ambush phase
+			clock = age
+			if beat_index() != cut:
+				cut = beat_index()
+				start = boss_pos
+				radius = full_radius * SHADOW_REACH[cut]
+			var q := beat_clock()
+			result["action_offset"] = cut
+			result["power"] = SHADOW_POWER[cut]
+			if q < -SHADOW_OUT[cut]:
 				stage = 0
 				visual_alpha = 0.0
 				origin = boss_pos
-				# A red shadow crosses the floor after the student, then stops where the teacher will be.
-				if age < SHADOW_VANISH_TIME - lead:
-					update_shadow_target(player_pos, player_facing)
-					shadow_spot = start.lerp(finish, smoothstep(0.1, 0.85, age / (SHADOW_VANISH_TIME - lead)))
-				else:
-					shadow_spot = finish
-					if fire_once(&"mark"):
-						result["cue"] = &"boss_error_arm"
-				if fire_once(&"vanish"):
-					result["cue"] = &"pulse"
+				if fire_once(StringName("vanish%d" % cut)):
+					result["cue"] = &"pulse" if cut == 0 else &"dash_step"
 					result["impact_kind"] = &"shadow_vanish"
 					result["impact_pos"] = start
-			elif age < SHADOW_SLASH_TIME:
-				# Reappear right behind the player!
-				if fire_once(&"reappear"):
+				# A red shadow crosses the floor after the student, then stops where the teacher will be.
+				# The second time it is waiting on the side they run to.
+				if q < -lead:
+					update_shadow_target(player_pos, -player_facing if cut == 1 else player_facing)
+					var gone := SHADOW_CUTS[cut - 1] + SHADOW_LINGER if cut > 0 else 0.0
+					shadow_spot = start.lerp(finish, smoothstep(gone, SHADOW_CUTS[cut] - lead, age))
+				else:
+					if fire_once(StringName("mark%d" % cut)):
+						if cut > 0:
+							update_shadow_target(player_pos, -player_facing if cut == 1 else player_facing)
+						result["cue"] = &"boss_error_arm"
+					shadow_spot = finish
+			else:
+				visual_alpha = 1.0
+				result["boss_pos"] = finish
+				origin = finish
+				stage = 1 if q < 0.0 else 2
+				if fire_once(StringName("out%d" % cut)):
 					result["cue"] = &"boss_rush_plant"
 					result["impact_kind"] = &"shadow_appear"
 					result["impact_pos"] = finish
-				stage = 1
-				visual_alpha = 1.0
-				result["boss_pos"] = finish
-				origin = finish
-			else:
-				stage = 2
-				visual_alpha = 1.0
-				result["boss_pos"] = finish
-				origin = finish
-				if fire_once(&"shadow_cut"):
-					result["cue"] = &"boss_rush_slice"
-					result["impact_kind"] = &"shadow_step"
-					result["impact_pos"] = finish
-				if age <= SHADOW_SLASH_END and _in_arc(player_pos, finish, facing, radius, SHADOW_HALF_ARC):
-					result["hit"] = true
-					result["action_offset"] = 0
+				if q >= 0.0:
+					if fire_once(StringName("cut%d" % cut)):
+						result["cue"] = &"boss_rush_slice"
+						result["impact_kind"] = &"shadow_step" if cut == SHADOW_CUTS.size() - 1 else &"combo_slash"
+						result["impact_pos"] = finish
+					if q <= SHADOW_HIT and _in_arc(player_pos, finish, facing, radius, SHADOW_HALF_ARC):
+						result["hit"] = true
 
 		&"afterimage_rend":
 			if age <= REND_DASH_TIME:
@@ -310,6 +367,11 @@ func _stepping(beat: float) -> Vector2:
 
 ## The cut being wound up or just made.
 func beat_index() -> int:
+	if kind == &"shadow_step":
+		for i in SHADOW_CUTS.size():
+			if clock < SHADOW_CUTS[i] + SHADOW_LINGER:
+				return i
+		return SHADOW_CUTS.size() - 1
 	for i in COMBO_BEATS.size():
 		if clock < COMBO_BEATS[i] + 0.24:
 			return i
@@ -317,7 +379,7 @@ func beat_index() -> int:
 
 ## Seconds to (negative) or since the blow being drawn.
 func beat_clock() -> float:
-	return clock - (SHADOW_SLASH_TIME if kind == &"shadow_step" else COMBO_BEATS[beat_index()])
+	return clock - (SHADOW_CUTS if kind == &"shadow_step" else COMBO_BEATS)[beat_index()]
 
 ## 0 to 1 while the blade goes round; it is halfway, over the student, on the beat.
 func swing() -> float:
@@ -368,7 +430,7 @@ func blade_tip(grip: Vector2) -> Vector2:
 
 ## The student can wait for the mark: nothing in the ambush moves after it.
 func marked() -> bool:
-	return kind == &"shadow_step" and stage == 0 and events_fired.has(&"mark")
+	return kind == &"shadow_step" and stage == 0 and events_fired.has(StringName("mark%d" % cut))
 
 ## Seconds until the next golden blow reaches someone standing at foot. wait is what is left of
 ## the warning, now the seconds since it ended.

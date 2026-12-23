@@ -121,7 +121,7 @@ func step(delta: float, boss: BossController) -> void:
 				al = 1.0
 				ar = 1.0
 				eyes = 3
-				if live and boss.melee != null and boss.melee.age > 1.2:
+				if live and boss.melee != null and boss.melee.beat_clock() > -0.5:
 					# Out of the floor with the blade hand already up.
 					var arm := 3 if boss.melee.beat_clock() < -LOWER else 2
 					al = 0.0
@@ -159,7 +159,7 @@ func step(delta: float, boss: BossController) -> void:
 		if boss.melee.kind == &"combo_slash":
 			passed = 1 + int(boss.melee.age >= Phase2Melee.COMBO_BEAT_2_START) + int(boss.melee.age >= Phase2Melee.COMBO_BEAT_3_START)
 		elif boss.melee.kind == &"shadow_step":
-			passed = int(boss.melee.age >= Phase2Melee.SHADOW_SLASH_TIME)
+			passed = Phase2Melee.SHADOW_CUTS.filter(func(at: float) -> bool: return boss.melee.age >= at).size()
 	fired = fired or passed > blows
 	blows = passed
 	var burning := 0

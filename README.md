@@ -12,7 +12,7 @@
 | 2 | 정보실 가는 길 | 약 35초 | 걸으며 연습 상대 둘로 공격, 패링, 대시를 익힘. START(Enter)를 길게 눌러 건너뜀 | `scripts/gameplay/hall.gd` |
 | 3 | 1페이즈, 밤의 전산실 | | 안경 빔, 코드 전송, 오류 구역, 오류 컴파일(끝나면 FIX 발판), 가까이 붙으면 마이크 음파 | `scenes/boss/boss.gd` |
 | 4 | 영역 전개 | | 하이라이트 장면 | `scenes/arena/cinematic.gd` |
-| 5 | 2페이즈, 하얀 AI실 | | 십자 삭제, 데이터 낙하, 코드 절단, 연속 참격, 배후 습격 | `boss.gd`, `phase2_melee.gd` |
+| 5 | 2페이즈, 하얀 AI실 | | 십자 삭제, 데이터 낙하, 코드 절단, 연속 참격(벨 때마다 다른 쪽에서), 배후 습격(사라졌다 나타나며 세 번) | `boss.gd`, `phase2_melee.gd` |
 | 6 | 마지막 일격 | | 시간이 멈추면 공격 한 번 | `scripts/gameplay/finale.gd` |
 | 7 | 결과 | | 등급, 오늘 순위. 2페이즈에서 졌으면 2페이즈부터 다시 | `interface.gd` |
 

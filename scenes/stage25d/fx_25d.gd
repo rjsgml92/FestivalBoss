@@ -453,7 +453,6 @@ func _on_melee_impact(world_pos: Vector2, kind: StringName) -> void:
 			burst(stage.to_3d(world_pos, 0.35), RED, false, Vector3.UP, 150.0)
 		&"shadow_appear":
 			kick(0.85)
-			screen_flash(0.14)
 			light(stage.to_3d(world_pos, 0.55), RED, 8.5, 5.8, 0.32)
 			puff(stage.to_3d(world_pos, 0.1), 0.75)
 		&"shadow_step":

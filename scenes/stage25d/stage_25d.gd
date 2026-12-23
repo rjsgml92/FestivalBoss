@@ -326,6 +326,12 @@ func _process(delta: float) -> void:
 	if cine.z > 0.0:
 		at = Vector2(cine.x, cine.y)
 		scale_now = whole_scale(cine.z)
+	var near: float = arena.Cinematic.closeness(intro_age)
+	if near > 0.0:
+		# In on the teacher while they speak, and back out for the title.
+		var most := whole_scale(arena.Cinematic.INTRO_ZOOM)
+		scale_now = play * pow(most / play, near)
+		at = focus.lerp(arena.boss.position + Vector2(0.0, -10.0), (1.0 - play / scale_now) / (1.0 - play / most))
 	cam_scale = scale_now
 	cam_focus = _clamp_focus(at, scale_now)
 	_slide_layers(cam_focus - VIEW_CENTER if walking else Vector2.ZERO)

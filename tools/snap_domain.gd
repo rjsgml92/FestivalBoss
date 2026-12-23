@@ -21,7 +21,7 @@ func run() -> void:
 	await frames(20)
 	var boss: BossController = game.boss
 	boss.apply_damage(boss.MAX_HP - boss.PHASE_THRESHOLD, 9001)
-	var marks := [0.6, 1.4, 2.4, 3.2, 4.2, 5.0, 5.5, 6.5, 7.6]
+	var marks := [0.6, 1.4, 2.4, 3.2, 4.2, 5.0, 5.5, 6.3, 7.0]
 	var k := 0
 	var guard := 0
 	while k < marks.size() and guard < 1200:

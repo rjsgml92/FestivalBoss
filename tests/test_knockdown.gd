@@ -50,8 +50,8 @@ func _process(_delta: float) -> bool:
 		cold += 1 if player.down_phase() == 3 else 0
 		high = maxf(high, 1.0 if player.down_phase() == 1 else 0.0)
 	check(downed and lay, "the domain wave throws the student flat on the floor")
-	check(from.distance_to(player.global_position) > 300.0 and high > 0.0, "carried through the air a good way (%.0f px)" % from.distance_to(player.global_position))
-	check(cold * DT > 0.9 and cold * DT < 2.0, "out cold for a moment (%.2f s)" % (cold * DT))
+	check(from.distance_to(player.global_position) > 250.0 and high > 0.0, "carried through the air a good way (%.0f px)" % from.distance_to(player.global_position))
+	check(cold * DT > 0.4 and cold * DT < 1.0, "out cold for a moment (%.2f s)" % (cold * DT))
 	check(player.hp == hp, "the domain wave does no damage")
 	# From anywhere in the room there is somewhere to be thrown.
 	for at: Vector2 in [Vector2(960, 960), Vector2(170, 950), Vector2(1750, 250), Vector2(960, 440), Vector2(200, 260)]:
@@ -60,7 +60,7 @@ func _process(_delta: float) -> bool:
 		player.global_position = at
 		game.domain_from = at
 		var to: Vector2 = game._carried_to()
-		check(to.distance_to(at) > 280.0 and Geometry2D.get_closest_point_to_segment(boss.global_position, at, to).distance_to(boss.global_position) > 95.0, "room to fly, and not through the teacher (%s)" % at)
+		check(to.distance_to(at) > 230.0 and Geometry2D.get_closest_point_to_segment(boss.global_position, at, to).distance_to(boss.global_position) > 95.0, "room to fly, and not through the teacher (%s)" % at)
 	check(player.state != PlayerController.State.DOWN and player.controls_enabled, "standing with control when the AI room opens")
 
 	# The mic only pushes: no knockdown.

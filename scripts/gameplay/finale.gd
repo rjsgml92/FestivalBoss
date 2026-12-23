@@ -85,7 +85,7 @@ static func screen(c: CanvasItem, age: float, wait: float, at: Vector2) -> void:
 	elif age >= SHATTER and age < SHATTER + 1.5:
 		_shards(c, at, age - SHATTER)
 	for line: Array in LINES:
-		Cine.say(c, age, line, 966.0, 9 if line == LINES[-1] else 0)
+		Cine.say(c, age, line, 950.0, 9 if line == LINES[-1] else 0)
 	if age > SHATTER + 1.0 and age < STAMP - 0.3:
 		Cine.line_text(c, Vector2(1650, 1048), "Enter  건너뛰기", 24, Color(CREAM, 0.55))
 
