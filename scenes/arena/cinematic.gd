@@ -46,7 +46,7 @@ static func startle(c: CanvasItem, head: Vector2, t: float) -> void:
 		return
 	var pop := smoothstep(0.0, 0.07, t) * (1.0 + 0.5 * (1.0 - smoothstep(0.05, 0.16, t)))
 	var fade := 1.0 - smoothstep(0.75, 0.95, t)
-	c.draw_set_transform(head + Vector2(0, -104), 0.0, Vector2(pop, pop))
+	c.draw_set_transform(head + Vector2(0, -128), 0.0, Vector2(pop, pop))
 	for layer: Array in [[7.0, INK], [0.0, Color("ffd35a")]]:
 		var g: float = layer[0]
 		c.draw_colored_polygon(PackedVector2Array([Vector2(-13 - g, -66 - g), Vector2(13 + g, -66 - g), Vector2(7 + g, -16 + g), Vector2(-7 - g, -16 + g)]), Color(layer[1], fade))
