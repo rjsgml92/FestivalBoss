@@ -126,6 +126,8 @@ func _draw_screen() -> void:
 		_results()
 	elif game.prologue_left > 0.0:
 		game.Cinematic.prologue(self,Story.PROLOGUE_TIME-game.prologue_left)
+	elif game.hall.on:
+		game.hall.screen(self)
 	elif session.state == GameSession.State.VICTORY and not game.ending_stamped():
 		Finale.screen(self,game.ending_age,game.finish_wait,_screen(boss.get_body_center()))
 	else:

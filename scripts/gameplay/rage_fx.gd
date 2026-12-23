@@ -277,7 +277,7 @@ func step(delta: float) -> void:
 		bolt(body + Vector2.from_angle(a) * 55.0, body + Vector2.from_angle(a + randf_range(-0.7, 0.7)) * randf_range(110.0, 175.0), RED if boss.phase == 1 else VIOLET, 0.16, 7.0)
 
 func session_on() -> bool:
-	return game.session.is_playing() and game.prologue_left <= 0.0 and game.intro_left <= 0.0
+	return game.session.is_playing() and game.prologue_left <= 0.0 and game.intro_left <= 0.0 and not game.hall.on
 
 static func _snap(p: Vector2) -> Vector2:
 	return p.snapped(Vector2(4, 4))

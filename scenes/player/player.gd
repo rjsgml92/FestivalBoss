@@ -99,6 +99,9 @@ const FRAME_TOPPLE := 13
 const HURTBOX_RADIUS: float = 27.0
 const ARENA_MIN := Vector2(158.0, 244.0)
 const ARENA_MAX := Vector2(1762.0, 960.0)
+## Where the feet may go now: the fight floor, or a stretch of the corridor (hall.gd).
+var area_min := ARENA_MIN
+var area_max := ARENA_MAX
 const SLASH_DURATION := 0.16
 const SHEET := preload("res://assets/sprites/duelist.png")
 var anim_time := 0.0
@@ -426,7 +429,7 @@ func constrained_feet(feet: Vector2, crossing: bool = false) -> Vector2:
 		if separation.length_squared() < 94.0 * 94.0:
 			var normal := separation.normalized() if separation.length_squared() > 0.01 else dash_dir
 			feet = obstacle.global_position + 94.0 * normal
-	return feet.clamp(ARENA_MIN, ARENA_MAX)
+	return feet.clamp(area_min, area_max)
 
 func parry_step(delta: float) -> Vector2:
 	return _get_move_input() * PARRY_MOVE_SPEED * delta

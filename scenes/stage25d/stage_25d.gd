@@ -65,6 +65,9 @@ var render_size := Vector2i.ZERO
 var focus := VIEW_CENTER
 var cam_focus := VIEW_CENTER
 var cam_scale := View.ZOOM
+## The flat effect layers, which slide along with the camera in the corridor.
+var layers: Array[MeshInstance3D] = []
+var slide := 0.0
 
 ## Room-space point standing `height` meters above the floor point `p` (world pixels).
 static func room_point(p: Vector2, height: float = 0.0) -> Vector3:
@@ -185,11 +188,23 @@ func _build_overlays() -> void:
 	floor_view.canvas_transform = Transform2D(0.0, Vector2(0.5, 0.5), 0.0, origin)
 	upper_view = _overlay_view(LAYER_UPPER, "UpperCanvas")
 	upper_view.canvas_transform = Transform2D(0.0, Vector2(0.5, 0.5), 0.0, origin)
-	_overlay_plane(floor_view.get_texture(), 0.012, 0.0, 1.7)
-	_overlay_plane(upper_view.get_texture(), UPPER_HEIGHT, 0.0, 1.9)
+	layers.append(_overlay_plane(floor_view.get_texture(), 0.012, 0.0, 1.7))
+	layers.append(_overlay_plane(upper_view.get_texture(), UPPER_HEIGHT, 0.0, 1.9))
 	sky_plane = _overlay_plane(upper_view.get_texture(), SKY_HEIGHT, 0.0, 1.9)
 	sky_plane.material_override.set_shader_parameter("cut", (SKY_LINE - VIEW_CENTER.y) / VIEW_WORLD.y + 0.5)
 	sky_plane.visible = false
+
+## Move the layers' window along the corridor by whole sprite pixels.
+func _slide_layers(to: float) -> void:
+	to = snappedf(to, View.TEXEL_WORLD * 2.0)
+	if to == slide:
+		return
+	for plane in layers:
+		plane.position.x += (to - slide) * S
+	slide = to
+	var origin := (VIEW_WORLD * 0.5 - VIEW_CENTER - Vector2(to, 0.0)) * 0.5
+	floor_view.canvas_transform = Transform2D(0.0, Vector2(0.5, 0.5), 0.0, origin)
+	upper_view.canvas_transform = floor_view.canvas_transform
 
 func _build_actor(actor: Node2D, mask: int) -> void:
 	var v := SubViewport.new()
@@ -297,6 +312,9 @@ func _process(delta: float) -> void:
 	if arena.boss.state in [BossController.State.TRANSITION, BossController.State.DEFEATED] or room["ai"] <= 0.0:
 		RenderingServer.global_shader_parameter_set("ai_origin", to_3d(arena.boss.position, 0.0))
 	Classroom.animate(room, arena, time, delta)
+	var walking: bool = arena.hall != null and arena.hall.on
+	if walking:
+		arena.hall.light(room["env"], time)
 	var ai: float = room["ai"]
 	grade.set_shader_parameter("vignette", lerpf(0.42, 0.22, ai))
 	grade.set_shader_parameter("shadow_tone", Vector3(0.05, 0.07, 0.16).lerp(Vector3(0.12, 0.16, 0.26), ai))
@@ -304,7 +322,9 @@ func _process(delta: float) -> void:
 	shake = move_toward(shake, 0.0, delta * decay_rate)
 	# Play framing: the fight floor, optionally drawn toward the student and the teacher.
 	var target := VIEW_CENTER
-	if follow > 0.0:
+	if walking:
+		target = Vector2(arena.player.position.x + 260.0, VIEW_CENTER.y)
+	elif follow > 0.0:
 		var anchor: Vector2 = arena.player.position if arena.boss.is_vanished() else arena.player.position.lerp(arena.boss.position, 0.35)
 		var mid: Vector2 = anchor + Vector2(0.0, -50.0)
 		target = VIEW_CENTER.lerp(mid, follow)
@@ -322,6 +342,7 @@ func _process(delta: float) -> void:
 		scale_now = whole_scale(cine.z)
 	cam_scale = scale_now
 	cam_focus = _clamp_focus(at, scale_now)
+	_slide_layers(cam_focus.x - VIEW_CENTER.x if walking else 0.0)
 	_apply_canvas()
 	# Render on the texel grid; the leftover fraction slides the finished image, so motion is
 	# smooth and the pixels never swim. Shake moves whole texels (S 1, M 2, L 3).
@@ -371,10 +392,11 @@ func _intro_pulling(age: float) -> bool:
 ## Keep the view inside the room.
 func _clamp_focus(p: Vector2, scale_now: float) -> Vector2:
 	var half := SCREEN * 0.5 / scale_now
-	var lo := View.ROOM_VIEW.position + half
-	var hi := View.ROOM_VIEW.end - half
-	return Vector2(clampf(p.x, lo.x, hi.x) if lo.x <= hi.x else View.ROOM_VIEW.get_center().x,
-		clampf(p.y, lo.y, hi.y) if lo.y <= hi.y else View.ROOM_VIEW.get_center().y)
+	var room_view: Rect2 = Hall.VIEW if arena.hall != null and arena.hall.on else View.ROOM_VIEW
+	var lo := room_view.position + half
+	var hi := room_view.end - half
+	return Vector2(clampf(p.x, lo.x, hi.x) if lo.x <= hi.x else room_view.get_center().x,
+		clampf(p.y, lo.y, hi.y) if lo.y <= hi.y else room_view.get_center().y)
 
 ## How far the white AI room has replaced the night lab, on the same clock as the 2D room.
 func _ai_reveal() -> float:

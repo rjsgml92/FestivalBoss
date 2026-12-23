@@ -303,6 +303,22 @@ def guitar(root, dur, mute, drive=8.0, side=0):
     return edge(x, 0.001, 0.02)
 
 
+def squeal(note, dur):
+    """A pinched harmonic ("쯔앙"): scoops up a whole step into pitch, sings with a wide
+    vibrato, then dives off at the end."""
+    n = int((dur + 0.35) * SR)
+    t = secs(n / SR)
+    m = midi(note)
+    bend = -2.0 * np.exp(-t / 0.05)
+    vib = 0.45 * np.sin(2 * np.pi * 6.2 * t) * np.clip((t - 0.18) / 0.15, 0, 1)
+    dive = -7.0 * np.clip((t - dur) / 0.35, 0, 1) ** 2
+    f = hz(m + bend + vib + dive)
+    x = saw(f, n) + 0.6 * saw(f * 1.003, n) + 0.4 * pulse(f * 0.5, n, 0.3)
+    x = peaking(np.tanh(4.5 * x), float(hz(m)), 6, 2)
+    env = np.minimum(1, t / 0.006) * np.where(t < dur, 1.0 - 0.25 * t / dur, 0.75 * np.exp(-(t - dur) / 0.2))
+    return edge(x * env, 0.001, 0.05)
+
+
 def cab(x, lowpass=6000):
     """Closed 4x12 cabinet with a close mic: tight lows, a 2.5 kHz bite, a scooped 400 Hz."""
     y = hp(x, 110, 2)
@@ -365,7 +381,7 @@ def lead_pulse(notes, step_s):
     return lp((a - b) * amp, 7000)
 
 
-def lead_fm(notes, step_s, ratio=2.0, index=1.7):
+def lead_fm(notes, step_s, ratio=2.0, index=1.7, bright=False):
     """FM lead, carrier sine with a 2:1 modulator: the AI's voice."""
     total = sum(d for _, d, _ in notes) * step_s + 0.4
     n = int(total * SR)
@@ -385,7 +401,8 @@ def lead_fm(notes, step_s, ratio=2.0, index=1.7):
             ph = np.cumsum(f) / SR
             ix = index * (1.2 if accent else 1.0) * (0.6 + 0.4 * np.exp(-t / 0.15))
             # High notes stay round: at full index D6 whistles at 6 kHz.
-            ix = ix * min(1.0, 2.0 ** (-(m - 72) / 7))
+            if not bright:
+                ix = ix * min(1.0, 2.0 ** (-(m - 72) / 7))
             x = np.sin(2 * np.pi * ph + ix * np.sin(2 * np.pi * ratio * ph))
             x *= env_adsr(seg, 0.004, 0.12, 0.75, 0.09, dur)
             i0 = int(pos * SR)
@@ -864,8 +881,9 @@ def phase2():
         if sec in ('drop', 'A2'):
             k = (b - 1) % 8
             line = notes(P2_LEAD[k])
-            x = lead_fm(line, st)
-            s.put('lead', s.at(b, 0), x, 0.55)
+            shout = b <= 2
+            x = lead_fm(line, st, index=2.5 if shout else 1.7, bright=shout)
+            s.put('lead', s.at(b, 0), x, 0.62 if shout else 0.55)
         elif sec == 'climax':
             k = (b - 33) % 8
             line = notes(P2_CLIMAX[k])
@@ -884,12 +902,17 @@ def phase2():
                 s.put('stab', s.at(b, 12 + r), pad(v, st * 0.7, VOWEL_A, 5, 12, 0.004, 0.03), 0.8)
         if sec == 'drop' and b in (1,):
             s.put('crash', s.at(1, 0), crash(1.2), 1.0)
+            # The domain expansion's own guitar scream and bright lead. Nothing attacks then, and the
+            # loop starts at bar 9, so the fight itself never hears a swoop.
+            s.put('gtr_fx', s.at(1) + 0.02, squeal('D6', 1.5), 0.36, -0.25)
+            s.put('gtr_fx', s.at(1) + 0.03, squeal('D5', 1.5), 0.26, 0.3)
     levels = {'kick': -1, 'snare': -5, 'clap': -9, 'hat': -12, 'crash': -9, 'tom': -6, 'bass': -9,
-              'gtr': 0, 'lead': -5, 'counter': -13, 'choir': -12, 'arp': -19, 'siren': -12,
+              'gtr': 0, 'gtr_fx': -1, 'lead': -5, 'counter': -13, 'choir': -12, 'arp': -19, 'siren': -12,
               'stab': -10, 'riser': -14, 'fx': -3}
-    sends = {'snare': 0.25, 'clap': 0.3, 'lead': 0.35, 'counter': 0.4, 'choir': 0.5, 'arp': 0.3,
+    sends = {'snare': 0.25, 'clap': 0.3, 'lead': 0.35, 'counter': 0.4, 'choir': 0.5, 'arp': 0.3, 'gtr_fx': 0.3,
              'siren': 0.4, 'stab': 0.5, 'crash': 0.2, 'fx': 0.35}
     s.tracks['gtr'] = cab(s.tracks['gtr'], 7000)
+    s.tracks['gtr_fx'] = cab(s.tracks['gtr_fx'], 8000)
 
     def build_filter(mix):
         a, z = int(s.at(29) * SR), int(s.at(33) * SR)

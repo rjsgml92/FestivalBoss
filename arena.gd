@@ -146,6 +146,7 @@ const ENDING_LENGTH := 7.85 / 4.0 * 13.0
 ## While time stands still before the last cut the song goes on, far away.
 const FROZEN_DB := -1.0
 const FROZEN_HZ := 1500.0
+const HALL_DB := -3.0
 const PLAY_LOG := "user://plays2.csv"
 const FIX_HEAL := 25
 const LAST_STAND_HEAL := 25
@@ -223,6 +224,9 @@ var finish_pressed := false
 var finish_from := Vector2.ZERO
 var finish_to := Vector2.ZERO
 var prologue_left := 0.0
+## The walk to the lab with its four lessons (scripts/gameplay/hall.gd). Off in automated runs.
+var hall: Hall
+var hall_wanted := false
 ## Teacher lines during the fight: which were said this round, and the one on screen.
 var barks_said: Dictionary = {}
 var bark := ""
@@ -293,6 +297,7 @@ func _ready() -> void:
 	stage.name = "Stage25D"
 	add_child(stage)
 	stage.setup(self)
+	hall = Hall.new(self)
 	floor_hazards.draw_callback = _draw_floor_hazards
 	upper_hazards.draw_callback = _draw_upper_hazards
 	boss.set_target_player(player)
@@ -332,11 +337,13 @@ func _ready() -> void:
 	refresh_comfort()
 	if hud.menu.persistent:
 		log_path = PLAY_LOG
+		hall_wanted = true
 	reset_round(true)
 
 func reset_round(ready_only: bool = false) -> void:
 	if paused:
 		_set_paused(false)
+	hall.stop()
 	intro_left = 0.0
 	boss.cinematic_pose = -1
 	domain_frozen = false
@@ -508,7 +515,7 @@ func _unhandled_input(event: InputEvent) -> void:
 			cycle_mode()
 	elif not session.is_playing() or paused:
 		hud.menu.handle(event)
-	elif event.is_action_pressed("pause_round") or event is InputEventJoypadButton and event.is_action_pressed("restart"):
+	elif event.is_action_pressed("pause_round") or not hall.on and event is InputEventJoypadButton and event.is_action_pressed("restart"):
 		_set_paused(true)
 
 ## Developer mode (F2 on the title or results, Ctrl+F9 anywhere; always off at launch): 1 next stage, 2 no damage taken, 3 the ending.
@@ -533,7 +540,7 @@ func _dev_key(event: InputEvent) -> bool:
 
 ## One huge blow, stopping at every stage: domain expansion, AI room, last question, kill.
 func dev_next() -> void:
-	if not session.is_playing() or prologue_left > 0.0 or intro_left > 0.0:
+	if not session.is_playing() or prologue_left > 0.0 or intro_left > 0.0 or hall.on:
 		return
 	dev_used = true
 	if boss.state == BossController.State.TRANSITION:
@@ -547,7 +554,7 @@ func dev_next() -> void:
 		dev_finish()
 
 func dev_finish() -> void:
-	if not session.is_playing() or prologue_left > 0.0 or intro_left > 0.0:
+	if not session.is_playing() or prologue_left > 0.0 or intro_left > 0.0 or hall.on:
 		return
 	dev_used = true
 	if boss.phase == 1:
@@ -741,7 +748,16 @@ func _physics_process(delta: float) -> void:
 		var skip := prologue_left < Story.PROLOGUE_TIME - SKIP_GUARD and (Input.is_action_just_pressed("attack") or Input.is_action_just_pressed("restart"))
 		prologue_left = 0.0 if skip else maxf(0.0, prologue_left - delta)
 		if prologue_left <= 0.0:
-			_play_cue(&"intro")
+			if hall_wanted:
+				intro_left = 0.0
+				hall.begin()
+			else:
+				_play_cue(&"intro")
+		return
+	if hall.on:
+		hall.step(delta)
+		_step_rings(delta)
+		_redraw()
 		return
 	if intro_left > 0.0:
 		var skip_click := Input.is_action_just_pressed("attack")
@@ -779,11 +795,26 @@ func _physics_process(delta: float) -> void:
 		freeze_ticks -= 1
 	elif boss.state != BossController.State.TRANSITION and (not boss.armored or storm_age > EXAM_GRACE):
 		session.step(delta)
+	_step_rings(delta)
+	_redraw()
+
+func _step_rings(delta: float) -> void:
 	for i in range(impact_rings.size()-1,-1,-1):
 		impact_rings[i].t += delta * 2.6
 		if impact_rings[i].t >= 1.0:
 			impact_rings.remove_at(i)
-	_redraw()
+
+## Through the lab door: everything starts fresh, with the teacher's entrance.
+func leave_hall() -> void:
+	hall.stop()
+	freeze_ticks = 0
+	player.reset_for_round(PLAYER_SPAWN)
+	player.set_controls_enabled(false)
+	intro_left = INTRO_DURATION
+	if music_on:
+		music_envelope = MUSIC_SILENT_DB
+		night_music.play(0.0)
+	_play_cue(&"intro")
 
 func ending_stamped() -> bool:
 	return ending_age >= (WIN_STAMP if session.state == GameSession.State.VICTORY else LOSS_STAMP)
@@ -1019,6 +1050,9 @@ func _on_player_attack_swing(action_id: int, origin: Vector2, direction: Vector2
 		return
 	var variant := posmod(action_id-1000,SWINGS.size())
 	_play_cue(SWINGS[variant])
+	if hall.on:
+		hall.swing(origin, direction, attack_range, half_angle_rad, variant)
+		return
 	var heavy := variant == 2
 	if heavy:
 		damage = roundi(damage * THIRD_DAMAGE)
@@ -1404,7 +1438,11 @@ func _update_music(delta: float) -> void:
 	var in_domain := boss.state == BossController.State.TRANSITION
 	var target_db := music_db
 	var frozen := session.state == GameSession.State.VICTORY and ending_age <= Finale.ASK
-	_muffle(frozen, delta)
+	if hall.on:
+		_leak()
+		target_db += HALL_DB
+	else:
+		_muffle(frozen, delta)
 	if frozen:
 		target_db += FROZEN_DB
 	elif not session.is_playing():
@@ -1449,6 +1487,12 @@ func _update_music(delta: float) -> void:
 		final_music.stop()
 		music_on = false
 
+## In the corridor the lab's music comes through the walls, clearer with every step.
+func _leak() -> void:
+	AudioServer.set_bus_effect_enabled(AudioServer.get_bus_index(&"Music"), 0, true)
+	var near := clampf(player.position.x / Hall.DOOR_AT.x, 0.0, 1.0)
+	muffle.cutoff_hz = 180.0 * pow(5.0, near) * (1.0 + 6.0 * clampf(hall.leave / 0.45, 0.0, 1.0))
+
 func _muffle(on: bool, delta: float) -> void:
 	var bus := AudioServer.get_bus_index(&"Music")
 	if on != AudioServer.is_bus_effect_enabled(bus, 0):
@@ -1483,7 +1527,9 @@ func _final_rush() -> void:
 		rush_at = -1.0
 
 func _draw_floor_hazards(canvas: CanvasItem) -> void:
-	if session.is_playing():
+	if hall.on:
+		hall.floor_layer(canvas)
+	elif session.is_playing():
 		rage.floor_layer(canvas)
 		if not adrenaline_known:
 			SignalFX.adrenaline_floor(canvas, player, boss)
@@ -1501,6 +1547,10 @@ func _draw_floor_hazards(canvas: CanvasItem) -> void:
 			SignalFX.room_permission(canvas,authority_left)
 
 func _draw_upper_hazards(canvas: CanvasItem) -> void:
+	if hall.on:
+		hall.upper_layer(canvas)
+		_draw_rings(canvas)
+		return
 	if not session.is_playing():
 		if session.state == GameSession.State.VICTORY and burst_left > 0:
 			Surge.strike(canvas, burst_from, boss.position, burst_progress(), burst_last)
@@ -1528,6 +1578,9 @@ func _draw_upper_hazards(canvas: CanvasItem) -> void:
 		canvas.draw_rect(Rect2(foot - Vector2(6,6), Vector2(12,12)), Color.WHITE)
 	if burst_left > 0:
 		Surge.strike(canvas, burst_from, boss.position, burst_progress(), burst_last)
+	_draw_rings(canvas)
+
+func _draw_rings(canvas: CanvasItem) -> void:
 	for ring in impact_rings:
 		var t: float = ring.t
 		var col := Color(ring.color, 1.0-t)
