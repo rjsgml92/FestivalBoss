@@ -94,7 +94,9 @@ func play() -> void:
 		var dodge := false
 		if boss.state==BossController.State.TRANSITION:
 			saw_transition = true
-		if defending:
+		if boss.exam != null:
+			goal = boss.exam.refuge(player.position, boss.position)
+		elif defending:
 			match id:
 				&"red_shift":
 					saw_rush = true

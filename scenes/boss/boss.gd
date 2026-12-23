@@ -56,6 +56,14 @@ const PHASE_TWO: Array[BossPatternData] = [CROSS, COMBO_SLASH, RUSH, DROP, SHADO
 ## The wild mode: blades only.
 const PHASE_TWO_MELEE: Array[BossPatternData] = [RUSH, COMBO_SLASH, SHADOW_STEP, AFTERIMAGE_REND]
 var melee_only := false
+signal last_stand_started
+## The student has held out.
+signal last_stand_broken
+var last_stand := -1
+var last_stand_due := false
+var exam: LastExam
+## What is left of the bar, in fractions.
+var exam_left := 0.0
 ## A golden blow already touching the student: a parry this late still turns it back.
 const LATE_PARRY := 0.09
 var golden_hit := {}
@@ -146,6 +154,21 @@ const AI_RUSH_REACH := 1.0
 ## The data strike falls again at once, on wherever the student went.
 const DROP_WAVES := 2
 const DROP_AGAIN := 0.62
+
+# The wild mode's last stand: near the end of the second bar the teacher throws everything at
+# once (last_exam.gd). The bar runs down by itself while the student holds out, a little faster
+# with every hit; empty, the teacher drops to one knee and the next cut is the last.
+const LAST_STAND_HP := 1200
+## last_stand: -1 before it, then
+const CALLED := 0
+const ASKING := 1
+const SPENT := 2
+const EXAM := preload("res://resources/patterns/last_exam.tres")
+const EXAM_SPOT := Vector2(960, 400)
+const EXAM_HIT := 0.2
+const LAST_STAND_CALL := 2.6
+## On one knee this long before a cut counts, so a held button does not skip the sight.
+const SPENT_GRACE := 0.7
 
 ## Before each new round of the four night lab attacks the teacher shows up elsewhere.
 const BLINK_SPOTS: Array[Vector2] = [Vector2(560, 344), Vector2(960, 344), Vector2(1360, 344)]
@@ -303,6 +326,8 @@ func reset_for_round(spawn_pos: Vector2) -> void:
 	velocity = Vector2.ZERO
 	hp = MAX_HP
 	phase = 1
+	last_stand = -1
+	last_stand_due = false
 	transition_from_fix = false
 	anim_time = 0.0
 	rig = TeacherRig.new()
@@ -338,7 +363,58 @@ func resume_ai_room() -> void:
 	_enter_state(State.IDLE, AI_RESUME_IDLE, "OVERRIDE", "곧 공격이 시작된다")
 	hp_changed.emit(hp, MAX_HP)
 
+## Straight to the last stand, for a retry after falling there.
+func resume_last_stand() -> void:
+	resume_ai_room()
+	hp = LAST_STAND_HP
+	last_stand_due = true
+	hp_changed.emit(hp, MAX_HP)
+
+## Seconds into the call of the last stand, or -1.
+func calling() -> float:
+	return LAST_STAND_CALL - state_timer if last_stand == CALLED and state == State.IDLE else -1.0
+
+func _call_last_stand() -> void:
+	last_stand_due = false
+	last_stand = CALLED
+	_clear_hazards()
+	current_pattern = null
+	# Center stage, in front of the board.
+	if global_position.distance_to(EXAM_SPOT) > 40.0:
+		var from := global_position
+		global_position = EXAM_SPOT
+		blinked.emit(from)
+	_enter_state(State.IDLE, LAST_STAND_CALL, EXAM.display_name, EXAM.counterplay_hint)
+	last_stand_started.emit()
+
+func _start_exam() -> void:
+	last_stand = ASKING
+	current_pattern = EXAM
+	look_scale = 1.0
+	exam_left = LAST_STAND_HP
+	# The song's climax began on the bolt of the call; the first strike lands a bar after it.
+	exam = LastExam.new((LAST_STAND_CALL - Storm.SLAM) / LastExam.BEAT - 4.0, ai_ease)
+	_enter_state(State.ACTIVE, 9999.0, EXAM.display_name, EXAM.counterplay_hint)
+
+func _step_exam(delta: float) -> void:
+	exam.step(delta, self)
+	if exam == null or not active_enabled:
+		return
+	if exam.beat > 0.0:
+		exam_left -= LAST_STAND_HP * delta / (LastExam.LENGTH_BEATS * LastExam.BEAT)
+	hp = clampi(ceili(exam_left), 1, hp)
+	hp_changed.emit(hp, MAX_HP)
+	if exam_left <= 1.0:
+		# Held out: every attack stops at once.
+		last_stand = SPENT
+		_clear_hazards()
+		current_pattern = null
+		fixed_stun = true
+		_enter_state(State.STUNNED, 9999.0, EXAM.display_name, "")
+		last_stand_broken.emit()
+
 func _clear_hazards() -> void:
+	exam = null
 	rush = null
 	melee = null
 	golden_hit = {}
@@ -434,6 +510,9 @@ func _physics_process(delta: float) -> void:
 		else:
 			close_range_time = maxf(0.0, close_range_time - delta * 1.4)
 
+	if last_stand_due:
+		_call_last_stand()
+		return
 	state_timer -= delta
 
 	match state:
@@ -479,6 +558,9 @@ func _blink() -> void:
 func _begin_next_pattern() -> void:
 	_clear_hazards()
 	if patterns.is_empty():
+		return
+	if last_stand == CALLED:
+		_start_exam()
 		return
 
 	# Proximity-weighted reactive anti-melee check (within 3 tiles)
@@ -953,6 +1035,8 @@ func _update_active_pattern(delta: float) -> void:
 				cut_started.emit()
 			if rush.touches(target_player.global_position, previous):
 				_golden(current_action_id)
+		&"last_exam":
+			_step_exam(delta)
 		&"combo_slash", &"shadow_step", &"afterimage_rend":
 			if state_timer <= 0.000001 or melee == null:
 				melee = null
@@ -1101,7 +1185,7 @@ func flinch(ticks: int) -> void:
 
 ## What a listed damage value takes off in the current booth mode.
 func dealt(amount: int) -> int:
-	return roundi(amount * damage_scale)
+	return roundi(amount * damage_scale * (EXAM_HIT if exam != null else 1.0))
 
 func reflect_damage() -> int:
 	return REFLECT_DAMAGE if phase == 2 else REFLECT_DAMAGE_NIGHT
@@ -1265,7 +1349,7 @@ func is_vanished() -> bool:
 	return melee.visual_alpha <= 0.05
 
 func is_trajectory_active() -> bool:
-	return current_pattern != null and state in [State.TELEGRAPH, State.ACTIVE] and not is_vanished()
+	return current_pattern != null and exam == null and state in [State.TELEGRAPH, State.ACTIVE] and not is_vanished()
 
 func receive_heavy_skill_hit(action_id: int, impact_pos: Vector2, skill_radius: float, damage: int) -> Dictionary:
 	if state in [State.DEFEATED, State.TRANSITION] or is_vanished():
@@ -1303,13 +1387,25 @@ func check_player_melee_hit(action_id: int, origin: Vector2, direction: Vector2,
 func apply_damage(amount: int, action_id: int, key_hit: bool = false) -> bool:
 	if not active_enabled or state in [State.DEFEATED, State.TRANSITION] or is_vanished() or amount <= 0:
 		return false
+	if last_stand == SPENT and state == State.STUNNED and state_duration - state_timer < SPENT_GRACE and amount < PHASE_THRESHOLD:
+		return false
 	if action_id >= 0 and hit_action_ids.has(action_id):
 		return false
 	if action_id >= 0:
 		hit_action_ids[action_id] = true
 	# A collected key keeps its full value when crossing the phase boundary.
 	var floor_hp := PHASE_THRESHOLD if phase == 1 and not key_hit else 0
+	# A blow as large as the whole bar (tests, tools) skips the last stand.
+	if melee_only and phase == 2 and amount < PHASE_THRESHOLD:
+		if last_stand < 0 and hp - dealt(amount) <= LAST_STAND_HP:
+			last_stand_due = true
+		if last_stand_due or last_stand == CALLED:
+			floor_hp = mini(hp, LAST_STAND_HP)
+		elif last_stand == ASKING:
+			floor_hp = 1
 	amount = dealt(amount)
+	if exam != null:
+		exam_left -= amount
 	hp = clampi(hp - amount, floor_hp, MAX_HP)
 	hurt_flash_timer = 0.14
 	hp_changed.emit(hp, MAX_HP)
@@ -1493,6 +1589,9 @@ func _draw() -> void:
 		draw_texture_rect_region(SHEET, Rect2(-96,-180,192,192), Rect2(frame*64,0,64,64), tint)
 	elif forming < 1.0:
 		_draw_forming(frame)
+	elif state == State.STUNNED and last_stand == SPENT:
+		# On one knee, breathing hard.
+		rig.kneel(self, 9 if fmod(anim_time, 0.9) < 0.45 else 8, false)
 	elif cinematic_pose >= 0 or frame == 4:
 		draw_texture_rect_region(SHEET, Rect2(-96+rattle,-180,192,192), Rect2(frame*64,0,64,64), tint)
 	elif melee != null and melee.kind == &"afterimage_rend" and state == State.ACTIVE and melee.stage == 1:
@@ -1504,7 +1603,7 @@ func _draw() -> void:
 	else:
 		rig.draw(self, tint, rattle)
 	draw_set_transform(Vector2.ZERO)
-	if state == State.STUNNED:
+	if state == State.STUNNED and last_stand != SPENT:
 		draw_rect(Rect2(-75,-191,150,16), Color("120f29"))
 		draw_rect(Rect2(-72,-188,144.0 * (1.0-get_state_progress()),10), Color("ffdb69"))
 		for i in 0 if fixed_stun else 3: # a FIX brings its own light, no stars

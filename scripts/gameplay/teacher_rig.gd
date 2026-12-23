@@ -20,6 +20,8 @@ const PUPILS: Array[Vector2] = [Vector2(25, 24.5), Vector2(37, 24.5)]
 ## Where the hand is in each arm cel; the right hand mirrors it.
 const HAND: Array[Vector2] = [Vector2(15, 43), Vector2(8, 43), Vector2(8, 33), Vector2(7, 18)]
 
+## The gesture for each strike of the last stand.
+const EXAM_ACTS := {&"bolt": &"data_drop", &"lanes": &"matrix_cross", &"beam": &"glasses_beam", &"chain": &"code_transmission"}
 var clock := 0.0
 ## 0 down, 1 half, 2 out, 3 up; fractions wait between two cels.
 var left := 0.0
@@ -80,6 +82,14 @@ func step(delta: float, boss: BossController) -> void:
 		tone = RED
 		var id := boss.current_pattern.pattern_id
 		var aim := boss.code_aim_dir
+		if boss.exam != null:
+			var now := boss.exam.acting()
+			id = &"" if now.is_empty() else EXAM_ACTS[now.kind]
+			live = not now.is_empty() and now.struck
+			t = 0.0 if now.is_empty() else boss.exam.ready(now)
+			age = 0.0
+			if id == &"code_transmission":
+				aim = now.ways[0]
 		match id:
 			&"glasses_beam":
 				# The arm of the original drawing, and the eyes heating up until they fire.
@@ -137,7 +147,7 @@ func step(delta: float, boss: BossController) -> void:
 				al = 1.0
 			&"code_transmission":
 				r = 2 if not live or age < 0.35 else 0
-				tone = GOLD
+				tone = GOLD if boss.exam == null else RED
 				magic = 1.0 if r == 2 else 0.0
 				seal_spot = spot(hand(2, 1.0)) + aim * 12.0
 			&"mic_shockwave":
@@ -150,8 +160,19 @@ func step(delta: float, boss: BossController) -> void:
 			&"red_compile":
 				# Coding, exactly as drawn, until the last salvo has left.
 				typing = not live or age < boss.compile_delay() * (boss.compile_waves() - 1) + 0.1
+	elif boss.calling() >= 0.0:
+		# The last stand: both hands to the sky, then everything thrown open with the bolt.
+		tone = RED
+		var struck := boss.calling() >= Storm.SLAM
+		l = 2 if struck else 3
+		r = l
+		al = 1.0 if struck else 0.0
+		ar = al
+		magic = 0.0 if struck else 1.0
+		seal_spot = spot(hand(3, 1.0))
+		eyes = 3
 	# The weight drops one pixel for a moment as the attack goes off.
-	var fired := live and not was_live and boss.current_pattern.pattern_id != &"error_zone"
+	var fired := live and not was_live and boss.current_pattern.pattern_id not in [&"error_zone", &"last_exam"]
 	was_live = live
 	# Each cut of the combo and the ambush has its own weight.
 	var passed := 0

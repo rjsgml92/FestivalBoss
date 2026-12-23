@@ -89,5 +89,6 @@ Use case: stylized-concept, character revision. Redraw the character portrait in
 `ending_theme.wav`, `last_breath.wav`, `final_slash.wav`: `tools/make_final_audio.py`로 보스곡과 같은 합성기를 써서 직접 만들었습니다. 엔딩 곡의 마지막 화음은 합격 도장에 맞춰져 있습니다.
 
 `finisher_cut.wav`, `domain_shatter.wav`: `tools/make_ending_audio.py`로 직접 합성한 원본입니다(고정 시드, 외부 샘플 없음).
+`thunder.wav`, `exam_bolt.wav`, `exam_chain.wav`, `storm_rise.wav`: 폭주 모드 마지막 장면의 번개, 오류 사슬, 고조음입니다. `tools/make_storm_audio.py`로 직접 합성했습니다(고정 시드, 외부 샘플 없음).
 
 **정보실 가는 길.** `assets/models/hallway.glb`와 `assets/sprites/hall/*.png`는 `python tools/make_hallway.py`(Blender 5.2, Pillow 필요)가 만듭니다. 손으로 고치려면 `assets/models/source/hallway.blend`를 Blender로 열어 같은 이름의 glb로 내보내세요(이미지 제외). 스크립트를 다시 돌리면 손으로 고친 내용은 덮어씁니다. 학교 복도를 걸으며 찍은 영상을 보고 배치만 참고한 오리지널이고, 영상과 실제 포스터, 사람은 들어 있지 않습니다.

@@ -16,7 +16,9 @@
 | 6 | 마지막 일격 | | 시간이 멈추면 공격 한 번 | `scripts/gameplay/finale.gd` |
 | 7 | 결과 | | 등급, 오늘 순위. 2페이즈에서 졌으면 2페이즈부터 다시 | `interface.gd` |
 
-선생님 대사는 입장, 영역 전개, 승리 세 곳에만 있습니다(`scenes/arena/cinematic.gd`의 `ENTRANCE`, `DOMAIN_LINE`과 `scripts/gameplay/finale.gd`의 `LINES`). 배경 이야기는 없습니다. 전체 흐름은 `arena.gd`가 이끕니다. 복도 문 뒤의 정보실은 싸우는 방(`scenes/stage25d/classroom.gd`) 그 자체이고, 문의 위치만 `tools/make_hallway.py`와 맞춥니다.
+폭주 모드(F2)는 2페이즈가 근접 공격으로 바뀌고, 보스 옆에서 아드레날린이 차오릅니다. 체력이 거의 바닥나면 마지막 장면(`scripts/gameplay/last_exam.gd`, `storm.gd`)이 나옵니다. 한 바퀴(12초)를 버티면 선생님이 무릎을 꿇고 한 대로 끝나며, 여기서 지면 이 장면부터 다시 합니다.
+
+선생님 대사는 입장, 영역 전개, 승리 세 곳과 폭주 모드의 마지막 장면에만 있습니다(`scenes/arena/cinematic.gd`의 `ENTRANCE`, `DOMAIN_LINE`과 `scripts/gameplay/finale.gd`의 `LINES`). 배경 이야기는 없습니다. 전체 흐름은 `arena.gd`가 이끕니다. 복도 문 뒤의 정보실은 싸우는 방(`scenes/stage25d/classroom.gd`) 그 자체이고, 문의 위치만 `tools/make_hallway.py`와 맞춥니다.
 
 ## 조작
 

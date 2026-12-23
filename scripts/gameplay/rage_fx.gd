@@ -1,7 +1,7 @@
 class_name RageFX
 extends RefCounted
-## "폭주" mode only: lightning, blade waves, ghosts, pillars and the hit counter, layered over
-## the normal effects. Presentation only. Two rules keep the fight readable: nothing here is
+## "폭주" mode only: lightning, ghosts and pillars for parries, dashes and the teacher's attacks, layered over
+## the normal effects. Plain swings stay plain. Presentation only. Two rules keep the fight readable: nothing here is
 ## drawn as a filled red floor area (that always means a real attack), and big shapes fade
 ## in one direction instead of blinking.
 const INK := Color("120a24")
@@ -12,25 +12,17 @@ const WHITE := Color("fffaf0")
 const CYAN := Color("4ff4ff")
 const BLUE := Color("3a6bff")
 const VIOLET := Color("b45cff")
-const BLADE := [[Color("1236a8"), Color("2fa8ff"), CYAN], [Color("4a14a0"), VIOLET, Color("ff9cf5")], [Color("a03a08"), Color("ffae2e"), GOLD]]
-const RANKS := [[0, "", CYAN], [8, "가속", CYAN], [18, "폭주", VIOLET], [32, "초월", GOLD]]
-const COMBO_TIME := 3.0
+const BURNING := [Color("a03a08"), Color("ffae2e"), GOLD]
 const SHEET := preload("res://assets/sprites/duelist.png")
-const FONT := preload("res://assets/fonts/Galmuri11-Bold.ttf")
 
 var game: Node
 var bolts: Array[Dictionary] = []
-var waves: Array[Dictionary] = []
 var rings: Array[Dictionary] = []
 var pillars: Array[Dictionary] = []
 var cracks: Array[Dictionary] = []
 var ghosts: Array[Dictionary] = []
 var bits: Array[Dictionary] = []
 var time := 0.0
-var combo := 0
-var best_combo := 0
-var combo_left := 0.0
-var combo_pop := 0.0
 var ghost_clock := 0.0
 var beam_clock := 0.0
 var arc_clock := 0.0
@@ -51,12 +43,8 @@ func on() -> bool:
 	return game.wild()
 
 func reset() -> void:
-	for list: Array in [bolts, waves, rings, pillars, cracks, ghosts, bits]:
+	for list: Array in [bolts, rings, pillars, cracks, ghosts, bits]:
 		list.clear()
-	combo = 0
-	best_combo = 0
-	combo_left = 0.0
-	combo_pop = 0.0
 
 static func _hash(i: int, salt: int = 0) -> float:
 	return fposmod(sin(i * 12.9898 + salt * 78.233) * 43758.5453, 1.0)
@@ -84,52 +72,13 @@ func spray(at: Vector2, tone: Color, count: int, speed: float, way: Vector2 = Ve
 		var dir := Vector2.from_angle(randf() * TAU) if way == Vector2.ZERO else way.rotated(randf_range(-0.8, 0.8))
 		_add(bits, {"at": at, "go": dir * speed * randf_range(0.35, 1.0) + Vector2(0, -160), "tone": tone, "life": randf_range(0.35, 0.8), "size": randf_range(6.0, 18.0)}, 150)
 
-func rank() -> int:
-	var r := 0
-	for i in RANKS.size():
-		if combo >= int(RANKS[i][0]):
-			r = i
-	return r
-
-func _break_combo() -> void:
-	combo = 0
-	combo_left = 0.0
-
 func _on_hurt(_amount: int, _id: int) -> void:
 	if on():
-		_break_combo()
 		crack(game.player.position, 150.0, 7)
 
 func _on_blink(from: Vector2) -> void:
 	if on():
 		bolt(from + Vector2(0, -80), game.boss.get_body_center(), RED, 0.4, 16.0)
-
-## Every swing throws a blade of light; every hit answers with lightning, more with each rank.
-func swing(origin: Vector2, dir: Vector2, variant: int, landed: bool) -> void:
-	var tones: Array = BLADE[variant]
-	var heavy := variant == 2
-	for i in (3 if heavy else 1):
-		_add(waves, {"at": origin, "dir": dir.rotated((i - 1) * 0.42 if heavy else 0.0), "tones": tones, "life": 0.42 if heavy else 0.30, "size": 150.0 if heavy else 112.0, "side": -1.0 if variant == 1 else 1.0}, 9)
-	if not landed:
-		return
-	var before := rank()
-	combo += 1
-	best_combo = maxi(best_combo, combo)
-	combo_left = COMBO_TIME
-	combo_pop = 1.0
-	var body: Vector2 = game.boss.get_body_center()
-	var hit := body.move_toward(origin, 40.0)
-	var r := rank()
-	if r > before:
-		ring(game.player.position, 420.0, RANKS[r][2], 0.6, 30.0)
-		for i in 6:
-			pillar(game.player.position + Vector2.from_angle(i * TAU / 6.0) * Vector2(150, 90), 330.0, RANKS[r][2], 0.7, 26.0)
-	# Cracks, thorn rings and most of the lightning are kept for parries, slams and FIX.
-	for i in (3 if heavy else 1) + mini(r, 1):
-		bolt(hit, hit + dir.rotated(randf_range(-1.1, 1.1)) * randf_range(150.0, 330.0 if heavy else 230.0), tones[2 if i % 2 else 1], randf_range(0.18, 0.32), 14.0 if heavy else 9.0)
-	spray(hit, tones[2], 16 if heavy else 7, 720.0 if heavy else 480.0, dir)
-	if heavy:
-		pillar(game.boss.position, 520.0, GOLD, 0.4, 52.0)
 
 func _on_dash() -> void:
 	if not on():
@@ -233,7 +182,7 @@ func step(delta: float) -> void:
 	if not on():
 		return
 	time += delta
-	for list: Array in [bolts, waves, rings, pillars, cracks, ghosts, bits]:
+	for list: Array in [bolts, rings, pillars, cracks, ghosts, bits]:
 		for i in range(list.size() - 1, -1, -1):
 			list[i].age += delta
 			if list[i].age >= list[i].life:
@@ -241,17 +190,12 @@ func step(delta: float) -> void:
 	for bit in bits:
 		bit.at += bit.go * delta
 		bit.go += Vector2(0, 1500.0 * delta)
-	combo_pop = move_toward(combo_pop, 0.0, delta * 5.0)
-	if combo > 0:
-		combo_left -= delta
-		if combo_left <= 0.0:
-			_break_combo()
 	var player: PlayerController = game.player
 	var boss: BossController = game.boss
-	# Colored cels left behind: always in a dash, and while running once the student speeds up.
+	# Colored cels left behind: always in a dash, and while running on adrenaline.
 	ghost_clock -= delta
 	var dashing := player.state == PlayerController.State.DASH
-	if ghost_clock <= 0.0 and (dashing or (rank() > 0 and player.velocity.length() > 200.0)) and player.sheet_cel.size.x > 0.0:
+	if ghost_clock <= 0.0 and (dashing or (player.is_adrenaline_active() and player.velocity.length() > 200.0)) and player.sheet_cel.size.x > 0.0:
 		ghost_clock = 0.022 if dashing else 0.07
 		_add(ghosts, {"at": player.position, "cel": player.sheet_cel, "flip": player.sheet_flip, "tone": [CYAN, BLUE, VIOLET][randi() % 3], "life": 0.36}, 16)
 	# Lightning crawls along the beam and out of its far end.
@@ -357,23 +301,6 @@ static func _draw_pillar(c: CanvasItem, item: Dictionary) -> void:
 				foot + Vector2(x0 - t0, -top * v0), foot + Vector2(x0 + t0, -top * v0),
 				foot + Vector2(x1 + t1, -top * v1), foot + Vector2(x1 - t1, -top * v1)]), Color(layer[1], float(layer[2]) * fade))
 
-static func _draw_wave(c: CanvasItem, item: Dictionary) -> void:
-	var u: float = item.age / item.life
-	var go := 1.0 - pow(1.0 - u, 2.0)
-	var dir: Vector2 = item.dir
-	var from: Vector2 = item.at
-	var r: float = float(item.size) * (0.75 + 0.55 * go)
-	var fade := 1.0 - smoothstep(0.45, 1.0, u)
-	var slim := 1.0 - 0.5 * u
-	var a := dir.angle()
-	var center := from + dir * (50.0 + 330.0 * go - r * 0.7)
-	var span: float = 1.05 * float(item.side)
-	BladeFX.ribbon(c, center, a - span, a + span, r + 10.0, 74.0 * slim, Color(INK, 0.6 * fade))
-	BladeFX.ribbon(c, center, a - span, a + span, r + 4.0, 60.0 * slim, Color(item.tones[0], fade))
-	BladeFX.ribbon(c, center, a - span * 0.95, a + span, r + 2.0, 42.0 * slim, Color(item.tones[1], fade))
-	BladeFX.ribbon(c, center, a - span * 0.9, a + span, r, 24.0 * slim, Color(item.tones[2], fade))
-	BladeFX.ribbon(c, center, a - span * 0.8, a + span * 0.95, r, 9.0, Color(WHITE, fade))
-
 func floor_layer(c: CanvasItem) -> void:
 	if not on() or not session_on():
 		return
@@ -394,10 +321,6 @@ func floor_layer(c: CanvasItem) -> void:
 		for i in 12:
 			var way := Vector2.from_angle(i * TAU / 12.0 - time * 0.5)
 			c.draw_line(p + way * 134.0, p + way * 146.0, Color(HOT, hot + 0.2), 8)
-	var r := rank()
-	if r > 0:
-		var q: Vector2 = game.player.position
-		c.draw_arc(q, 66 + 5 * r, time * 3.0, time * 3.0 + 4.6, 28, Color(RANKS[r][2], 0.7), 5)
 	for item in cracks:
 		_draw_crack(c, item)
 
@@ -408,9 +331,8 @@ func upper_layer(c: CanvasItem) -> void:
 		var night: bool = game.boss.phase == 1
 		if not game.boss.is_vanished():
 			_aura(c, game.boss.position, 96.0, 250.0, [Color("4d0a2c"), RED, HOT] if night else [Color("2a0d5e"), VIOLET, Color("ff7ad9")], 0.5)
-		var r := rank()
-		if r > 0 and game.player.state != PlayerController.State.DOWN:
-			_aura(c, game.player.position, 44.0, 110.0 + 45.0 * r, BLADE[r - 1], 0.42)
+		if game.player.is_adrenaline_active() and game.player.state != PlayerController.State.DOWN:
+			_aura(c, game.player.position, 44.0, 200.0, BURNING, 0.42)
 	for item in ghosts:
 		var u: float = item.age / item.life
 		c.draw_set_transform(item.at, 0.0, Vector2(item.flip, 1))
@@ -420,8 +342,6 @@ func upper_layer(c: CanvasItem) -> void:
 		_draw_pillar(c, item)
 	for item in rings:
 		_draw_ring(c, item)
-	for item in waves:
-		_draw_wave(c, item)
 	for item in bolts:
 		_draw_bolt(c, item)
 	for item in bits:
@@ -443,7 +363,7 @@ func _aura(c: CanvasItem, foot: Vector2, half: float, tall: float, tones: Array,
 		BladeFX.shard(c, at, way, 34.0 * size, 9.0 * size, Color(tones[1], strength * 1.5))
 		BladeFX.shard(c, at + Vector2(0, 6), way, 17.0 * size, 4.0 * size, Color(tones[2], strength * 1.8))
 
-## Under the HUD bars: burning picture edges and the hit counter.
+## Under the HUD bars: burning picture edges.
 func screen(c: CanvasItem) -> void:
 	if not on() or not session_on():
 		return
@@ -457,21 +377,5 @@ func screen(c: CanvasItem) -> void:
 		BladeFX.shard(c, at, way, 120.0 * size, 34.0 * size, Color(tones[0], 0.6))
 		BladeFX.shard(c, at + Vector2(0, 10), way, 84.0 * size, 20.0 * size, Color(tones[1], 0.75))
 		BladeFX.shard(c, at + Vector2(0, 20), way, 44.0 * size, 9.0 * size, Color(tones[2], 0.9))
-	var r := rank()
-	if combo >= 2:
-		var tone: Color = RANKS[r][2]
-		var pop := 1.0 + 0.35 * combo_pop
-		c.draw_set_transform(Vector2(1700, 330), -0.08, Vector2(pop, pop))
-		_word(c, str(combo), Vector2.ZERO, 132, tone)
-		_word(c, "HIT", Vector2(0, 58), 50, WHITE)
-		c.draw_rect(Rect2(-110, 78, 220, 10), INK)
-		c.draw_rect(Rect2(-110, 78, 220 * clampf(combo_left / COMBO_TIME, 0.0, 1.0), 10), tone)
-		if r > 0:
-			_word(c, RANKS[r][1], Vector2(0, 142), 52, tone)
-		c.draw_set_transform(Vector2.ZERO)
 
-static func _word(c: CanvasItem, words: String, at: Vector2, size: int, tone: Color) -> void:
-	var p := at - Vector2(FONT.get_string_size(words, HORIZONTAL_ALIGNMENT_LEFT, -1, size).x * 0.5, 0)
-	c.draw_string_outline(FONT, p, words, HORIZONTAL_ALIGNMENT_LEFT, -1, size, 18, Color(INK, tone.a))
-	c.draw_string(FONT, p + Vector2(5, 5), words, HORIZONTAL_ALIGNMENT_LEFT, -1, size, Color(RED, tone.a * 0.8))
-	c.draw_string(FONT, p, words, HORIZONTAL_ALIGNMENT_LEFT, -1, size, tone)
+

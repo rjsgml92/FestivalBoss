@@ -377,7 +377,7 @@ func wild() -> void:
 	player.position = boss.position + Vector2(0, 150)
 	for i in 9:
 		player.trigger_test_attack(Vector2.UP)
-	check(game.rage.combo == 9 and game.rage.rank() == 1 and not game.rage.bolts.is_empty(), "hits count up and light the first rank")
+	check(game.rage.bolts.is_empty() and game.rage.pillars.is_empty() and game.rage.bits.is_empty(), "plain swings stay plain")
 	boss.apply_damage(9999, 61)
 	while boss.state == BossController.State.TRANSITION:
 		step(1)
@@ -393,14 +393,67 @@ func wild() -> void:
 	player.rise_grace = 0.0
 	player.state = PlayerController.State.MOVE
 	player.hp = 100
-	game.rage.combo = 5
 	game._on_boss_damage_player_requested(10, 7001, &"matrix_cross")
-	check(player.hp == 90 and game.rage.combo == 0, "a hit breaks the count")
+	check(player.hp == 90, "full damage")
+	last_stand()
 	game.set_mode(game.FESTIVAL)
 	game.reset_round()
 	player.position = boss.position + Vector2(0, 150)
 	player.trigger_test_attack(Vector2.UP)
-	check(game.rage.combo == 0 and game.rage.bolts.is_empty() and boss.rest_ease == 1.0 and boss.night_ease == 1.0, "other modes keep none of it")
+	check(game.rage.bolts.is_empty() and boss.rest_ease == 1.0 and boss.night_ease == 1.0, "other modes keep none of it")
+
+## The wild mode's last stand: called near the end of the bar, over by itself, then one cut.
+func last_stand() -> void:
+	game.reset_round()
+	boss.resume_ai_room()
+	player.hp = 30
+	step(5)
+	boss.apply_damage(6000, 62)
+	check(boss.hp == boss.LAST_STAND_HP, "the bar stops for the last stand")
+	step(2)
+	check(boss.last_stand == boss.CALLED and game.in_call() and player.hp == 30 + game.LAST_STAND_HEAL, "called, with a breath")
+	var clock: float = game.session.remaining_time
+	while boss.last_stand == boss.CALLED: step(1)
+	check(is_equal_approx(clock, game.session.remaining_time), "the clock stands still")
+	check(boss.exam != null and player.controls_enabled, "the storm breaks and the student can move")
+	# Standing still is hit; whoever is hit too often falls and may try this part again.
+	var was := player.hp
+	while boss.exam != null and boss.exam.beat < 1.5: step(1)
+	check(player.hp < was, "it hits")
+	player.hp = 1
+	while game.session.is_playing(): step(1)
+	check(game.can_resume(), "retry")
+	game.start_requested = true
+	step(3)
+	check(boss.last_stand == boss.CALLED and boss.hp == boss.LAST_STAND_HP, "the retry starts at the last stand")
+	while boss.last_stand == boss.CALLED: step(1)
+	var pilot := Autopilot.new(game)
+	var ticks := 0
+	while boss.exam != null and game.session.is_playing() and ticks < 1200:
+		Input.action_release(&"attack")
+		pilot.steer()
+		Input.action_release(&"attack")
+		step(1)
+		ticks += 1
+	pilot.release()
+	check(ticks > 400 and ticks < 900, "it ends by itself: %d ticks" % ticks)
+	check(player.hp >= 60, "and can be dodged: %d" % player.hp)
+	check(boss.last_stand == boss.SPENT and boss.state == BossController.State.STUNNED and boss.hp == 1, "worn out, waiting for the last cut")
+	# No frames pass in a test, so the last press would count again every tick.
+	player.set_controls_enabled(false)
+	step(120)
+	check(boss.state == BossController.State.STUNNED, "it waits")
+	boss.apply_damage(48, 63)
+	check(game.session.state == GameSession.State.VICTORY, "one cut ends it")
+	# Festival rules never come here.
+	game.set_mode(game.FESTIVAL)
+	game.reset_round()
+	boss.resume_ai_room()
+	step(2)
+	boss.apply_damage(4000, 64)
+	step(2)
+	boss.apply_damage(900, 65)
+	check(boss.last_stand == -1 and not boss.last_stand_due, "not in the festival")
 
 ## Every parryable attack, both rooms: pressed when the ring turns white, a little early, or not at all.
 func heavy_parry() -> void:

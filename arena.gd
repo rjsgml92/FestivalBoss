@@ -83,6 +83,12 @@ const CUES := {
 	&"last_breath": preload("res://assets/audio/last_breath.wav"),
 	&"final_slash": preload("res://assets/audio/final_slash.wav"),
 	&"shockwave": preload("res://assets/audio/shockwave.wav"),
+	&"thunder": preload("res://assets/audio/thunder.wav"),
+	&"boss_exam_bolt": preload("res://assets/audio/exam_bolt.wav"),
+	&"boss_exam_chain": preload("res://assets/audio/exam_chain.wav"),
+	&"boss_exam_lanes": preload("res://assets/audio/boss_cross_ignite.wav"),
+	&"boss_exam_beam": preload("res://assets/audio/boss_lens_launch.wav"),
+	&"storm_rise": preload("res://assets/audio/storm_rise.wav"),
 	&"power_down": preload("res://assets/audio/power_down.wav"),
 	&"finisher_cut": preload("res://assets/audio/finisher_cut.wav"),
 	&"domain_shatter": preload("res://assets/audio/domain_shatter.wav"),
@@ -98,6 +104,7 @@ const OVERRIDE_HEAD := 3.44
 const OVERRIDE_BAR := 1.6
 const OVERRIDE_BUILD := 48.24
 const OVERRIDE_RUSH := 54.64
+const OVERRIDE_END := 80.24
 const TAPE_STOP := 0.45
 const MUSIC_DUCK_DB := -7.0
 ## Decorative student layers step back while a danger, parry or hit cue speaks.
@@ -107,6 +114,8 @@ const PRIORITY_CUES := [&"parry",&"student_hit_heavy",&"warning",&"lock_on",&"fi
 var fx_duck_remaining := 0.0
 const MUSIC_SILENT_DB := -80.0
 const PARRY_HEAL := 12
+## A breath before the wild mode's last stand.
+const LAST_STAND_HEAL := 60
 ## Hitstop in physics ticks, for the student, the teacher, the attacks and the clock alike.
 const FREEZE_THIRD := 6
 ## Every third swing is the heavy one: more damage, a longer stop, its own light and shake.
@@ -114,6 +123,7 @@ const THIRD_DAMAGE := 1.6
 const FREEZE_HURT := 4
 const FREEZE_PARRY := 8
 const FREEZE_FIX := 12
+const FREEZE_BREAK := 24
 const FREEZE_ADRENALINE := 10
 ## How long "아드레날린!" stays large on screen.
 const ADRENALINE_SHOUT := 1.3
@@ -228,6 +238,8 @@ const DEMO_NIGHT := 22.0
 const DEMO_AI := 26.0
 var demo: Autopilot = null
 var rage: RageFX
+## Seconds since the last stand was called, or -1.
+var storm_age := -1.0
 var muffle: AudioEffectLowPassFilter
 var demo_time := 0.0
 var idle_time := 0.0
@@ -291,6 +303,8 @@ func _ready() -> void:
 	boss.set_target_player(player)
 	player.obstacle = boss
 	rage = RageFX.new(self)
+	boss.last_stand_started.connect(_on_last_stand)
+	boss.last_stand_broken.connect(_on_last_stand_broken)
 	player.dash_started.connect(func(): _play_cue(&"dash_step"))
 	player.dash_ready.connect(_on_dash_ready)
 	player.damaged.connect(_on_player_damaged)
@@ -355,6 +369,7 @@ func reset_round(ready_only: bool = false) -> void:
 	finish_pressed = false
 	dodges = 0
 	rage.reset()
+	storm_age = -1.0
 	continues = 0
 	dev_used = dev_safe
 	dodge_action = -1
@@ -529,6 +544,9 @@ func dev_next() -> void:
 		boss.state_timer = minf(boss.state_timer, 0.05)
 	elif boss.phase == 1:
 		boss.apply_damage(boss.MAX_HP, -1)
+	elif wild() and boss.last_stand < 0:
+		boss.last_stand_due = true
+		boss.hp = boss.LAST_STAND_HP
 	else:
 		dev_finish()
 
@@ -614,6 +632,9 @@ func _cue_level(cue: StringName) -> float:
 	if cue in [&"down_slide", &"down_thud", &"down_rise"]: return -4.0
 	if cue == &"down_dazed": return -2.0
 	if cue == &"heal": return -5.0
+	if cue == &"storm_rise": return -13.0
+	if cue == &"thunder": return -6.0
+	if cue in [&"boss_exam_bolt", &"boss_exam_chain", &"boss_exam_lanes", &"boss_exam_beam"]: return -8.0
 	if cue == &"shockwave": return -13.0
 	if cue in SWINGS: return -9.5
 	if cue == &"strike_3": return -10.0
@@ -706,10 +727,14 @@ func _physics_process(delta: float) -> void:
 			var consumed_click := start_by_click
 			var from_title := session.state == GameSession.State.READY
 			var tries := continues + 1 if can_resume() else 0
+			var asked := boss.last_stand >= 0
 			reset_round()
 			if tries > 0:
 				continues = tries
-				boss.resume_ai_room()
+				if asked:
+					boss.resume_last_stand()
+				else:
+					boss.resume_ai_room()
 				session.remaining_time = maxf(room_time, RESUME_TIME)
 			if from_title:
 				player.set_controls_enabled(false)
@@ -747,6 +772,7 @@ func _physics_process(delta: float) -> void:
 	_update_attack_feedback(delta)
 	adrenaline_shout = maxf(0.0, adrenaline_shout - delta)
 	_update_dodge(delta)
+	_update_storm(delta)
 	if boss.state == BossController.State.TRANSITION:
 		_update_domain()
 	elif domain_frozen:
@@ -760,13 +786,77 @@ func _physics_process(delta: float) -> void:
 	if boss.phase == 2:
 		reveal = smoothstep(DOMAIN_PULSE,5.26,boss.domain_beat()) if boss.state == BossController.State.TRANSITION else 1.0
 	night_material.set_shader_parameter("ai_level", reveal)
-	# The three minutes are for fighting: the clock waits through freezes and the cutscene.
+	# The three minutes are for fighting: the clock waits through freezes, the cutscene and the last stand.
 	if freeze_ticks > 0:
 		freeze_ticks -= 1
-	elif boss.state != BossController.State.TRANSITION:
+	elif boss.state != BossController.State.TRANSITION and storm_age < 0.0:
 		session.step(delta)
 	_step_rings(delta)
 	_redraw()
+
+func _on_last_stand() -> void:
+	storm_age = 0.0
+	rush_phase = 2
+	impact_rings.clear()
+	# A breath before the long stretch.
+	player.restore(LAST_STAND_HEAL)
+	player.set_controls_enabled(false)
+	_play_cue(&"storm_rise")
+	stage.fx.kick(0.4)
+
+func in_call() -> bool:
+	return storm_age >= 0.0 and storm_age < Storm.SLAM
+
+func _update_storm(delta: float) -> void:
+	if storm_age < 0.0 or freeze_ticks > 0:
+		return
+	var before := storm_age
+	storm_age += delta
+	if before < Storm.SLAM and storm_age >= Storm.SLAM:
+		cue_players[&"storm_rise"].stop()
+		stage.fx.last_stand()
+		freeze(FREEZE_THIRD)
+		if music_on:
+			# The song comes back at its climax, on the bolt.
+			phase_music.seek(OVERRIDE_RUSH)
+			final_music.seek(OVERRIDE_RUSH)
+			music_envelope = music_db
+			final_music.volume_db = music_db
+			rush_phase = 2
+			rush_at = -1.0
+	for strike: Array in Storm.STRIKES:
+		if before < strike[0] and storm_age >= strike[0]:
+			# Each nearer than the one before; only the last is as loud as the fight it opens.
+			var cue: StringName = &"thunder" if strike[0] == Storm.SLAM else &"boss_exam_bolt"
+			cue_players[cue].volume_db = _cue_volume(cue, hud.menu.effects) + strike[2]
+			_play_cue(cue)
+			stage.fx.thunder(boss.position + strike[1])
+	if before < boss.LAST_STAND_CALL and storm_age >= boss.LAST_STAND_CALL:
+		for cue: StringName in [&"boss_exam_bolt", &"thunder"]:
+			cue_players[cue].volume_db = _cue_volume(cue, hud.menu.effects)
+		_unlock_player()
+	if storm_age > Storm.SLAM and phase_music.playing:
+		_keep_the_beat()
+
+## The song leads the last stand: the climax goes round, and the strikes stay on its beat.
+func _keep_the_beat() -> void:
+	var pos := phase_music.get_playback_position()
+	if pos < OVERRIDE_RUSH - 1.0 or pos >= OVERRIDE_END:
+		# It just looped to its start: into the climax again, at the same place in the bar.
+		var to := OVERRIDE_RUSH + fposmod(pos - OVERRIDE_HEAD, OVERRIDE_BAR)
+		phase_music.seek(to)
+		final_music.seek(to)
+		return
+	if boss.exam != null:
+		var heard := pos + AudioServer.get_time_since_last_mix() - AudioServer.get_output_latency()
+		boss.exam.drift = wrapf((heard - OVERRIDE_RUSH) / LastExam.BEAT - boss.exam.beat, -0.5, 0.5)
+
+func _on_last_stand_broken() -> void:
+	impact_rings.clear()
+	freeze(FREEZE_BREAK)
+	_play_cue(&"strike_heavy")
+	_play_cue(&"power_down")
+	stage.fx.last_stand()
 
 func _step_rings(delta: float) -> void:
 	for i in range(impact_rings.size()-1,-1,-1):
@@ -955,8 +1045,6 @@ func _on_player_attack_swing(action_id: int, origin: Vector2, direction: Vector2
 	if heavy:
 		damage = roundi(damage * THIRD_DAMAGE)
 	var landed := boss.check_player_melee_hit(action_id, origin, direction, attack_range, half_angle_rad, damage)
-	if wild():
-		rage.swing(origin, direction, variant, landed)
 	if not session.is_playing():
 		return
 	if landed:
@@ -1190,7 +1278,7 @@ func _on_boss_state_changed(new_state: int, _pattern_name: String, _hint_text: S
 		music_duck_remaining = maxf(music_duck_remaining,boss.state_duration)
 	elif new_state == BossController.State.RECOVER and id == &"glasses_beam":
 		_play_cue(&"boss_lens_release")
-	elif new_state == BossController.State.STUNNED:
+	elif new_state == BossController.State.STUNNED and boss.last_stand < 0:
 		var counter := boss.PARRYABLE.has(id) and id != &"red_compile"
 		_spawn_ring(boss.get_body_center(), SignalFX.GOLD, 145, "반사 -%d" % boss.dealt(boss.counter_damage) if counter else "반격!")
 
@@ -1201,6 +1289,7 @@ func _on_session_state_changed(new_state: int, _reason: String) -> void:
 	player.set_controls_enabled(false)
 	boss.set_active_enabled(false)
 	_stop_boss_audio()
+	storm_age = -1.0
 	if new_state != GameSession.State.READY:
 		var won := new_state == GameSession.State.VICTORY
 		freeze_ticks = 0
@@ -1365,7 +1454,7 @@ func _update_music(delta: float) -> void:
 		phase_music.play(at)
 		final_music.play(at)
 	phase_music.volume_db = music_envelope
-	var finale := music_envelope if boss.phase == 2 and session.remaining_time <= 30 else MUSIC_SILENT_DB
+	var finale := music_envelope if boss.phase == 2 and (session.remaining_time <= 30 or storm_age >= 0.0) else MUSIC_SILENT_DB
 	final_music.volume_db = move_toward(final_music.volume_db, finale, 60.0 * delta)
 	if in_domain:
 		rush_at = -1.0
@@ -1430,6 +1519,8 @@ func _draw_floor_hazards(canvas: CanvasItem) -> void:
 		for crater in craters:
 			if not landing:
 				OverrideFX.crater(canvas,crater.pos,crater.radius,crater.life)
+		if boss.exam != null:
+			ExamFX.floor_marks(canvas, boss.exam)
 		SignalFX.floor_marks(canvas, boss)
 
 func _draw_upper_hazards(canvas: CanvasItem) -> void:
@@ -1448,6 +1539,8 @@ func _draw_upper_hazards(canvas: CanvasItem) -> void:
 		Cinematic.domain_world(canvas,boss.position,boss.domain_beat(),DOMAIN_PULSE,DOMAIN_SPEED)
 	if boss.state != BossController.State.TRANSITION:
 		rage.upper_layer(canvas)
+	if boss.exam != null:
+		ExamFX.upper(canvas, boss.exam)
 	SignalFX.upper(canvas, boss)
 	if boss.state == BossController.State.ACTIVE and not boss.cross_lanes.is_empty():
 		CrossFX.curtain(canvas,boss.cross_lanes,boss.get_state_progress())

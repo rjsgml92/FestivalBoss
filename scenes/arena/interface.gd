@@ -97,7 +97,7 @@ func _refill() -> float:
 	return smoothstep(game.DOMAIN_PULSE + 0.1, game.DOMAIN_PULSE + 1.2, t)
 
 func pattern_name(id: StringName) -> String:
-	return PATTERNS.get(id, ["",""])[0]
+	return ExamFX.NAMES.get(id, PATTERNS.get(id, ["",""])[0])
 
 func _txt(x: float, baseline: float, msg: String, size: int, color: Color, centered: bool = false) -> void:
 	msg = Pad.words(msg)
@@ -133,6 +133,11 @@ func _draw_screen() -> void:
 	else:
 		if game.intro_left <= 0.0 and boss.state != BossController.State.TRANSITION:
 			game.rage.screen(self)
+		if boss.exam != null:
+			ExamFX.bolts(self,boss.exam,_screen)
+		if game.storm_age >= 0.0:
+			Storm.screen(self,game.storm_age,boss.position,_screen)
+			game.Cinematic.say(self,game.storm_age,Storm.LINE,850.0)
 		_combat()
 		if game.burst_left > 0:
 			_burst_label()
@@ -314,6 +319,8 @@ func _player_hint() -> void:
 			_tag(pos, "우클릭!" if now else "원이 노래지면 우클릭", GOLD if now else PALE, 60 if now else 40)
 		elif now:
 			_tag(pos, "우클릭!", GOLD)
+	elif boss.last_stand == boss.SPENT and boss.state_duration - boss.state_timer > boss.SPENT_GRACE:
+		_tag(pos, "좌클릭!", MINT, 46)
 	elif game.aim_hint_time > 0 and boss.state in [BossController.State.IDLE, BossController.State.RECOVER, BossController.State.STUNNED]:
 		_tag(pos, game.aim_hint, MINT)
 
