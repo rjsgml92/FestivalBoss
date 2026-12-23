@@ -508,7 +508,7 @@ func dev_next() -> void:
 		boss.state_timer = minf(boss.state_timer, 0.05)
 	elif boss.phase == 1:
 		boss.apply_damage(boss.MAX_HP, -1)
-	elif boss.last_stand < 0:
+	elif boss.LAST_QUESTION and boss.last_stand < 0:
 		boss.hp = mini(boss.hp, boss.LAST_STAND_HP + 1)
 		boss.apply_damage(100, -1)
 	else:
@@ -925,7 +925,7 @@ func _update_barks(delta: float) -> void:
 		say_bark(&"clock")
 	if boss.phase == 2:
 		say_bark(&"override")
-		if boss.hp <= boss.PHASE_THRESHOLD * 0.75:
+		if boss.hp <= boss.PHASE_THRESHOLD * 0.5:
 			say_bark(&"ai_half")
 	elif hud.boss_bar() <= 0.5:
 		say_bark(&"half")

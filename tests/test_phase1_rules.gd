@@ -72,12 +72,6 @@ func _run_tests(arena: Node) -> void:
 	player.global_position = boss.global_position + Vector2(0.0, 175.0)
 	for _k in range(boss.PHASE_THRESHOLD / player.ATTACK_DAMAGE):
 		player.trigger_test_attack(Vector2.UP)
-	_assert_eq(boss.hp, boss.LAST_STAND_HP, "the last question holds the bar")
-	boss.last_stand = boss.ANSWERED
-	boss.last_stand_due = false
-	boss.armored = false
-	for _k in range(boss.LAST_STAND_HP / player.ATTACK_DAMAGE):
-		player.trigger_test_attack(Vector2.UP)
 	_assert_eq(boss.hp, 0, "boss defeated after basic attacks")
 	_assert_eq(session.state, GameSession.State.VICTORY, "victory state reached")
 

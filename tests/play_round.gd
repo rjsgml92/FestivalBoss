@@ -193,7 +193,7 @@ func play() -> void:
 	check(saw_rush,"faced moving boss")
 	check(not skip_last or missed >= 0,"deliberately passed one late key")
 	check(saw_transition,"entered AI room by attacking")
-	check(saw_exam,"fought the last question")
+	check(not saw_exam,"no last question in this edition")
 	check(game.parries>0,"right mouse reflected code")
 	print("last question took ",snappedf(exam_time,0.1)," s")
 	print("FIX collected=",game.fixes)

@@ -145,6 +145,8 @@ const DROP_AGAIN := 0.62
 
 # The last question: the final stretch of the second bar is fought on the beat of the song's
 # climax (last_exam.gd). At the end of the bar the teacher breaks and only the white FIX is left.
+## This edition goes straight from the AI room to the last cut: no last question.
+const LAST_QUESTION := false
 const LAST_STAND_HP := 1600
 ## last_stand: -1 before it, then
 const CALLED := 0
@@ -1303,7 +1305,7 @@ func apply_damage(amount: int, action_id: int, key_hit: bool = false) -> bool:
 	# A collected key keeps its full value when crossing the phase boundary.
 	var floor_hp := PHASE_THRESHOLD if phase == 1 and not key_hit else 0
 	# A blow as large as the whole bar (tests, tools) skips the last question.
-	if phase == 2 and last_stand < 0 and amount < PHASE_THRESHOLD and hp - dealt(amount) <= LAST_STAND_HP:
+	if LAST_QUESTION and phase == 2 and last_stand < 0 and amount < PHASE_THRESHOLD and hp - dealt(amount) <= LAST_STAND_HP:
 		floor_hp = mini(hp, LAST_STAND_HP)
 		if not armored:
 			armored = true
