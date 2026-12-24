@@ -12,4 +12,4 @@ telegraph_duration = 1.05
 active_duration = 0.32
 recover_duration = 0.88
 phase = 2
-radius = 105.0
+radius = 130.0

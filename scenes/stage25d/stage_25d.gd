@@ -7,7 +7,6 @@ const Classroom := preload("res://scenes/stage25d/classroom.gd")
 const OVERLAY_SHADER := preload("res://scenes/stage25d/overlay.gdshader")
 const ACTOR_SHADER := preload("res://scenes/stage25d/actor.gdshader")
 
-const WORLD_SIZE := Vector2(1920.0, 1080.0)
 const View := preload("res://scenes/stage25d/view_25d.gd")
 const S := View.S
 const DEPTH := View.DEPTH
@@ -15,6 +14,9 @@ const SHEAR := View.SHEAR
 const HEIGHT_ON_SCREEN := View.HEIGHT
 const CENTER := Vector2(960.0, 600.0)
 const UPPER_HEIGHT := 0.6
+## Light from the sky also crosses the back wall, which hides the upper layer above this line.
+const SKY_HEIGHT := 3.2
+const SKY_LINE := 184.0
 const VIEW_CENTER := View.VIEW_CENTER
 const VIEW_WORLD := View.VIEW_WORLD
 const SCREEN := Vector2(1920.0, 1080.0)
@@ -40,6 +42,7 @@ var grade: ShaderMaterial
 var room: Dictionary = {}
 var floor_view: SubViewport
 var upper_view: SubViewport
+var sky_plane: MeshInstance3D
 var actor_views: Dictionary = {}
 var actor_cards: Dictionary = {}
 var shadows: Dictionary = {}
@@ -61,6 +64,9 @@ var render_size := Vector2i.ZERO
 var focus := VIEW_CENTER
 var cam_focus := VIEW_CENTER
 var cam_scale := View.ZOOM
+## The flat effect layers, which slide along with the camera in the corridor.
+var layers: Array[MeshInstance3D] = []
+var slide := Vector2.ZERO
 
 ## Room-space point standing `height` meters above the floor point `p` (world pixels).
 static func room_point(p: Vector2, height: float = 0.0) -> Vector3:
@@ -73,10 +79,6 @@ static func to_3d(p: Vector2, height: float = 0.0) -> Vector3:
 ## Screen position (1920x1080 canvas) of a world point under the current framing.
 func world_to_screen(p: Vector2) -> Vector2:
 	return SCREEN * 0.5 + (p - cam_focus) * cam_scale
-
-## Render-space direction for a room-space direction, e.g. "up" for particles.
-static func dir_3d(v: Vector3) -> Vector3:
-	return (SHEAR * v).normalized()
 
 func setup(owner_arena: Node2D) -> void:
 	arena = owner_arena
@@ -181,8 +183,23 @@ func _build_overlays() -> void:
 	floor_view.canvas_transform = Transform2D(0.0, Vector2(0.5, 0.5), 0.0, origin)
 	upper_view = _overlay_view(LAYER_UPPER, "UpperCanvas")
 	upper_view.canvas_transform = Transform2D(0.0, Vector2(0.5, 0.5), 0.0, origin)
-	_overlay_plane(floor_view.get_texture(), 0.012, 0.0, 1.7)
-	_overlay_plane(upper_view.get_texture(), UPPER_HEIGHT, 0.0, 1.9)
+	layers.append(_overlay_plane(floor_view.get_texture(), 0.012, 0.0, 1.7))
+	layers.append(_overlay_plane(upper_view.get_texture(), UPPER_HEIGHT, 0.0, 1.9))
+	sky_plane = _overlay_plane(upper_view.get_texture(), SKY_HEIGHT, 0.0, 1.9)
+	sky_plane.material_override.set_shader_parameter("cut", (SKY_LINE - VIEW_CENTER.y) / VIEW_WORLD.y + 0.5)
+	sky_plane.visible = false
+
+## Move the layers' window along the corridor by whole sprite pixels.
+func _slide_layers(to: Vector2) -> void:
+	to = to.snapped(Vector2.ONE * View.TEXEL_WORLD * 2.0)
+	if to == slide:
+		return
+	for plane in layers:
+		plane.position += to_3d(VIEW_CENTER + to) - to_3d(VIEW_CENTER + slide)
+	slide = to
+	var origin := (VIEW_WORLD * 0.5 - VIEW_CENTER - to) * 0.5
+	floor_view.canvas_transform = Transform2D(0.0, Vector2(0.5, 0.5), 0.0, origin)
+	upper_view.canvas_transform = floor_view.canvas_transform
 
 func _build_actor(actor: Node2D, mask: int) -> void:
 	var v := SubViewport.new()
@@ -261,6 +278,21 @@ func cut_flash(frames: int = 2) -> void:
 func _process(delta: float) -> void:
 	if not arena:
 		return
+	var menu_obscured: bool = (
+		arena.demo == null
+		and not arena.session.is_playing()
+		and arena.ending_left <= 0.0
+		and (arena.session.state == GameSession.State.READY or arena.hud.menu.page != BoothMenu.Page.HOME)
+	)
+	var target_mode := SubViewport.UPDATE_DISABLED if menu_obscured else SubViewport.UPDATE_ALWAYS
+	if view.render_target_update_mode != target_mode:
+		view.render_target_update_mode = target_mode
+		floor_view.render_target_update_mode = target_mode
+		upper_view.render_target_update_mode = target_mode
+		for av: SubViewport in actor_views.values():
+			av.render_target_update_mode = target_mode
+	if menu_obscured:
+		return
 	time += delta
 	for actor: Node2D in actor_views:
 		var v: SubViewport = actor_views[actor]
@@ -268,44 +300,56 @@ func _process(delta: float) -> void:
 		v.canvas_transform = Transform2D(0.0, Vector2(ACTOR_SCALE, ACTOR_SCALE), 0.0, ACTOR_FOOT - foot * ACTOR_SCALE)
 		var card: Sprite3D = actor_cards[actor]
 		card.position = to_3d(foot, 0.0)
-		card.visible = actor.visible
 		var blob: MeshInstance3D = shadows[actor]
-		var wide := 1.5 if actor == arena.boss else 0.95
+		var wide := 1.5 * smoothstep(0.1, 1.0, arena.boss.forming) if actor == arena.boss else 0.95
+		var actor_hidden := false
+		if actor == arena.boss and arena.boss.melee != null and arena.boss.state in [BossController.State.TELEGRAPH, BossController.State.ACTIVE]:
+			var m_alpha: float = arena.boss.melee.visual_alpha
+			actor_hidden = m_alpha <= 0.05
+		card.visible = actor.visible and not actor_hidden
 		blob.position = to_3d(foot) + Vector3(0.0, 0.02, 0.0)
 		blob.scale = Vector3(wide, 1.0, wide * 0.62)
-		blob.visible = actor.visible
+		blob.visible = actor.visible and not actor_hidden
 	var intro_age := -1.0
 	if arena.intro_left > 0.0:
 		intro_age = arena.INTRO_DURATION - arena.intro_left
-	room["boot"] = intro_age
+	# Dark while the student looks about; the screens wake as the teacher forms.
+	room["boot"] = maxf(0.0, intro_age - 0.85) if intro_age >= 0.0 else -1.0
 	room["ai"] = _ai_reveal()
 	RenderingServer.global_shader_parameter_set("ai_wipe", room["ai"])
-	if arena.boss.state == BossController.State.TRANSITION or room["ai"] <= 0.0:
+	if arena.boss.state in [BossController.State.TRANSITION, BossController.State.DEFEATED] or room["ai"] <= 0.0:
 		RenderingServer.global_shader_parameter_set("ai_origin", to_3d(arena.boss.position, 0.0))
 	Classroom.animate(room, arena, time, delta)
+	var walking: bool = arena.hall != null and arena.hall.on
+	if walking:
+		arena.hall.light(room["env"], time)
 	var ai: float = room["ai"]
 	grade.set_shader_parameter("vignette", lerpf(0.42, 0.22, ai))
 	grade.set_shader_parameter("shadow_tone", Vector3(0.05, 0.07, 0.16).lerp(Vector3(0.12, 0.16, 0.26), ai))
-	shake = move_toward(shake, 0.0, delta * 2.6)
+	var decay_rate := 1.9 if shake > 1.25 else 2.6
+	shake = move_toward(shake, 0.0, delta * decay_rate)
 	# Play framing: the fight floor, optionally drawn toward the student and the teacher.
 	var target := VIEW_CENTER
-	if follow > 0.0:
-		var mid: Vector2 = arena.player.position.lerp(arena.boss.position, 0.35) + Vector2(0.0, -50.0)
-		target = VIEW_CENTER.lerp(mid, follow)
+	if walking:
+		target = arena.hall.look()
+	elif follow > 0.0:
+		target = framing(arena.player.position, arena.player.position if arena.boss.is_vanished() else arena.boss.position)
 	var play := whole_scale(zoom)
 	focus = _clamp_focus(focus.lerp(target, 1.0 - exp(-delta * 5.0)), play)
 	var at := focus
 	var scale_now := play
-	if intro_age >= 0.0:
-		var shot := _intro_shot(intro_age)
-		at = Vector2(shot.x, shot.y)
-		# Holds land on whole screen pixels; only the pull-back glides between them.
-		scale_now = shot.z if _intro_pulling(intro_age) else whole_scale(shot.z)
-	elif cine.z > 0.0:
+	if cine.z > 0.0:
 		at = Vector2(cine.x, cine.y)
 		scale_now = whole_scale(cine.z)
+	var near: float = arena.Cinematic.closeness(intro_age)
+	if near > 0.0:
+		# In on the teacher while they speak, and back out for the title.
+		var most := whole_scale(arena.Cinematic.INTRO_ZOOM)
+		scale_now = play * pow(most / play, near)
+		at = focus.lerp(arena.boss.position + Vector2(0.0, -10.0), (1.0 - play / scale_now) / (1.0 - play / most))
 	cam_scale = scale_now
 	cam_focus = _clamp_focus(at, scale_now)
+	_slide_layers(cam_focus - VIEW_CENTER if walking else Vector2.ZERO)
 	_apply_canvas()
 	# Render on the texel grid; the leftover fraction slides the finished image, so motion is
 	# smooth and the pixels never swim. Shake moves whole texels (S 1, M 2, L 3).
@@ -315,7 +359,7 @@ func _process(delta: float) -> void:
 	# Just above the tallest wall: a short path through the fog keeps the picture clear.
 	t.origin = to_3d(snapped) + Vector3(0.0, CAMERA_HEIGHT, 0.0)
 	var texel := View.TEXEL_WORLD * S
-	var steps := 0 if shake <= 0.0 else (1 if shake < 0.4 else (2 if shake < 0.8 else 3))
+	var steps := 0 if shake <= 0.0 else (1 if shake < 0.38 else (2 if shake < 0.75 else (3 if shake < 1.12 else (4 if shake < 1.45 else (5 if shake < 1.80 else (6 if shake < 2.15 else 7))))))
 	if steps == 0:
 		shake_offset = Vector2i.ZERO
 	elif Engine.get_process_frames() % 2 == 0:
@@ -336,6 +380,9 @@ func _process(delta: float) -> void:
 		white = 0.85
 	grade.set_shader_parameter("cut", white)
 
+func set_wild(on: bool) -> void:
+	grade.set_shader_parameter("wild", 1.0 if on else 0.0)
+
 ## The nearest scale at which one texel covers a whole number of window pixels (at least 2),
 ## so the picture stays crisp in a maximized window, at 720p and at 1080p alike.
 func whole_scale(scale_wanted: float) -> float:
@@ -345,39 +392,26 @@ func whole_scale(scale_wanted: float) -> float:
 	var px := maxf(2.0, roundf(View.TEXEL_WORLD * scale_wanted * window_scale))
 	return px / (View.TEXEL_WORLD * window_scale)
 
-func _intro_pulling(age: float) -> bool:
-	var pull: float = arena.INTRO_DURATION - 1.45
-	return age >= pull and age < pull + 0.6
+## Where the fight's camera looks with the student and the teacher standing there.
+func framing(student: Vector2, teacher: Vector2) -> Vector2:
+	return VIEW_CENTER.lerp(student.lerp(teacher, 0.35) + Vector2(0.0, -50.0), follow)
 
 ## Keep the view inside the room.
 func _clamp_focus(p: Vector2, scale_now: float) -> Vector2:
 	var half := SCREEN * 0.5 / scale_now
-	var lo := View.ROOM_VIEW.position + half
-	var hi := View.ROOM_VIEW.end - half
-	return Vector2(clampf(p.x, lo.x, hi.x) if lo.x <= hi.x else View.ROOM_VIEW.get_center().x,
-		clampf(p.y, lo.y, hi.y) if lo.y <= hi.y else View.ROOM_VIEW.get_center().y)
+	var room_view: Rect2 = arena.hall.view_rect() if arena.hall != null and arena.hall.on else View.ROOM_VIEW
+	var lo := room_view.position + half
+	var hi := room_view.end - half
+	return Vector2(clampf(p.x, lo.x, hi.x) if lo.x <= hi.x else room_view.get_center().x,
+		clampf(p.y, lo.y, hi.y) if lo.y <= hi.y else room_view.get_center().y)
 
 ## How far the white AI room has replaced the night lab, on the same clock as the 2D room.
 func _ai_reveal() -> float:
 	var boss: BossController = arena.boss
 	if boss.phase != 2:
 		return 0.0
+	if arena.session.state == GameSession.State.VICTORY:
+		return 1.0 - smoothstep(Finale.SHATTER, Finale.HOME, arena.ending_age)
 	if boss.state == BossController.State.TRANSITION:
-		return smoothstep(arena.DOMAIN_PULSE, 5.26, boss.TRANSITION_TIME - boss.state_timer)
+		return smoothstep(arena.DOMAIN_PULSE, 5.26, boss.domain_beat())
 	return 1.0
-
-## Opening framing: (focus x, focus y in world pixels, screen pixels per world pixel).
-## Holds use whole pixel scales (8, 6, 4 screen pixels per sprite pixel); the only
-## continuous move is the 0.6 s pull-back to the play framing.
-func _intro_shot(age: float) -> Vector3:
-	var head: Vector2 = arena.boss.position + Vector2(0.0, -100.0)
-	var pull: float = arena.INTRO_DURATION - 1.45
-	if age >= pull:
-		var out := smoothstep(pull, pull + 0.6, age)
-		var at := Vector2(head.x - 260.0, head.y + 60.0).lerp(focus, out)
-		return Vector3(at.x, at.y, lerpf(whole_scale(4.0 / 3.0), whole_scale(zoom), out))
-	if age >= 3.2:
-		return Vector3(head.x - 260.0, head.y + 60.0, 4.0 / 3.0)
-	if age >= 1.9:
-		return Vector3(head.x, head.y + 30.0, 2.0)
-	return Vector3(head.x, head.y + 40.0, 8.0 / 3.0)

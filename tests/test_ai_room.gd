@@ -34,10 +34,14 @@ func enter_phase() -> void:
 	var before_push := player.position
 	step(100)
 	verify(player.position==before_push and not player.controls_enabled,"fall and cut-in lock movement")
-	step(188)
+	while boss.domain_beat() < 4.8:
+		step(1)
 	verify(player.position.distance_to(before_push)>80 and player.hp==100,"cinematic push deals no damage")
-	step(47)
-	verify(player.hp==100 and game.session.remaining_time < left-5.5,"timer runs and player safe during swap")
+	while boss.state == BossController.State.TRANSITION:
+		step(1)
+	verify(player.hp==100 and game.session.remaining_time > left-0.06,"clock waits and player safe during swap")
+	verify(boss.state==BossController.State.IDLE and boss.current_pattern==null,"a breather before the first AI attack")
+	step(ceili(boss.OVERRIDE_BREATHER*60.0))
 	verify(player.controls_enabled,"controls return before first active attack")
 	verify(boss.current_pattern.pattern_id==&"matrix_cross" and boss.state==BossController.State.TELEGRAPH,"predictable first attack")
 	verify(boss.cross_lanes.size()==2 and boss.cross_lanes[0].has_point(player.position) and boss.cross_lanes[1].has_point(player.position),"cross aims at feet")
@@ -46,6 +50,7 @@ func run() -> void:
 	change_scene_to_file("res://arena.tscn")
 	await scene_changed
 	game = current_scene
+	preload("res://tests/plain_rules.gd").on(game)
 	boss = game.boss
 	player = game.player
 	step(360)
@@ -56,8 +61,8 @@ func run() -> void:
 	step(38)
 	verify(player.hp==70,"one cross hit at intersection")
 	verify(boss.cross_lanes.is_empty(),"cross removed")
-	step(50)
-	verify(boss.current_pattern.pattern_id==&"code_transmission","code after cross")
+	step(50+game.FREEZE_HURT)
+	verify(boss.current_pattern.pattern_id==&"combo_slash","blade after cross")
 	enter_phase()
 	player.position -= Vector2(225,225)
 	step(90)
@@ -79,7 +84,7 @@ func run() -> void:
 		game.reset_round()
 		verify(player.hp==100 and boss.hp==boss.MAX_HP and boss.phase==1 and game.session.remaining_time==180,"reset health, phase and time")
 		verify(game.parries==0 and game.hits==0 and game.impact_rings.is_empty() and player.afterimages.is_empty() and player.hit_action_ids.is_empty() and boss.hit_action_ids.is_empty(),"reset actions")
-		verify(not boss.has_active_code_projectiles() and boss.error_zones.is_empty() and boss.drop_points.is_empty() and boss.cross_lanes.is_empty(),"reset hazards")
+		verify(boss.code_projectiles.is_empty() and boss.error_zones.is_empty() and boss.drop_points.is_empty() and boss.cross_lanes.is_empty(),"reset hazards")
 		boss.force_pattern_for_test(&"error_zone")
 		boss.apply_damage(boss.PHASE_THRESHOLD,1)
 		verify(boss.error_zones.is_empty() and boss.error_zones_remaining==0,"transition clears staggered attacks")
@@ -106,7 +111,7 @@ func run() -> void:
 	verify(player.position==PlayerController.ARENA_MAX,"lower right HUD clear")
 	game.reset_round()
 	player.trigger_test_parry()
-	step(8)
+	step(10)
 	verify(not player.is_parrying() and player.parry_cooldown_timer > 0,"early parry expires")
 	game.queue_free()
 	await process_frame

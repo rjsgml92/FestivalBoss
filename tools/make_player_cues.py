@@ -154,6 +154,42 @@ def heal():
     return buf
 
 
+def strike_heavy():
+    """Weight under the third blow: a falling low drum and a short crack. Kept below 400 Hz
+    after the first 30 ms, so attack warnings stay clear above it."""
+    t = seconds(0.34)
+    pitch = 46 + 104 * np.exp(-t * 26)
+    drum = np.sin(2 * np.pi * np.cumsum(pitch) / RATE) * np.exp(-t * 11)
+    drum = np.tanh(drum * 2.2)
+    buf = 0.8 * fade(drum, 0.001, 0.05)
+    crack = band(np.random.default_rng(77).standard_normal(len(seconds(0.03))), 900, 4200) * np.exp(-seconds(0.03) * 130)
+    place(buf, 0.0, peak(crack, -5), 1.0)
+    return peak(buf, -3)
+
+
+def shockwave():
+    """The domain wave rolling away over the floor: a low push, then air that darkens as it
+    gets farther. Broad and soft, so the guitar drop on the same beat stays in front."""
+    global rng
+    kept, rng = rng, np.random.default_rng(815)
+    d = 1.7
+    t = seconds(d)
+    buf = np.zeros(len(t))
+    low = np.sin(2 * np.pi * np.cumsum(34 + 52 * np.exp(-t / 0.16)) / RATE) * np.exp(-t / 0.42)
+    buf += 0.9 * np.tanh(1.6 * low) * np.minimum(1, t / 0.006)
+    # Small speakers have no 40 Hz: the same push an octave and a half up.
+    buf += 0.35 * np.sin(2 * np.pi * np.cumsum(92 + 120 * np.exp(-t / 0.10)) / RATE) * np.exp(-t / 0.22)
+    front = swept_noise(d, 2600, 170, 0.6)
+    front = peak(front, 0) * np.minimum(1, t / 0.05) * np.exp(-t / 0.40)
+    buf += 0.55 * front * (1 + 0.35 * np.sin(2 * np.pi * (15 - 6 * t / d) * t))
+    # It meets the walls and comes back once, duller.
+    back = swept_noise(0.9, 700, 140, 0.5)
+    back = peak(fade(back, 0.18, 0.4), 0)
+    place(buf, 0.55, back, 0.13)
+    rng = kept
+    return peak(fade(buf, 0.001, 0.25), -3)
+
+
 def write(name, data):
     OUT.mkdir(parents=True, exist_ok=True)
     with wave.open(str(OUT / (name + '.wav')), 'wb') as w:
@@ -168,3 +204,5 @@ if __name__ == '__main__':
     write('down_dazed', dazed())
     write('down_rise', rise())
     write('heal', heal())
+    write('strike_heavy', strike_heavy())
+    write('shockwave', shockwave())

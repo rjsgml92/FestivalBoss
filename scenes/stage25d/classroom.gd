@@ -19,10 +19,13 @@ const CHAIR := Color("26357a")
 const SCREEN := Color("49d8ff")
 const MOON := Color("9db8ff")
 const RED := Color("ff2448")
+const MOON_HAZE := 4.0
 const BACK_Y := 226.0
 const WALL_H := 3.6
 ## Side walls (room x), well outside the fight floor (x -8.02..8.02).
 const ROOM_HALF := 13.9
+## Render layer of the corridor (hall.gd), which the moon and the lights of the lab leave alone.
+const CORRIDOR_LAYER := 2
 const View := preload("res://scenes/stage25d/view_25d.gd")
 const SHEAR := View.SHEAR
 
@@ -185,13 +188,18 @@ static func build(view: SubViewport) -> Dictionary:
 	var root := Node3D.new()
 	root.name = "Classroom"
 	view.add_child(root)
-	var refs := {"root": root, "monitors": [], "monitor_lights": [], "leds": []}
+	# What stands where the corridor and the print room are: only there during the fight.
+	var outside := Node3D.new()
+	root.add_child(outside)
+	var refs := {"root": root, "outside": outside, "monitors": [], "monitor_lights": [], "leds": []}
 	_environment(root, refs)
 	_floor(root, refs)
 	_back_wall(root, refs)
 	for side in [-1, 1]:
 		_side(root, refs, side)
 	_dust(root)
+	for l: Light3D in root.find_children("*", "Light3D", true, false):
+		l.light_cull_mask = 0xFFFFF & ~CORRIDOR_LAYER
 	return refs
 
 static func _environment(root: Node3D, refs: Dictionary) -> void:
@@ -214,11 +222,7 @@ static func _environment(root: Node3D, refs: Dictionary) -> void:
 	env.set_glow_level(2, 1.0)
 	env.set_glow_level(3, 0.6)
 	env.set_glow_level(4, 0.3)
-	env.volumetric_fog_enabled = true
-	env.volumetric_fog_density = 0.006
-	env.volumetric_fog_albedo = Color("5d6a96")
-	env.volumetric_fog_anisotropy = 0.5
-	env.volumetric_fog_length = 40.0
+	env.volumetric_fog_enabled = false
 	env.adjustment_enabled = true
 	env.adjustment_contrast = 1.1
 	env.adjustment_saturation = 1.15
@@ -231,7 +235,8 @@ static func _environment(root: Node3D, refs: Dictionary) -> void:
 	moon.light_color = MOON
 	moon.light_energy = 2.4
 	moon.shadow_enabled = true
-	moon.light_volumetric_fog_energy = 4.0
+	moon.directional_shadow_mode = DirectionalLight3D.SHADOW_ORTHOGONAL
+	moon.directional_shadow_fade_start = 1.0
 	moon.directional_shadow_max_distance = 40.0
 	root.add_child(moon)
 	moon.look_at_from_position(Vector3.ZERO, SHEAR * Vector3(0.22, -0.62, 0.75), Vector3.UP)
@@ -248,7 +253,6 @@ static func _floor(root: Node3D, refs: Dictionary) -> void:
 	floor_mesh.mesh = plane
 	var floor_mat := ShaderMaterial.new()
 	floor_mat.shader = FLOOR_SHADER
-	floor_mat.set_shader_parameter("sigil_center", px(960, 600))
 	floor_mat.set_shader_parameter("floor_squash", View.FLOOR)
 	# The fight floor (player bounds plus a margin) gets its own mat and edge.
 	var a := px(130, 236)
@@ -259,6 +263,7 @@ static func _floor(root: Node3D, refs: Dictionary) -> void:
 	floor_mesh.position = px(960, 600)
 	root.add_child(floor_mesh)
 	refs["floor_mat"] = floor_mat
+	refs["floor"] = floor_mesh
 
 static func _back_wall(root: Node3D, refs: Dictionary) -> void:
 	var z := px(0, BACK_Y).z
@@ -361,7 +366,7 @@ static func _side(root: Node3D, refs: Dictionary, side: int) -> void:
 	# Side walls run past the bottom of the screen; their tops read as the thick dark band
 	# that frames pixel-art rooms.
 	var back := px(0, BACK_Y).z
-	box(root, Vector3(0.3, WALL_H, 40.0 - back), Vector3(wall_x, WALL_H * 0.5, (back + 40.0) * 0.5), mat(WALL_DARK))
+	box(refs["outside"], Vector3(0.3, WALL_H, 40.0 - back), Vector3(wall_x, WALL_H * 0.5, (back + 40.0) * 0.5), mat(WALL_DARK))
 	var desk_top := mat(DESK, 0.6)
 	var desk_side := mat(DESK_EDGE)
 	var panel := mat(Color("39405a"), 0.7)
@@ -370,43 +375,61 @@ static func _side(root: Node3D, refs: Dictionary, side: int) -> void:
 	var pole := mat(Color("1c1f2a"))
 	var keys := mat(Color("2a2f3c"), 0.5)
 	var columns := [9.45, 12.4]
+	if side < 0:
+		_door(refs["outside"], wall_x)
 	for col in columns.size():
 		for row in 5:
+			if side < 0 and col == 1 and row in [1, 2]:
+				continue # the way in
 			var cx: float = side * columns[col]
+			var spot: Node3D = root if row < 4 else refs["outside"]
 			var z := px(0, 350.0 + row * 195.0).z
-			box(root, Vector3(2.3, 0.06, 0.78), Vector3(cx, 0.74, z), desk_top)
-			box(root, Vector3(2.3, 0.6, 0.03), Vector3(cx, 0.41, z + 0.37), panel)
-			box(root, Vector3(0.05, 0.72, 0.74), Vector3(cx - 1.12, 0.36, z), desk_side)
-			box(root, Vector3(0.05, 0.72, 0.74), Vector3(cx + 1.12, 0.36, z), desk_side)
+			box(spot, Vector3(2.3, 0.06, 0.78), Vector3(cx, 0.74, z), desk_top)
+			box(spot, Vector3(2.3, 0.6, 0.03), Vector3(cx, 0.41, z + 0.37), panel)
+			box(spot, Vector3(0.05, 0.72, 0.74), Vector3(cx - 1.12, 0.36, z), desk_side)
+			box(spot, Vector3(0.05, 0.72, 0.74), Vector3(cx + 1.12, 0.36, z), desk_side)
 			for seat in 2:
 				var sx := cx + (seat - 0.5) * 1.14
 				var m := Vector3(sx, 1.13, z - 0.2)
-				box(root, Vector3(0.68, 0.48, 0.05), m, bezel)
-				box(root, Vector3(0.1, 0.16, 0.06), Vector3(sx, 0.85, z - 0.22), bezel)
-				box(root, Vector3(0.3, 0.02, 0.2), Vector3(sx, 0.775, z - 0.22), bezel)
+				box(spot, Vector3(0.68, 0.48, 0.05), m, bezel)
+				box(spot, Vector3(0.1, 0.16, 0.06), Vector3(sx, 0.85, z - 0.22), bezel)
+				box(spot, Vector3(0.3, 0.02, 0.2), Vector3(sx, 0.775, z - 0.22), bezel)
 				var tex := code_texture(22, 14, row * 7 + col * 31 + seat * 3 + side * 50, Color("7fe8ff"), Color("061826"))
-				var screen := box(root, Vector3(0.6, 0.4, 0.01), m + Vector3(0, 0.01, 0.03), glow_mat(SCREEN, 0.85, tex), false)
+				var screen := box(spot, Vector3(0.6, 0.4, 0.01), m + Vector3(0, 0.01, 0.03), glow_mat(SCREEN, 0.85, tex), false)
 				refs["monitors"].append(screen)
-				box(root, Vector3(0.48, 0.025, 0.16), Vector3(sx, 0.78, z + 0.13), keys)
+				box(spot, Vector3(0.48, 0.025, 0.16), Vector3(sx, 0.78, z + 0.13), keys)
 				var chair := Vector3(sx, 0.0, z + 0.7)
-				box(root, Vector3(0.08, 0.44, 0.08), chair + Vector3(0, 0.22, 0), pole)
-				box(root, Vector3(0.5, 0.07, 0.48), chair + Vector3(0, 0.47, 0), chair_mat)
-				box(root, Vector3(0.48, 0.52, 0.07), chair + Vector3(0, 0.8, 0.22), chair_mat)
+				box(spot, Vector3(0.08, 0.44, 0.08), chair + Vector3(0, 0.22, 0), pole)
+				box(spot, Vector3(0.5, 0.07, 0.48), chair + Vector3(0, 0.47, 0), chair_mat)
+				box(spot, Vector3(0.48, 0.52, 0.07), chair + Vector3(0, 0.8, 0.22), chair_mat)
 			if row % 2 == 0:
-				refs["monitor_lights"].append(omni(root, Vector3(cx, 1.2, z + 0.5), Color("4fcfff"), 1.2, 3.0))
+				refs["monitor_lights"].append(omni(spot, Vector3(cx, 1.2, z + 0.5), Color("4fcfff"), 1.2, 3.0))
 			if (row == 1 and col == 0 and side < 0) or (row == 3 and col == 1 and side > 0):
 				# A warm desk lamp left on: the complementary pool against the blue night.
 				var lx := cx + side * -0.0 + (0.95 if side < 0 else -0.95)
-				box(root, Vector3(0.05, 0.36, 0.05), Vector3(lx, 0.95, z - 0.1), mat(Color("2b2b33")))
-				box(root, Vector3(0.24, 0.1, 0.2), Vector3(lx, 1.12, z - 0.04), mat(Color("c9a05a"), 0.4))
-				box(root, Vector3(0.18, 0.02, 0.14), Vector3(lx, 1.06, z - 0.04), glow_mat(Color("ffc87a"), 4.0), false)
-				var lamp := omni(root, Vector3(lx, 0.95, z + 0.2), Color("ffb36b"), 2.4, 3.8)
+				box(spot, Vector3(0.05, 0.36, 0.05), Vector3(lx, 0.95, z - 0.1), mat(Color("2b2b33")))
+				box(spot, Vector3(0.24, 0.1, 0.2), Vector3(lx, 1.12, z - 0.04), mat(Color("c9a05a"), 0.4))
+				box(spot, Vector3(0.18, 0.02, 0.14), Vector3(lx, 1.06, z - 0.04), glow_mat(Color("ffc87a"), 4.0), false)
+				var lamp := omni(spot, Vector3(lx, 0.95, z + 0.2), Color("ffb36b"), 2.4, 3.8)
 				lamp.shadow_enabled = true
 				refs["lamps"] = refs.get("lamps", []) + [lamp]
 
+## The double door from the corridor (hall.gd), its far leaf open into the room.
+static func _door(root: Node3D, wall_x: float) -> void:
+	var far := px(0, BACK_Y).z + 3.3
+	var near := far + 2.4
+	var frame := mat(Color("8296dc"), 0.6)
+	var x := wall_x + 0.2
+	for z: float in [far - 0.17, near + 0.17]:
+		box(root, Vector3(0.24, 2.74, 0.34), Vector3(x, 1.37, z), frame)
+	box(root, Vector3(0.24, 0.34, near - far), Vector3(x, 2.57, (near + far) * 0.5), frame)
+	box(root, Vector3(1.15, 2.2, 0.07), Vector3(x + 0.7, 1.1, far + 0.05), mat(Color("e0cda0")))
+	box(root, Vector3(0.7, 0.82, 0.02), Vector3(x + 0.7, 1.36, far + 0.1), mat(Color("24344e"), 0.3))
+	box(root, Vector3(0.1, 0.1, 0.06), Vector3(x + 1.18, 0.82, far + 0.12), mat(Color("f0f4fa"), 0.4))
+
 static func _dust(root: Node3D) -> void:
 	var p := GPUParticles3D.new()
-	p.amount = 220
+	p.amount = 80
 	p.lifetime = 9.0
 	p.preprocess = 9.0
 	p.visibility_aabb = AABB(Vector3(-15, -6, -12), Vector3(30, 14, 24))
@@ -433,6 +456,19 @@ static func _dust(root: Node3D) -> void:
 	place(p, px(960, 600, 1.6))
 	root.add_child(p)
 
+## Puts the room behind its door in the corridor (at: where, in render space) or back in place.
+static func stand_at(refs: Dictionary, at: Vector3, in_corridor: bool) -> void:
+	var root: Node3D = refs["root"]
+	# A hair below the corridor's floor, which wins where both lie.
+	root.position = at - Vector3(0.0, 0.03, 0.0) if in_corridor else Vector3.ZERO
+	(refs["outside"] as Node3D).visible = not in_corridor
+	(refs["moon"] as DirectionalLight3D).light_volumetric_fog_energy = MOON_HAZE
+	(refs["floor_mat"] as ShaderMaterial).set_shader_parameter("origin", Vector2(root.position.x, root.position.z))
+	var ground: MeshInstance3D = refs["floor"]
+	var near := px(0, 1050).z
+	ground.scale = Vector3((ROOM_HALF * 2.0 - 0.2) / (ROOM_HALF * 2.0 + 2.0), 1.0, (near + 20.0) / 40.0) if in_corridor else Vector3.ONE
+	ground.position.z = (near - 20.0) * 0.5 if in_corridor else 0.0
+
 ## Per-frame lighting cues from the fight.
 static func animate(refs: Dictionary, _arena: Node, time: float, _delta: float) -> void:
 	var leds: Array = refs["leds"]
@@ -452,8 +488,8 @@ static func animate(refs: Dictionary, _arena: Node, time: float, _delta: float) 
 			on = fmod(boot * 37.0, 1.0) > 0.45
 		screen.visible = on
 	var big: MeshInstance3D = refs["big_screen"]
-	big.visible = boot < 0.0 or boot > 1.4 or (boot > 1.3 and fmod(boot * 30.0, 1.0) > 0.5)
-	var power := 1.0 if boot < 0.0 else smoothstep(0.55, 1.6, boot)
+	big.visible = boot < 0.0 or boot > 0.7 or (boot > 0.45 and fmod(boot * 30.0, 1.0) > 0.5)
+	var power := 1.0 if boot < 0.0 else smoothstep(0.6, 1.2, boot)
 	keep *= 0.35 + 0.65 * power
 	# "ai" is the phase-2 reveal: daylight, a white room and the system's sigil on screen.
 	var ai := float(refs.get("ai", 0.0))

@@ -9,6 +9,8 @@ uniform vec3 tint : source_color = vec3(1.0);
 uniform vec3 rim : source_color = vec3(0.0);
 uniform float rim_strength = 0.0;
 uniform vec2 rim_dir = vec2(0.0, -1.0);
+// Below 1 while the teacher stands in front of the student.
+uniform float fade = 1.0;
 
 void vertex() {
 	MODELVIEW_MATRIX = VIEW_MATRIX * mat4(INV_VIEW_MATRIX[0], INV_VIEW_MATRIX[1], INV_VIEW_MATRIX[2], MODEL_MATRIX[3]);
@@ -23,5 +25,5 @@ void fragment() {
 	float edge = c.a * (1.0 - texture(card, UV + rim_dir * px).a);
 	edge = max(edge, c.a * (1.0 - texture(card, UV + rim_dir * px * 2.0).a) * 0.5);
 	ALBEDO = straight * tint + rim * rim_strength * edge;
-	ALPHA = c.a;
+	ALPHA = c.a * fade;
 }
